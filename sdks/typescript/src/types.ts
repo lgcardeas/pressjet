@@ -94,8 +94,51 @@ export type StructureRole =
 /** A heading's level. */
 export type HeadingLevel = 1 | 2 | 3 | 4 | 5 | 6;
 
+/** A barcode symbology. `code128` holds printable ASCII only. */
+export type BarcodeFormat = "qr" | "pdf417" | "datamatrix" | "code128";
+
+/** A QR code's error correction level, from the lowest (`L`) to the highest (`H`). */
+export type QrErrorCorrection = "L" | "M" | "Q" | "H";
+
+/** QR takes a {@link QrErrorCorrection} level; PDF417 takes an integer from 0 to 8. */
+export type BarcodeErrorCorrection = QrErrorCorrection | number;
+
+/** The symbologies a verification code may use. */
+export type VerificationFormat = "qr" | "pdf417" | "datamatrix";
+
+/** Where the verification code sits. The edge positions run it up the page's side margin. */
+export type VerificationPosition =
+  "bottom-right" | "bottom-left" | "bottom-center" | "top-right" | "top-left" | "left-edge" | "right-edge";
+
 /**
- * The style of a page, view, text or image. Every property is optional; the server refuses
+ * A verification code in the margin of every page: the document id, a digest of the source, the
+ * page number and total, and, when the server holds a verification key, an Ed25519 signature.
+ * The client's `verify` reads it back. The code is sized to fit the margin, so it never covers
+ * content.
+ */
+export interface VerificationOptions {
+  /** The document's reference, such as a contract number: 1 to 64 letters, digits, `_`, `.`, `:`, `/` or `-`. */
+  id: string;
+  /**
+   * Where a phone camera opens the code: an `https://` address of at most 200 characters. The code
+   * carries it with `id`, `v`, `d`, `p` and `s` query parameters; without it the code is the text
+   * `PJV1:id:digest:page/total:signature`.
+   */
+  url?: string;
+  /** The symbology. Defaults to `qr`. */
+  format?: VerificationFormat;
+  /** Where the code sits. Defaults to `bottom-right`. */
+  position?: VerificationPosition;
+  /** The code's short side in points, from 18 to 144, reduced when the margin is smaller. Defaults to 72. */
+  size?: number;
+  /** Print the id and page number beside the code. Defaults to `true`. */
+  caption?: boolean;
+  /** Distance from the page edge in points, from 0 to 144; by default the code is centred in the margin. */
+  inset?: number;
+}
+
+/**
+ * The style of a page, view, text, image or barcode. Every property is optional; the server refuses
  * unknown ones. Layout follows flexbox; the default direction is `column`.
  */
 export interface Style {
@@ -261,6 +304,8 @@ export interface DocumentProperties {
   created?: string;
   /** The standards the PDF is written to and validated against: one, or both. */
   conformance?: PdfStandard | PdfStandard[];
+  /** A verification code in the margin of every page. */
+  verification?: VerificationOptions;
 }
 
 /** Properties of a {@link PageNode}. */
@@ -271,7 +316,7 @@ export interface PageProperties {
   style?: Style;
 }
 
-/** Properties shared by views, text and images. */
+/** Properties shared by views, text, images and barcodes. */
 export interface BoxProperties {
   /** Repeat on every page the parent spans (headers, footers). */
   fixed?: boolean;
@@ -316,6 +361,21 @@ export interface TextProperties extends BoxProperties {
 export interface ImageProperties extends BoxProperties {
   /** PNG or JPEG bytes as base64, or a `data:` URL. Never fetched from a network. */
   src: string;
+}
+
+/** Properties of a {@link BarcodeNode}. */
+export interface BarcodeProperties extends BoxProperties {
+  /** The symbology. */
+  format: BarcodeFormat;
+  /** What the code holds, 1 to 4000 characters. `{pageNumber}` and `{totalPages}` are replaced on each page. */
+  value: string;
+  /**
+   * QR: `L`, `M` (the default), `Q` or `H`. PDF417: 0 to 8, recommended by the data size when
+   * absent. Other formats refuse it.
+   */
+  errorCorrection?: BarcodeErrorCorrection;
+  /** PDF417 data columns, from 1 to 30; otherwise chosen so the symbol takes the shape of its box. */
+  columns?: number;
 }
 
 /** The root of a document: one or more pages. */
@@ -368,14 +428,28 @@ export interface ImageNode {
   children: [];
 }
 
+/**
+ * A barcode drawn as vectors. Never split across pages. Without a width or height it takes one
+ * point per module; a two-dimensional code keeps square modules and is centred in its box, a linear
+ * code fills it. The style's `color` sets the dark modules.
+ */
+export interface BarcodeNode {
+  /** The node kind. */
+  type: "barcode";
+  /** The symbology, the value and the style. */
+  properties: BarcodeProperties;
+  /** Always empty. */
+  children: [];
+}
+
 /** A node that can sit inside a page or a view. */
-export type BlockNode = ViewNode | TextNode | ImageNode;
+export type BlockNode = ViewNode | TextNode | ImageNode | BarcodeNode;
 
 /** A child of a text node. */
 export type InlineNode = string | TextNode | ImageNode;
 
 /** Any node of the document tree. */
-export type PressjetNode = DocumentNode | PageNode | ViewNode | TextNode | ImageNode;
+export type PressjetNode = DocumentNode | PageNode | ViewNode | TextNode | ImageNode | BarcodeNode;
 
 /** Binary input: bytes, or a string that is already base64 or a `data:` URL (sent unchanged). */
 export type BinaryInput = Uint8Array | ArrayBuffer | string;
@@ -549,6 +623,10 @@ export const DiagnosticCode = {
   StrandedHeading: "stranded_heading",
   /** An image is drawn larger than its pixels allow. */
   LowResolutionImage: "low_resolution_image",
+  /** A barcode's modules are drawn too small to scan reliably. */
+  BarcodeTooSmall: "barcode_too_small",
+  /** Content is drawn over a barcode. */
+  BarcodeCovered: "barcode_covered",
   /** The font family lacks the weight or style asked for, or a family is not available. */
   FontSubstituted: "font_substituted",
   /** An HTML request field is unknown or malformed. */
@@ -604,6 +682,8 @@ export interface Diagnostic {
   lineHeight?: number;
   /** `cramped_lines`: the size of the text, in points. */
   fontSize?: number;
+  /** `barcode_too_small`: the module width as drawn, in millimetres. */
+  module?: number;
 }
 
 /** One page of a checked document. */
@@ -678,10 +758,42 @@ export interface ServerInfo {
   operations?: string[];
   /** The fonts available. */
   fonts?: string[];
+  /**
+   * The public half of the key that signs verification codes (base64url Ed25519), or `null` when
+   * the server signs none.
+   */
+  verificationKey?: string | null;
   /** The page sizes available. */
   pageSizes?: string[];
   /** The server limits. */
   limits?: ServerLimits;
+}
+
+/** What the signature of a verification code says. `unchecked`: signed, but no public key is known. */
+export type VerificationSignature = "valid" | "invalid" | "unchecked" | "absent";
+
+/** The answer of verify: what a scanned verification code says, and whether it holds. */
+export interface VerificationResult {
+  /**
+   * False when the text is not a Pressjet code, names an impossible page, or the signature or the
+   * document contradicts it. A code whose signature is `absent` or `unchecked` proves only what
+   * `documentMatches` says.
+   */
+  valid: boolean;
+  /** Why the text is not a verification code. */
+  reason?: string;
+  /** The document's reference. */
+  id?: string;
+  /** The first 16 bytes of the SHA-256 of the canonical source, base64url. */
+  digest?: string;
+  /** The page the code is on, from 1. */
+  page?: number;
+  /** The pages of the document. */
+  totalPages?: number;
+  /** What the signature says. */
+  signature?: VerificationSignature;
+  /** Whether the source sent as `layout` is the one the code names; present when it was sent. */
+  documentMatches?: boolean;
 }
 
 /** The answer of health. */
@@ -736,6 +848,8 @@ export interface HtmlOptions {
   fonts?: readonly FontFile[] | undefined;
   /** `native` (the default) prints with the Pressjet engine; `reference` uses the server's optional WeasyPrint service. */
   engine?: "native" | "reference" | undefined;
+  /** A verification code in the margin of every page, as the document property; the native engine only. */
+  verification?: VerificationOptions | undefined;
 }
 
 /** Attachments and print settings for checking HTML: those of {@link HtmlOptions} except `engine`. */

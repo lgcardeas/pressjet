@@ -19,6 +19,7 @@ const (
 	NodeView     NodeType = "view"
 	NodeText     NodeType = "text"
 	NodeImage    NodeType = "image"
+	NodeBarcode  NodeType = "barcode"
 )
 
 // PageSize is a named paper size, optionally followed by landscape or portrait
@@ -91,6 +92,102 @@ func (c *Conformance) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// BarcodeFormat is the symbology of a [Barcode] or of a document's [Verification] code.
+type BarcodeFormat string
+
+// Barcode formats.
+const (
+	BarcodeQR         BarcodeFormat = "qr"
+	BarcodePDF417     BarcodeFormat = "pdf417"
+	BarcodeDataMatrix BarcodeFormat = "datamatrix"
+	// BarcodeCode128 is a linear code that holds printable ASCII only. A [Verification] code
+	// cannot use it.
+	BarcodeCode128 BarcodeFormat = "code128"
+)
+
+// ErrorCorrection is a barcode's error correction: a QR level such as [ErrorCorrectionM], or a
+// PDF417 level from 0 to 8 made with [PDF417Level]. PDF417 levels are sent as JSON numbers.
+type ErrorCorrection string
+
+// QR error correction levels.
+const (
+	ErrorCorrectionL ErrorCorrection = "L"
+	// ErrorCorrectionM is the QR default.
+	ErrorCorrectionM ErrorCorrection = "M"
+	ErrorCorrectionQ ErrorCorrection = "Q"
+	ErrorCorrectionH ErrorCorrection = "H"
+)
+
+// PDF417Level is a PDF417 error correction level from 0 to 8, such as 3.
+func PDF417Level(level int) ErrorCorrection { return ErrorCorrection(strconv.Itoa(level)) }
+
+// MarshalJSON writes PDF417 levels as numbers and QR levels as strings.
+func (e ErrorCorrection) MarshalJSON() ([]byte, error) {
+	if level, err := strconv.Atoi(string(e)); err == nil {
+		return json.Marshal(level)
+	}
+	return json.Marshal(string(e))
+}
+
+// UnmarshalJSON reads an integer level or a named one.
+func (e *ErrorCorrection) UnmarshalJSON(data []byte) error {
+	var level int
+	if err := json.Unmarshal(data, &level); err == nil {
+		*e = PDF417Level(level)
+		return nil
+	}
+	var name string
+	if err := json.Unmarshal(data, &name); err != nil {
+		return errors.New("pressjet: error correction must be an integer or a string")
+	}
+	*e = ErrorCorrection(name)
+	return nil
+}
+
+// VerificationPosition is where a [Verification] code is printed on each page.
+type VerificationPosition string
+
+// Verification code positions.
+const (
+	// VerificationBottomRight is the default.
+	VerificationBottomRight  VerificationPosition = "bottom-right"
+	VerificationBottomLeft   VerificationPosition = "bottom-left"
+	VerificationBottomCenter VerificationPosition = "bottom-center"
+	VerificationTopRight     VerificationPosition = "top-right"
+	VerificationTopLeft      VerificationPosition = "top-left"
+	// VerificationLeftEdge and VerificationRightEdge run the code and its caption up the page's
+	// side margin.
+	VerificationLeftEdge  VerificationPosition = "left-edge"
+	VerificationRightEdge VerificationPosition = "right-edge"
+)
+
+// Verification adds a verification code to the margin of every page: the document id, a digest
+// of the source, the page number and total, and, when the server holds a verification key, an
+// Ed25519 signature. [Client.Verify] reads a scanned code back. The code is sized to fit the
+// page's margin so it never covers content. Zero fields take the server's defaults.
+type Verification struct {
+	// ID is the document's reference, such as a contract number, matching
+	// ^[A-Za-z0-9_.:/-]{1,64}$.
+	ID string `json:"id"`
+	// URL is where a phone camera opens the code: an https URL of at most 200 characters. The
+	// code carries it with id, v, d, p and s query parameters; without it the code is the text
+	// PJV1:id:digest:page/total:signature.
+	URL string `json:"url,omitempty"`
+	// Format is [BarcodeQR] (the default), [BarcodePDF417] or [BarcodeDataMatrix].
+	Format BarcodeFormat `json:"format,omitempty"`
+	// Position is one of the Verification position constants; [VerificationBottomRight] by
+	// default.
+	Position VerificationPosition `json:"position,omitempty"`
+	// Size is the code's short side in points, 18 to 144 (72 by default), reduced when the margin
+	// is smaller.
+	Size float64 `json:"size,omitempty"`
+	// Inset is the distance from the page edge in points, 0 to 144; use [Float] to set it. By
+	// default the code is centred in the margin.
+	Inset *float64 `json:"inset,omitempty"`
+	// Caption prints the id and page number beside the code; true by default. Use [Bool].
+	Caption *bool `json:"caption,omitempty"`
+}
+
 // DefaultPageNumberTemplate is the template [PageNumber] uses when given an empty one.
 const DefaultPageNumberTemplate = "{pageNumber} / {totalPages}"
 
@@ -116,6 +213,8 @@ type Properties struct {
 	Created string `json:"created,omitempty"`
 	// Conformance lists the standards the PDF is written to and validated against.
 	Conformance Conformance `json:"conformance,omitempty"`
+	// Verification prints a verification code on every page of the document.
+	Verification *Verification `json:"verification,omitempty"`
 	// Size applies to a page.
 	Size  PageSize `json:"size,omitempty"`
 	Style *Style   `json:"style,omitempty"`
@@ -131,6 +230,16 @@ type Properties struct {
 	PageNumberText string `json:"pageNumberText,omitempty"`
 	// Src is an image's PNG or JPEG bytes as base64, or a data: URL.
 	Src string `json:"src,omitempty"`
+	// Format is a barcode's symbology.
+	Format BarcodeFormat `json:"format,omitempty"`
+	// Value is what a barcode holds, 1 to 4000 characters; {pageNumber} and {totalPages} are
+	// replaced on each page.
+	Value string `json:"value,omitempty"`
+	// ErrorCorrection is a QR or PDF417 barcode's error correction; other formats refuse it.
+	ErrorCorrection ErrorCorrection `json:"errorCorrection,omitempty"`
+	// Columns is a PDF417 barcode's data columns, 1 to 30; by default the symbol takes the shape
+	// of its box.
+	Columns int `json:"columns,omitempty"`
 	// KeepWithNext allows no page break between the node and the start of the next one (CSS
 	// break-after: avoid).
 	KeepWithNext *bool `json:"keepWithNext,omitempty"`
@@ -164,6 +273,8 @@ type DocumentProps struct {
 	// formatted with [time.RFC3339] fits.
 	Created     string
 	Conformance Conformance
+	// Verification prints a verification code on every page.
+	Verification *Verification
 }
 
 // PageProps are the properties of [Page].
@@ -218,6 +329,29 @@ type ImageProps struct {
 	ID           string
 }
 
+// BarcodeProps are the properties of [Barcode]. Format and Value are required.
+type BarcodeProps struct {
+	Format BarcodeFormat
+	// Value is what the code holds, 1 to 4000 characters; {pageNumber} and {totalPages} are
+	// replaced on each page.
+	Value string
+	// ErrorCorrection is a QR level ([ErrorCorrectionM] by default) or, for PDF417,
+	// [PDF417Level] (chosen by the data size by default). Other formats refuse it.
+	ErrorCorrection ErrorCorrection
+	// Columns is the PDF417 data columns, 1 to 30.
+	Columns int
+	// Style's Color sets the dark modules.
+	Style *Style
+	Fixed *bool
+	Wrap  *bool
+	Break *bool
+	// KeepWithNext, Role, Alt and ID are described at [Properties]. Alt is "Barcode" when empty.
+	KeepWithNext *bool
+	Role         Role
+	Alt          string
+	ID           string
+}
+
 // PageNumberProps are the properties of [PageNumber]. Fixed defaults to true.
 type PageNumberProps struct {
 	Style *Style
@@ -231,7 +365,7 @@ func Document(props DocumentProps, pages ...any) *Node {
 		Type: NodeDocument,
 		Properties: Properties{
 			Title: props.Title, Author: props.Author, Lang: props.Lang, Created: props.Created,
-			Conformance: props.Conformance,
+			Conformance: props.Conformance, Verification: props.Verification,
 		},
 		Children: children(pages),
 	}
@@ -280,6 +414,23 @@ func Image(props ImageProps) *Node {
 		Type: NodeImage,
 		Properties: Properties{
 			Src:   encodeSource(props.Src),
+			Style: props.Style, Fixed: props.Fixed, Wrap: props.Wrap, Break: props.Break,
+			KeepWithNext: props.KeepWithNext, Role: props.Role, Alt: props.Alt, ID: props.ID,
+		},
+		Children: []any{},
+	}
+}
+
+// Barcode makes a barcode drawn as vectors, never split across pages. It is a block, so it may
+// stand wherever a view may, but not inside text. Without a width or height it takes one point
+// per module; a two-dimensional code keeps square modules and is centred in its box, a linear
+// code fills it.
+func Barcode(props BarcodeProps) *Node {
+	return &Node{
+		Type: NodeBarcode,
+		Properties: Properties{
+			Format: props.Format, Value: props.Value,
+			ErrorCorrection: props.ErrorCorrection, Columns: props.Columns,
 			Style: props.Style, Fixed: props.Fixed, Wrap: props.Wrap, Break: props.Break,
 			KeepWithNext: props.KeepWithNext, Role: props.Role, Alt: props.Alt, ID: props.ID,
 		},

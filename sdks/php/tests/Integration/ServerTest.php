@@ -13,9 +13,11 @@ use Pressjet\Exception\ApiException;
 use Pressjet\Exception\ResponseTooLargeException;
 use Pressjet\Tests\Support\Fixtures;
 
+use function Pressjet\barcode;
 use function Pressjet\document;
 use function Pressjet\page;
 use function Pressjet\text;
+use function Pressjet\view;
 
 /**
  * Runs against a real server when PRESSJET_TEST_URL and PRESSJET_TEST_API_KEY are set
@@ -56,6 +58,9 @@ final class ServerTest extends TestCase
         self::assertSame('pressjet', $info['name']);
         self::assertIsArray($info['operations']);
         self::assertContains('generate', $info['operations']);
+        self::assertContains('verify', $info['operations']);
+        self::assertArrayHasKey('verificationKey', $info);
+        self::assertTrue($info['verificationKey'] === null || is_string($info['verificationKey']));
     }
 
     public function testGenerate(): void
@@ -117,6 +122,75 @@ final class ServerTest extends TestCase
 
         self::assertGreaterThan(0, $report->pageCount);
         self::assertContains(DiagnosticCode::IgnoredHtml->value, $codes);
+    }
+
+    public function testGenerateBarcodesWithAVerificationCode(): void
+    {
+        $document = document(
+            ['title' => 'Lease', 'verification' => ['id' => 'KY-2026-0001', 'position' => 'bottom-left', 'size' => 54]],
+            page(
+                ['size' => 'LETTER', 'style' => ['padding' => 72]],
+                view(
+                    ['style' => ['flexDirection' => 'row', 'gap' => 24]],
+                    barcode('qr', 'https://verify.example/lease/KY-2026-0001', 'Q', style: ['width' => 90]),
+                    barcode('pdf417', 'KY-2026-0001|{pageNumber}/{totalPages}', 3, columns: 6, style: ['width' => 200, 'height' => 60]),
+                    barcode('code128', 'KY-2026-0001', style: ['width' => 180, 'height' => 40]),
+                ),
+                text([], 'The Tenant shall pay the Rent on the first day of each month.'),
+            ),
+        );
+
+        self::assertStringStartsWith('%PDF-', self::client()->generate($document));
+    }
+
+    public function testCheckTheVerifiedFixture(): void
+    {
+        $verified = json_decode((string) file_get_contents(self::FIXTURES . 'verified.document.json'), false, 512, JSON_THROW_ON_ERROR);
+        self::assertInstanceOf(\stdClass::class, $verified);
+
+        $report = self::client()->check($verified);
+
+        self::assertSame(1, $report->pageCount);
+        self::assertSame([], $report->errors());
+    }
+
+    public function testHtmlWithAVerificationCode(): void
+    {
+        $pdf = self::client()->html('<h1>Lease</h1><p>Rent is due monthly.</p>', [
+            'verification' => ['id' => 'KY-2026-0001', 'format' => 'datamatrix'],
+        ]);
+
+        self::assertStringStartsWith('%PDF-', $pdf);
+    }
+
+    public function testVerifyReadsAWellFormedCode(): void
+    {
+        $answer = self::client()->verify('PJV1:KY-2026-0001:QY7VmyuA4Q_ang5sqG8xaA:3/12');
+
+        self::assertTrue($answer->valid);
+        self::assertSame(['KY-2026-0001', 'QY7VmyuA4Q_ang5sqG8xaA', 3, 12], [$answer->id, $answer->digest, $answer->page, $answer->totalPages]);
+        self::assertSame('absent', $answer->signature);
+        self::assertNull($answer->documentMatches);
+    }
+
+    public function testVerifyComparesTheDigestWithTheLayout(): void
+    {
+        $verified = json_decode((string) file_get_contents(self::FIXTURES . 'verified.document.json'), false, 512, JSON_THROW_ON_ERROR);
+        self::assertInstanceOf(\stdClass::class, $verified);
+
+        $answer = self::client()->verify('PJV1:KY-2026-0001:QY7VmyuA4Q_ang5sqG8xaA:1/1', layout: $verified);
+
+        self::assertFalse($answer->valid);
+        self::assertFalse($answer->documentMatches);
+    }
+
+    public function testVerifyAnswersTextThatIsNotACode(): void
+    {
+        $answer = self::client()->verify('hello');
+
+        self::assertFalse($answer->valid);
+        self::assertIsString($answer->reason);
+        self::assertNull($answer->id);
     }
 
     /**

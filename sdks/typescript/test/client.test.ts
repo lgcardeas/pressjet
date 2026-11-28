@@ -15,6 +15,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { backoffDelayMs, parseRetryAfter } from "../src/http.js";
 import { type FakeServer, ok, problem, startFakeServer } from "./fake-server.js";
 import { buildInvoice } from "./invoice.js";
+import { buildVerified } from "./verified.js";
 
 const PDF_BYTES = new TextEncoder().encode("%PDF-1.7 fake");
 const KEY = "pj_sk_unit_test";
@@ -204,6 +205,108 @@ describe("requests", () => {
       ok({ ok: true, pageCount: 1, pages: [], diagnostics: [], anchors: [{ id: 1 }] }),
     );
     await expect(client(fake.url).check(buildInvoice())).rejects.toThrow(/"id" is not a string/);
+  });
+
+  it("verifies a code with a public key and the source document", async () => {
+    const answer = {
+      valid: true,
+      id: "KY-2026-0001",
+      digest: "q2Vz1lB3kO0m3Ut2Hn7xXw",
+      page: 2,
+      totalPages: 3,
+      signature: "valid",
+      documentMatches: true,
+    };
+    const fake = await serve(ok(answer));
+    const code = "https://verify.example/check?id=KY-2026-0001&v=1&d=q2Vz1lB3kO0m3Ut2Hn7xXw&p=2/3&s=c2ln";
+    const verification = await client(fake.url).verify(code, {
+      publicKey: "_PcciQ5ftDndrN7RrENDK9DuDm9z4pgZ8OMtIg5XybY",
+      layout: buildVerified(),
+      headers: { "x-extra": "1" },
+    });
+    expect(verification).toEqual(answer);
+    const [request] = fake.requests;
+    expect(request?.method).toBe("POST");
+    expect(request?.url).toBe("/v1/verify");
+    expect(request?.headers.accept).toBe("application/json");
+    expect(request?.headers["x-extra"]).toBe("1");
+    expect(parseBody(request?.body ?? "{}")).toEqual({
+      version: 1,
+      code,
+      publicKey: "_PcciQ5ftDndrN7RrENDK9DuDm9z4pgZ8OMtIg5XybY",
+      layout: buildVerified(),
+    });
+  });
+
+  it("sends only the code by default and reads a code that is not one", async () => {
+    const fake = await serve(ok({ valid: false, reason: "not a Pressjet verification code" }));
+    expect(await client(fake.url).verify("hello")).toEqual({
+      valid: false,
+      reason: "not a Pressjet verification code",
+    });
+    expect(parseBody(fake.requests[0]?.body ?? "{}")).toEqual({ version: 1, code: "hello" });
+  });
+
+  it("refuses a verification answer that is malformed", async () => {
+    const fake = await serve(ok({ valid: "yes" }), ok({ valid: true, signature: "forged" }), ok([]));
+    const pressjet = client(fake.url);
+    await expect(pressjet.verify("PJV1:KY-1:abc:1/1")).rejects.toThrow(/"valid" is not a boolean/);
+    await expect(pressjet.verify("PJV1:KY-1:abc:1/1")).rejects.toThrow(/unknown signature "forged"/);
+    await expect(pressjet.verify("PJV1:KY-1:abc:1/1")).rejects.toThrow(/not an object/);
+  });
+
+  it("reads the server's verification key, or null when it signs no codes", async () => {
+    const fake = await serve(
+      ok({ name: "pressjet", operations: ["check", "verify"], verificationKey: "_Pcci" }),
+      ok({ name: "pressjet", verificationKey: null }),
+      ok({ name: "pressjet", verificationKey: 7 }),
+    );
+    const pressjet = client(fake.url);
+    expect(await pressjet.info()).toEqual({
+      name: "pressjet",
+      operations: ["check", "verify"],
+      verificationKey: "_Pcci",
+    });
+    expect(await pressjet.info()).toEqual({ name: "pressjet", verificationKey: null });
+    expect(await pressjet.info()).toEqual({ name: "pressjet" });
+  });
+
+  it("lists the barcode diagnostic codes and reads the module width", async () => {
+    expect([DiagnosticCode.BarcodeTooSmall, DiagnosticCode.BarcodeCovered]).toEqual([
+      "barcode_too_small",
+      "barcode_covered",
+    ]);
+    const fake = await serve(
+      ok({
+        ok: true,
+        pageCount: 1,
+        pages: [],
+        diagnostics: [
+          {
+            code: "barcode_too_small",
+            severity: "warning",
+            pointer: "/children/0/children/0/children/1",
+            page: 1,
+            message: "The modules are 0.12 mm wide",
+            fix: "Make the barcode wider.",
+            module: 0.12,
+          },
+        ],
+      }),
+    );
+    const report = await client(fake.url).check(buildVerified());
+    expect(report.diagnostics[0]).toMatchObject({ code: DiagnosticCode.BarcodeTooSmall, module: 0.12 });
+  });
+
+  it("sends a verification code with HTML", async () => {
+    const fake = await serve(ok(PDF_BYTES));
+    const verification = { id: "KY-2026-0001", position: "bottom-center", caption: false } as const;
+    await client(fake.url).html("<p>Lease</p>", { verification });
+    expect(parseBody(fake.requests[0]?.body ?? "{}")).toEqual({
+      version: 1,
+      html: "<p>Lease</p>",
+      verification,
+    });
   });
 
   it("encodes binary inputs and sends signing time as UTC RFC 3339", async () => {

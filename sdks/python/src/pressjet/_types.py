@@ -73,6 +73,27 @@ Role = Literal[
 """A node's place in the logical structure of a tagged (PDF/UA) document; ``artifact`` leaves
 decoration out of it."""
 
+BarcodeFormat = Literal["qr", "pdf417", "datamatrix", "code128"]
+"""A barcode's symbology. ``code128`` holds printable ASCII only."""
+
+QrErrorCorrection = Literal["L", "M", "Q", "H"]
+"""QR error correction, from the least (``L``) to the most (``H``); ``M`` by default."""
+
+VerificationFormat = Literal["qr", "pdf417", "datamatrix"]
+"""The symbology of a verification code."""
+
+VerificationPosition = Literal[
+    "bottom-right",
+    "bottom-left",
+    "bottom-center",
+    "top-right",
+    "top-left",
+    "left-edge",
+    "right-edge",
+]
+"""Where a verification code goes; the edge positions run it and its caption up the side
+margin."""
+
 
 class Style(TypedDict, total=False):
     """Every style property of ``spec/document.schema.json`` with its allowed values."""
@@ -172,6 +193,35 @@ class Style(TypedDict, total=False):
     """One or two positions (keywords, lengths or percentages); the centre by default."""
 
 
+class _VerificationId(TypedDict):
+    id: str
+    """The document's reference, such as a contract number: 1 to 64 of
+    ``A-Z a-z 0-9 _ . : / -``."""
+
+
+class VerificationSettings(_VerificationId, total=False):
+    """A verification code on every page (the document property ``verification``): the
+    document id, a digest of the source, the page number and total and, when the server holds a
+    verification key, an Ed25519 signature. ``verify`` reads it back."""
+
+    url: str
+    """An ``https://`` address of at most 200 characters that a phone camera opens; the code is
+    then that url with ``id``, ``v``, ``d``, ``p`` and ``s`` query parameters. Without it the code
+    is the text ``PJV1:id:digest:page/total:signature``."""
+    format: VerificationFormat
+    """``qr`` by default."""
+    position: VerificationPosition
+    """``bottom-right`` by default."""
+    size: float
+    """The code's short side in points, 18 to 144 (default 72), reduced when the margin is
+    smaller."""
+    inset: float
+    """Distance from the page edge in points, 0 to 144; by default the code is centred in the
+    margin."""
+    caption: bool
+    """Print the id and page number beside the code (default ``True``)."""
+
+
 class DocumentProperties(TypedDict, total=False):
     title: str
     author: str
@@ -181,6 +231,8 @@ class DocumentProperties(TypedDict, total=False):
     """When the document was made, ISO 8601. Needed for PDF/A-2b; the engine reads no clock."""
     conformance: Conformance | list[Conformance]
     """Standards the PDF is written to and validated against."""
+    verification: VerificationSettings
+    """A verification code in the margin of every page; it never covers content."""
 
 
 class PageProperties(TypedDict, total=False):
@@ -203,9 +255,9 @@ BlockProperties = TypedDict(
     },
     total=False,
 )
-"""What views, text and images share. ``keepWithNext`` allows no page break before the next
-node, ``alt`` is the alternative text of an image or figure, and ``id`` (unique, matching
-``^[A-Za-z0-9_.:-]{1,64}$``) names the node in the layout report's anchors and as a named
+"""What views, text, images and barcodes share. ``keepWithNext`` allows no page break before the
+next node, ``alt`` is the alternative text of an image, figure or barcode, and ``id`` (unique,
+matching ``^[A-Za-z0-9_.:-]{1,64}$``) names the node in the layout report's anchors and as a named
 destination in the PDF."""
 
 
@@ -238,6 +290,28 @@ class ImageNode(TypedDict):
     """Always empty: images hold no children."""
 
 
+class _BarcodeSymbol(TypedDict):
+    format: BarcodeFormat
+    value: str
+    """What the code holds, 1 to 4000 characters. ``{pageNumber}`` and ``{totalPages}`` are
+    replaced on each page."""
+
+
+class BarcodeProperties(_BarcodeSymbol, BlockProperties, total=False):
+    errorCorrection: QrErrorCorrection | int
+    """QR: ``L``, ``M`` (default), ``Q`` or ``H``. PDF417: 0 to 8 (chosen by the data size when
+    absent). Other formats refuse it."""
+    columns: int
+    """PDF417 data columns, 1 to 30; otherwise chosen so the symbol takes the shape of its box."""
+
+
+class BarcodeNode(TypedDict):
+    type: Literal["barcode"]
+    properties: BarcodeProperties
+    children: list[object]
+    """Always empty: barcodes hold no children."""
+
+
 class TextNode(TypedDict):
     type: Literal["text"]
     properties: TextProperties
@@ -254,7 +328,7 @@ class ViewNode(TypedDict):
     children: list["BlockNode"]
 
 
-BlockNode: TypeAlias = ViewNode | TextNode | ImageNode
+BlockNode: TypeAlias = ViewNode | TextNode | ImageNode | BarcodeNode
 """What a page or a view holds."""
 
 

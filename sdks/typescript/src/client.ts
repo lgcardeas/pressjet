@@ -4,7 +4,15 @@
  * @module
  */
 
-import { readCheck, readHealth, readInfo, parseJson, readPreview, readRaster } from "./answers.js";
+import {
+  readCheck,
+  readHealth,
+  readInfo,
+  parseJson,
+  readPreview,
+  readRaster,
+  readVerification,
+} from "./answers.js";
 import { toBase64Input } from "./base64.js";
 import type { PressjetElement } from "./components.js";
 import { type FetchLike, type HttpRequest, type RequestOptions, send, type TransportConfig } from "./http.js";
@@ -23,6 +31,7 @@ import type {
   RasterResult,
   ServerInfo,
   SignatureOptions,
+  VerificationResult,
 } from "./types.js";
 import { VERSION } from "./version.js";
 
@@ -67,6 +76,17 @@ export type DocumentInput = DocumentNode | PressjetElement;
 export interface RenderOptions extends RequestOptions {
   /** Font files the document may name in `fontFamily`, besides the built-in and installed ones; up to 32. */
   fonts?: readonly FontFile[] | undefined;
+}
+
+/** Per-call options of {@link Pressjet.verify}. */
+export interface VerifyOptions extends RequestOptions {
+  /**
+   * The Ed25519 public key to check the signature with, base64url without padding, as
+   * {@link ServerInfo.verificationKey} lists it. Defaults to the server's own key.
+   */
+  publicKey?: string | undefined;
+  /** The source document, to check that the code names this one: its digest is compared with the code's. */
+  layout?: DocumentInput | unknown;
 }
 
 function encodeFonts(fonts: readonly FontFile[]): Record<string, unknown>[] {
@@ -221,6 +241,24 @@ export class Pressjet {
    */
   checkHtml(html: string, settings: HtmlCheckOptions = {}, options?: RequestOptions): Promise<CheckResult> {
     return this.#check(htmlBody(html, settings), options);
+  }
+
+  /**
+   * Reads the text of a scanned verification code (`POST /v1/verify`), in either form: the url
+   * with `id`, `v`, `d`, `p` and `s` parameters, or `PJV1:id:digest:page/total:signature`. The
+   * signature is checked with `publicKey`, or else the server's own key; with `layout`, the code's
+   * digest is compared with that source. Codes are public, so a publishable key may call it.
+   */
+  async verify(code: string, options: VerifyOptions = {}): Promise<VerificationResult> {
+    const { publicKey, layout, ...request } = options;
+    const body: Record<string, unknown> = { version: PROTOCOL_VERSION, code };
+    if (publicKey !== undefined) body.publicKey = publicKey;
+    if (layout !== undefined) body.layout = layout;
+    const { value, requestId } = await this.#json(
+      { method: "POST", path: "/v1/verify", accept: JSON_TYPE, body },
+      request,
+    );
+    return readVerification(value, requestId);
   }
 
   /** Draws a flow on fixed pages, optionally followed by the pages of other PDFs (`POST /v1/draw`). */

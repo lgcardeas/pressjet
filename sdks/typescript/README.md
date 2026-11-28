@@ -74,6 +74,7 @@ const pdf = await renderLocal(expandTemplate(template, { items }));
 A node is an array containing its native name, an optional literal properties object and its children.
 For a runtime image, use `["image", {"src": ["field", "logo"]}]` and provide the current record’s
 `logo` as an embedded PNG or JPEG base64 string or image data URL. The application supplies the image bytes.
+A barcode's value may also come from the record: `["barcode", {"format": "qr", "value": ["field", "code"]}]`.
 Inside text, strings are literal. `["field", "name"]` inserts the current record’s own string or
 finite number. Supply formatted dates, currencies and identifiers as strings. `["each", "items", child]`
 emits the child once for each record, in order. Nested loops read the current row.
@@ -119,25 +120,42 @@ Children that are `null`, `undefined` or booleans are dropped and nested arrays 
 `cond && text({}, "…")` and `items.map(…)` work as children. Numbers inside text become strings.
 `image({ src })` accepts bytes (`Uint8Array` or `ArrayBuffer`), base64 or a `data:` URL.
 
+`barcode({ format, value })` draws a QR code, PDF417, Data Matrix or Code 128 symbol as vectors,
+wherever an image may sit in a page or a view. `{pageNumber}` and `{totalPages}` in `value` are
+filled in on each page. `errorCorrection` takes `L`, `M`, `Q` or `H` for QR and 0 to 8 for PDF417,
+and `columns` (1 to 30) sets the PDF417 data columns. Without a width or height a barcode takes one
+point per module; the style's `color` sets the dark modules.
+
+```ts
+barcode({
+  format: "qr",
+  value: "https://example.com/lease/KY-1",
+  errorCorrection: "Q",
+  style: { width: 90 },
+});
+barcode({ format: "code128", value: "KY-1", style: { width: 180, height: 40 } });
+```
+
 The `Style` type lists every style property and its allowed values, so your editor completes and
 checks them. `fontFamily` takes a family or a CSS-style list such as `"Brand, Archivo, sans-serif"`,
 where the first available wins. A page `size` is `LETTER`, `A4`, `LEGAL` or `A5`, optionally
 followed by `landscape` or `portrait`, or a width and a height such as `"210mm 297mm"`.
 
-Besides `style`, `fixed`, `wrap` and `break`, views, text and images take:
+Besides `style`, `fixed`, `wrap` and `break`, views, text, images and barcodes take:
 
-| Property       | On                  | Meaning                                                                                            |
-| -------------- | ------------------- | -------------------------------------------------------------------------------------------------- |
-| `keepTogether` | views, text         | Keep the node on one page when it fits; taller nodes still break.                                  |
-| `keepWithNext` | views, text, images | No page break between this node and the next one.                                                  |
-| `role`         | views, text, images | The node's place in a tagged (PDF/UA) document, such as `heading`; `artifact` leaves it out.       |
-| `level`        | views, text         | A heading's level, 1 to 6.                                                                         |
-| `alt`          | views, text, images | Alternative text of an image or figure.                                                            |
-| `id`           | views, text, images | A unique name. The PDF carries it as a named destination, and `check` reports where it was placed. |
+| Property       | On          | Meaning                                                                                            |
+| -------------- | ----------- | -------------------------------------------------------------------------------------------------- |
+| `keepTogether` | views, text | Keep the node on one page when it fits; taller nodes still break.                                  |
+| `keepWithNext` | all         | No page break between this node and the next one.                                                  |
+| `role`         | all         | The node's place in a tagged (PDF/UA) document, such as `heading`; `artifact` leaves it out.       |
+| `level`        | views, text | A heading's level, 1 to 6.                                                                         |
+| `alt`          | all         | Alternative text of an image, figure or barcode.                                                   |
+| `id`           | all         | A unique name. The PDF carries it as a named destination, and `check` reports where it was placed. |
 
 `document()` also takes `lang` (such as `"en"`, needed for PDF/UA-1), `created` (a `Date`, sent as
-RFC 3339 in UTC, or an ISO 8601 string; needed for PDF/A-2b) and `conformance` (`"pdf-a-2b"`,
-`"pdf-ua-1"` or both in an array).
+RFC 3339 in UTC, or an ISO 8601 string; needed for PDF/A-2b), `conformance` (`"pdf-a-2b"`,
+`"pdf-ua-1"` or both in an array) and `verification`, a code on every page that
+[`verify`](#verification-codes) reads back.
 
 ```ts
 const lease = document(
@@ -174,16 +192,17 @@ or `oblique`) say which face the file is.
 | `preview(document, rasterOptions?, { fonts }?)` | `{ pdf, totalPages, pages: [{ pageNumber, width, height, png }] }`                                                                        |
 | `check(document, { fonts }?)`                   | The layout report: `{ ok, pageCount, pages, diagnostics: [{ code, severity, pointer, page?, message, fix, … }], dropped, anchors? }`      |
 | `checkHtml(html, settings?)`                    | The layout report of HTML printed as by `html`                                                                                            |
+| `verify(code, { publicKey, layout }?)`          | What a scanned verification code says: `{ valid, reason?, id?, digest?, page?, totalPages?, signature?, documentMatches? }`               |
 | `draw(flow, appendPdfs?)`                       | PDF bytes of a [flow](https://github.com/tonysantana1492/pressjet/blob/main/spec/flow.schema.json), followed by the pages of `appendPdfs` |
 | `merge(pdfs)`                                   | One PDF with the pages of every input, in order                                                                                           |
 | `rasterize(bytes, rasterOptions?)`              | `{ totalPages, pages }` as in `preview`                                                                                                   |
 | `sign(pdf, { name, reason, signingTime })`      | The signed PDF (PAdES B-B). `signingTime` is a `Date` or an RFC 3339 string                                                               |
-| `info()`                                        | The server's operations, fonts, page sizes and limits                                                                                     |
+| `info()`                                        | The server's operations, fonts, page sizes, limits and `verificationKey`                                                                  |
 | `health()`                                      | `{ status, version }`                                                                                                                     |
 
 Binary inputs accept `Uint8Array`, `ArrayBuffer`, or a string that is already base64 or a `data:`
 URL. Every method takes a last, optional argument `{ timeoutMs, headers, signal }` for that call;
-for `generate`, `preview` and `check` it also takes `fonts`.
+for `generate`, `preview` and `check` it also takes `fonts`, and for `verify`, `publicKey` and `layout`.
 
 ## JSX
 
@@ -225,7 +244,7 @@ const pdf = await new Pressjet().generate(
 );
 ```
 
-The components are `Document`, `Page`, `View`, `Text`, `Image` and `PageNumber`. Your own function
+The components are `Document`, `Page`, `View`, `Text`, `Image`, `Barcode` and `PageNumber`. Your own function
 components, fragments (`<>…</>`), arrays and conditional children work as in React. Props are
 type-checked; a JSX element is the same plain node the builders make. A component throws a
 `TypeError` when a child cannot sit where it is placed, such as text directly inside a `<Page>`.
@@ -286,6 +305,51 @@ field.
 ```ts
 const report = await pressjet.checkHtml(leaseHtml, { stylesheets: [printCss], images: { logo } });
 ```
+
+Barcodes add two warnings: `barcode_too_small` when the modules are drawn too small to scan (its
+`module` is their width in millimetres) and `barcode_covered` when content is drawn over one.
+
+## Verification codes
+
+The document property `verification` prints a code in the margin of every page: the document `id`,
+a digest of the source, the page number and total and, when the server holds a verification key, an
+Ed25519 signature. With a `url`, a phone camera opens that address with the code's fields as query
+parameters; without it the code is the text `PJV1:id:digest:page/total:signature`.
+
+```ts
+const lease = document(
+  { title: "Lease KY-2026-0001", verification: { id: "KY-2026-0001", url: "https://example.com/verify" } },
+  page({ style: { padding: 72 } }, text({}, "…")),
+);
+```
+
+| Setting    | Meaning                                                                                                             |
+| ---------- | ------------------------------------------------------------------------------------------------------------------- |
+| `id`       | The document's reference, 1 to 64 letters, digits, `_`, `.`, `:`, `/` or `-`. Required.                             |
+| `url`      | An `https://` address of at most 200 characters the code opens.                                                     |
+| `format`   | `qr` (the default), `pdf417` or `datamatrix`.                                                                       |
+| `position` | `bottom-right` (the default), `bottom-left`, `bottom-center`, `top-right`, `top-left`, `left-edge` or `right-edge`. |
+| `size`     | The code's short side in points, 18 to 144 (default 72), reduced to fit the margin.                                 |
+| `inset`    | Distance from the page edge in points, 0 to 144; centred in the margin by default.                                  |
+| `caption`  | Print the id and page number beside the code (default `true`).                                                      |
+
+`html` and `checkHtml` take the same object as `verification` in their settings.
+
+`verify(code)` reads the text a scanner decoded from such a code (`POST /v1/verify`). The signature
+is checked with `publicKey`, or else the server's own key, which `info()` lists as
+`verificationKey` (`null` when the server signs none). With `layout`, the source document, the code's
+digest is compared with it. Codes are public, so a publishable key may call `verify`.
+
+```ts
+const result = await pressjet.verify(scannedText, { layout: lease });
+if (result.valid && result.signature === "valid" && result.documentMatches) {
+  console.log(`Page ${result.page} of ${result.totalPages} of ${result.id}`);
+}
+```
+
+`valid` is false when the text is not a Pressjet code (`reason` says why), names an impossible page,
+or the signature or the document contradicts it. A `signature` of `absent` or `unchecked` (signed,
+but no key to check it with) proves only what `documentMatches` says.
 
 ## Errors
 
@@ -370,17 +434,18 @@ Apache-2.0
 `await client.html("<p>Invoice 42</p>")` returns PDF bytes. The server compiles the HTML and its
 print CSS into a document and renders it with the same engine as `generate`. The settings are:
 
-| Setting       | Meaning                                                                                          |
-| ------------- | ------------------------------------------------------------------------------------------------ |
-| `stylesheets` | Print style sheets as CSS text, up to 8.                                                         |
-| `images`      | Resource names mapped to PNG or JPEG bytes, base64 or `data:` URLs, up to 16. No URL is fetched. |
-| `omitImages`  | Image names left out on purpose.                                                                 |
-| `profile`     | `standard` (the default), `pdf-ua-1` or `pdf-a-2b`.                                              |
-| `conformance` | `"pdf-a-2b"`, `"pdf-ua-1"` or both in an array.                                                  |
-| `created`     | When the document was made, a `Date` (sent as RFC 3339 in UTC) or a string; needed for PDF/A-2b. |
-| `lang`        | The document's language when the HTML has no `lang` attribute.                                   |
-| `fontFamily`  | The default family when the CSS names none.                                                      |
-| `fonts`       | Font files the CSS may name, as for `generate`.                                                  |
-| `engine`      | `native` (the default), or `reference` for the server's optional WeasyPrint service.             |
+| Setting        | Meaning                                                                                          |
+| -------------- | ------------------------------------------------------------------------------------------------ |
+| `stylesheets`  | Print style sheets as CSS text, up to 8.                                                         |
+| `images`       | Resource names mapped to PNG or JPEG bytes, base64 or `data:` URLs, up to 16. No URL is fetched. |
+| `omitImages`   | Image names left out on purpose.                                                                 |
+| `profile`      | `standard` (the default), `pdf-ua-1` or `pdf-a-2b`.                                              |
+| `conformance`  | `"pdf-a-2b"`, `"pdf-ua-1"` or both in an array.                                                  |
+| `created`      | When the document was made, a `Date` (sent as RFC 3339 in UTC) or a string; needed for PDF/A-2b. |
+| `lang`         | The document's language when the HTML has no `lang` attribute.                                   |
+| `fontFamily`   | The default family when the CSS names none.                                                      |
+| `fonts`        | Font files the CSS may name, as for `generate`.                                                  |
+| `engine`       | `native` (the default), or `reference` for the server's optional WeasyPrint service.             |
+| `verification` | A [verification code](#verification-codes) on every page; the native engine only.                |
 
 [Deployment and limits](../../docs/self-hosting.md#print-existing-html)

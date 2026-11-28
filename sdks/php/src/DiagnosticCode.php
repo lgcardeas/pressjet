@@ -36,6 +36,10 @@ enum DiagnosticCode: string
     case StrandedHeading = 'stranded_heading';
     /** An image is drawn larger than its pixels allow. */
     case LowResolutionImage = 'low_resolution_image';
+    /** A barcode's modules are narrower than 0.25 mm and may not scan. */
+    case BarcodeTooSmall = 'barcode_too_small';
+    /** Something is drawn over a barcode, so it may not scan. */
+    case BarcodeCovered = 'barcode_covered';
     /** The font family lacks the weight or style asked for, or a family is not available. */
     case FontSubstituted = 'font_substituted';
     /** An HTML request field is unknown or malformed. */

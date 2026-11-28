@@ -29,6 +29,7 @@ use Pressjet\Internal\Time;
  * backing off from 0.5 s, doubling each time with ±25% jitter, capped at 8 s, and never past
  * the timeout.
  *
+ * @phpstan-import-type VerificationSettings from Document
  * @phpstan-type RasterOptions array{
  *     scale?: int|float,
  *     maximumPages?: int,
@@ -53,6 +54,7 @@ use Pressjet\Internal\Time;
  *     fontFamily?: string,
  *     fonts?: list<Font>,
  *     engine?: 'native'|'reference',
+ *     verification?: VerificationSettings,
  * }
  * @phpstan-type HtmlCheckSettings array{
  *     stylesheets?: list<string>,
@@ -80,6 +82,7 @@ class Client
     private const BACKOFF_CAP = 8.0;
     private const BACKOFF_JITTER = 0.25;
     private const PNG_DATA_URL_PREFIX = 'data:image/png;base64,';
+    private const SIGNATURE_STATES = ['valid', 'invalid', 'unchecked', 'absent'];
 
     private readonly ?string $apiKey;
     private readonly string $baseUrl;
@@ -157,6 +160,8 @@ class Client
     /**
      * Prints populated HTML and its print CSS. Image and font strings are raw bytes; Base64
      * values pass through. `created` may be a date-time, sent as RFC 3339 in UTC.
+     * `verification` adds a code to every page, as the document property of that name (the
+     * native engine only).
      *
      * @param HtmlSettings $settings
      *
@@ -226,6 +231,40 @@ class Client
     public function checkHtml(string $html, array $settings = [], ?RequestOptions $options = null): Check
     {
         return $this->report($this->post('/v1/check', self::htmlPayload($html, $settings), $options));
+    }
+
+    /**
+     * Reads the text a scanner returns from a code that the document property `verification`
+     * printed, in either form: the url with `id`, `v`, `d`, `p` and `s` parameters, or
+     * `PJV1:id:digest:page/total:signature`. Text that is not such a code is an answer whose
+     * `valid` is false, not an exception. A publishable key may call it.
+     *
+     * @param string $code The decoded text of the code, at most 4000 characters.
+     * @param string|null $publicKey An Ed25519 public key, base64url without padding, as
+     *                               {@see info()} lists it in `verificationKey`, to check the
+     *                               signature with; defaults to the server's own key.
+     * @param Document|\stdClass|array<mixed>|null $layout The source document the issuer kept,
+     *                                                    to compare the code's digest with.
+     *
+     * @throws PressjetException
+     */
+    public function verify(
+        string $code,
+        ?string $publicKey = null,
+        Document|\stdClass|array|null $layout = null,
+        ?RequestOptions $options = null,
+    ): Verification {
+        $payload = ['code' => $code];
+
+        if ($publicKey !== null) {
+            $payload['publicKey'] = $publicKey;
+        }
+
+        if ($layout !== null) {
+            $payload['layout'] = $layout;
+        }
+
+        return self::verification($this->json($this->post('/v1/verify', $payload, $options)));
     }
 
     /**
@@ -316,7 +355,8 @@ class Client
 
     /**
      * What the server offers and its limits: `name`, `version`, `protocolVersion`,
-     * `operations`, `fonts`, `pageSizes` and `limits`.
+     * `operations`, `fonts`, `verificationKey` (the base64url public key that signs
+     * verification codes, or null when the server signs none), `pageSizes` and `limits`.
      *
      * @return array<string, mixed>
      *
@@ -758,6 +798,42 @@ class Client
             dpi: self::optionalNumber($value['dpi'] ?? null),
             lineHeight: self::optionalNumber($value['lineHeight'] ?? null),
             fontSize: self::optionalNumber($value['fontSize'] ?? null),
+            module: self::optionalNumber($value['module'] ?? null),
+        );
+    }
+
+    /**
+     * Reads the answer of {@see verify()}.
+     *
+     * @param array<string, mixed> $answer
+     */
+    private static function verification(array $answer): Verification
+    {
+        $valid = $answer['valid'] ?? null;
+
+        if (!is_bool($valid)) {
+            throw new UnexpectedResponseException('The answer is not a verification');
+        }
+
+        $string = static fn (string $key): ?string => is_string($answer[$key] ?? null) ? $answer[$key] : null;
+        $integer = static fn (string $key): ?int => is_int($answer[$key] ?? null) ? $answer[$key] : null;
+        $signature = $string('signature');
+
+        if ($signature !== null && !in_array($signature, self::SIGNATURE_STATES, true)) {
+            throw new UnexpectedResponseException(sprintf('The answer has the unknown signature "%s"', $signature));
+        }
+
+        $matches = $answer['documentMatches'] ?? null;
+
+        return new Verification(
+            $valid,
+            reason: $string('reason'),
+            id: $string('id'),
+            digest: $string('digest'),
+            page: $integer('page'),
+            totalPages: $integer('totalPages'),
+            signature: $signature,
+            documentMatches: is_bool($matches) ? $matches : null,
         );
     }
 

@@ -8,16 +8,28 @@ use Pressjet\Internal\Time;
 
 /**
  * The root of a document: one or more pages. Pass it to {@see Client::generate()}.
+ *
+ * @phpstan-type VerificationSettings array{
+ *     id: string,
+ *     url?: string,
+ *     format?: 'qr'|'pdf417'|'datamatrix',
+ *     position?: 'bottom-right'|'bottom-left'|'bottom-center'|'top-right'|'top-left'|'left-edge'|'right-edge',
+ *     size?: int|float,
+ *     inset?: int|float,
+ *     caption?: bool,
+ * }
  */
 final class Document extends Node
 {
-    public const PROPERTIES = ['title', 'author', 'lang', 'created', 'conformance'];
+    public const PROPERTIES = ['title', 'author', 'lang', 'created', 'conformance', 'verification'];
+    public const VERIFICATION_KEYS = ['id', 'url', 'format', 'position', 'size', 'caption', 'inset'];
 
     /**
      * @param array<mixed> $properties `title`, `author`, `lang` (a language tag such as `en`),
      *                                 `created` (ISO 8601, or a {@see \DateTimeInterface} sent as
-     *                                 RFC 3339 in UTC) and `conformance` (`pdf-a-2b`, `pdf-ua-1`
-     *                                 or a list of them).
+     *                                 RFC 3339 in UTC), `conformance` (`pdf-a-2b`, `pdf-ua-1`
+     *                                 or a list of them) and `verification` (a code on every
+     *                                 page that {@see Client::verify()} reads back).
      * @param iterable<mixed> $pages {@see Page} nodes; nested lists are flattened.
      */
     public function __construct(array $properties = [], iterable $pages = [])
@@ -26,10 +38,32 @@ final class Document extends Node
             $properties['created'] = Time::rfc3339($properties['created']);
         }
 
+        if (is_array($properties['verification'] ?? null)) {
+            self::checkVerification($properties['verification']);
+        }
+
         parent::__construct(
             'document',
             self::properties('document', $properties, self::PROPERTIES),
             self::children('document', $pages, [Page::class], false),
         );
+    }
+
+    /**
+     * Refuses keys the `verification` property does not have.
+     *
+     * @param array<mixed> $verification
+     */
+    private static function checkVerification(array $verification): void
+    {
+        foreach (array_keys($verification) as $key) {
+            if (!is_string($key) || !in_array($key, self::VERIFICATION_KEYS, true)) {
+                throw new \InvalidArgumentException(sprintf(
+                    'Unknown verification property "%s"; verification accepts: %s',
+                    $key,
+                    implode(', ', self::VERIFICATION_KEYS),
+                ));
+            }
+        }
     }
 }

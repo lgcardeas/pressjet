@@ -9,12 +9,14 @@ namespace Pressjet;
  * `json_encode()` exactly as `spec/document.schema.json` expects.
  *
  * Build nodes with the functions in `src/functions.php` ({@see document()}, {@see page()},
- * {@see view()}, {@see text()}, {@see image()}, {@see pageNumber()}) or their constructors.
+ * {@see view()}, {@see text()}, {@see image()}, {@see barcode()}, {@see pageNumber()}) or their
+ * constructors.
  */
 abstract class Node implements \JsonSerializable
 {
     /**
-     * @param string $type The node type: `document`, `page`, `view`, `text` or `image`.
+     * @param string $type The node type: `document`, `page`, `view`, `text`, `image` or
+     *                     `barcode`.
      * @param array<string, mixed> $properties The set properties; unset ones are absent.
      * @param list<string|Node> $children
      */

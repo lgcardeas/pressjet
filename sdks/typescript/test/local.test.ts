@@ -7,6 +7,8 @@ import { expect, it } from "vitest";
 import { INVOICE_PNG } from "./fixtures.js";
 import { buildInvoice } from "./invoice.js";
 import { InvoiceJsx } from "./invoice-jsx.js";
+import { buildVerified } from "./verified.js";
+import { VerifiedJsx } from "./verified-jsx.js";
 
 const binaryPath = process.env.PRESSJET_TEST_BINARY;
 
@@ -25,6 +27,19 @@ it.skipIf(!binaryPath)("exports the same PDF from builders and JSX", async () =>
   expect(Buffer.from(built.subarray(0, 5)).toString()).toBe("%PDF-");
   expect(Buffer.compare(built, jsx)).toBe(0);
 });
+
+it.skipIf(!binaryPath)(
+  "exports barcodes and a verification code the same from builders and JSX",
+  async () => {
+    const options = { binaryPath: binaryPath! };
+    const [built, jsx] = await Promise.all([
+      renderLocal(buildVerified(), options),
+      renderLocal(VerifiedJsx(), options),
+    ]);
+    expect(Buffer.from(built.subarray(0, 5)).toString()).toBe("%PDF-");
+    expect(Buffer.compare(built, jsx)).toBe(0);
+  },
+);
 
 it.skipIf(!binaryPath)("refuses a filesystem image path and accepts its embedded bytes", async () => {
   const folder = await mkdtemp(join(tmpdir(), "pressjet-local-"));

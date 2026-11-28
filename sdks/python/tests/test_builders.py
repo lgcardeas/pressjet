@@ -1,6 +1,7 @@
 import pytest
 
-from pressjet import document, image, page, page_number, text, view
+import pressjet
+from pressjet import barcode, document, image, page, page_number, text, view
 
 
 def test_unset_properties_are_omitted() -> None:
@@ -123,3 +124,60 @@ def test_new_style_keys_and_open_font_families_pass_through() -> None:
     )
     assert node["properties"]["style"]["fontFamily"] == "Brand, Archivo, sans-serif"
     assert node["properties"]["style"]["borderLeft"] == "1 solid #ddd"
+
+
+def test_barcode_uses_the_schema_keys_and_holds_no_children() -> None:
+    assert barcode("qr", "https://verify.example/lease/1") == {
+        "type": "barcode",
+        "properties": {"format": "qr", "value": "https://verify.example/lease/1"},
+        "children": [],
+    }
+    assert barcode(
+        "pdf417",
+        "KY-1|{pageNumber}/{totalPages}",
+        error_correction=3,
+        columns=6,
+        style={"width": 200, "height": 60, "color": "#1F2937"},
+        fixed=True,
+        wrap=False,
+        break_=True,
+        keep_with_next=True,
+        role="figure",
+        alt="Lease code",
+        id="code",
+    )["properties"] == {
+        "format": "pdf417",
+        "value": "KY-1|{pageNumber}/{totalPages}",
+        "errorCorrection": 3,
+        "columns": 6,
+        "style": {"width": 200, "height": 60, "color": "#1F2937"},
+        "fixed": True,
+        "wrap": False,
+        "break": True,
+        "keepWithNext": True,
+        "role": "figure",
+        "alt": "Lease code",
+        "id": "code",
+    }
+    assert barcode("qr", "x", error_correction="H")["properties"]["errorCorrection"] == "H"
+
+
+def test_barcodes_are_blocks_but_not_text_content() -> None:
+    code = barcode("datamatrix", "KY-1")
+    assert view(code)["children"] == [code]
+    assert page(code)["children"] == [code]
+    with pytest.raises(TypeError, match="text holds image, text nodes, got a 'barcode' node"):
+        text(code)  # type: ignore[arg-type]
+
+
+def test_document_sets_verification() -> None:
+    stamp: pressjet.VerificationSettings = {
+        "id": "KY-2026-0001",
+        "url": "https://verify.example/check",
+        "format": "datamatrix",
+        "position": "left-edge",
+        "size": 48,
+        "inset": 12,
+        "caption": False,
+    }
+    assert document(verification=stamp)["properties"] == {"verification": stamp}

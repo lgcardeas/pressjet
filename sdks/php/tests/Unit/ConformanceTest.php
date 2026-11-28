@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Pressjet\Tests\Unit;
 
 use PHPUnit\Framework\TestCase;
+use Pressjet\Barcode;
 use Pressjet\DiagnosticCode;
 use Pressjet\Document;
 use Pressjet\Image;
@@ -44,6 +45,40 @@ final class ConformanceTest extends TestCase
         self::assertEquals($fixture, $built);
     }
 
+    /**
+     * The verified fixture uses barcodes of every format and the document's `verification`
+     * property; it builds with the SDK's node classes and serializes back to the same JSON.
+     */
+    public function testVerifiedBuildsTheFixture(): void
+    {
+        $fixture = Fixtures::json('verified.document.json');
+
+        $built = json_decode(self::build($fixture)->toJson(), false, 512, JSON_THROW_ON_ERROR);
+
+        self::assertEquals($fixture, $built);
+    }
+
+    public function testVerificationKeysMatchTheSchema(): void
+    {
+        $fields = self::definition('document')->properties;
+        self::assertInstanceOf(\stdClass::class, $fields);
+        $propertiesField = $fields->properties;
+        self::assertInstanceOf(\stdClass::class, $propertiesField);
+        $documentProperties = $propertiesField->properties;
+        self::assertInstanceOf(\stdClass::class, $documentProperties);
+        $verification = $documentProperties->verification;
+        self::assertInstanceOf(\stdClass::class, $verification);
+        $verificationProperties = $verification->properties;
+        self::assertInstanceOf(\stdClass::class, $verificationProperties);
+        $keys = array_keys(get_object_vars($verificationProperties));
+        $expected = Document::VERIFICATION_KEYS;
+
+        sort($keys);
+        sort($expected);
+
+        self::assertSame($keys, $expected);
+    }
+
     public function testNodePropertiesMatchTheSchema(): void
     {
         $classes = [
@@ -52,6 +87,7 @@ final class ConformanceTest extends TestCase
             'view' => View::PROPERTIES,
             'text' => Text::PROPERTIES,
             'image' => Image::PROPERTIES,
+            'barcode' => Barcode::PROPERTIES,
         ];
 
         foreach ($classes as $type => $properties) {
@@ -109,7 +145,7 @@ final class ConformanceTest extends TestCase
      */
     public function testEveryBuilderDocumentsEveryStyleKey(): void
     {
-        foreach (['page', 'view', 'text', 'image', 'pageNumber'] as $builder) {
+        foreach (['page', 'view', 'text', 'image', 'barcode', 'pageNumber'] as $builder) {
             $doc = (string) (new \ReflectionFunction('Pressjet\\' . $builder))->getDocComment();
 
             foreach (Style::KEYS as $key) {
@@ -159,6 +195,7 @@ final class ConformanceTest extends TestCase
             'view' => new View($properties, $children),
             'text' => new Text($properties, $children),
             'image' => self::image($properties),
+            'barcode' => self::barcode($properties),
             default => throw new \UnexpectedValueException('Unknown node type ' . $node->type),
         };
     }
@@ -173,6 +210,32 @@ final class ConformanceTest extends TestCase
 
         return new Image(
             src: $string('src'),
+            style: is_array($properties['style'] ?? null) ? $properties['style'] : null,
+            fixed: $bool('fixed'),
+            wrap: $bool('wrap'),
+            break: $bool('break'),
+            keepWithNext: $bool('keepWithNext'),
+            role: $string('role'),
+            alt: $string('alt'),
+            id: $string('id'),
+        );
+    }
+
+    /**
+     * @param array<mixed> $properties
+     */
+    private static function barcode(array $properties): Barcode
+    {
+        $string = static fn (string $key): ?string => is_string($properties[$key] ?? null) ? $properties[$key] : null;
+        $bool = static fn (string $key): ?bool => is_bool($properties[$key] ?? null) ? $properties[$key] : null;
+        $errorCorrection = $properties['errorCorrection'] ?? null;
+        $columns = $properties['columns'] ?? null;
+
+        return new Barcode(
+            format: $string('format') ?? '',
+            value: $string('value') ?? '',
+            errorCorrection: is_string($errorCorrection) || is_int($errorCorrection) ? $errorCorrection : null,
+            columns: is_int($columns) ? $columns : null,
             style: is_array($properties['style'] ?? null) ? $properties['style'] : null,
             fixed: $bool('fixed'),
             wrap: $bool('wrap'),

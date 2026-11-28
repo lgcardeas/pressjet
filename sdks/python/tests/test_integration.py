@@ -1,6 +1,9 @@
 """Every operation against a real server; set PRESSJET_TEST_URL and PRESSJET_TEST_API_KEY."""
 
 import asyncio
+import base64
+import hashlib
+import json
 import os
 import re
 import subprocess
@@ -13,7 +16,7 @@ import pytest
 from conftest import load_fixture
 from test_conformance import build_invoice, fixture_logo
 
-from pressjet import APIError, AsyncClient, Client, ErrorCode, document, page, text
+from pressjet import APIError, AsyncClient, Client, DiagnosticCode, ErrorCode, document, page, text
 
 URL = os.environ.get("PRESSJET_TEST_URL")
 KEY = os.environ.get("PRESSJET_TEST_API_KEY")
@@ -51,6 +54,8 @@ def test_info(client: Client) -> None:
     info = client.info()
     assert info["name"] == "pressjet"
     assert "generate" in info["operations"]
+    assert "verify" in info["operations"]
+    assert info["verificationKey"] is None or isinstance(info["verificationKey"], str)
 
 
 def test_generate(invoice_pdf: bytes) -> None:
@@ -75,6 +80,60 @@ def test_check(client: Client, invoice: Any) -> None:
         (d["code"], d["severity"], d["pointer"], d.get("page")) for d in expected["diagnostics"]
     ]
     assert report.dropped == 0
+
+
+def source_digest(layout: Any) -> str:
+    """The digest a verification code carries (docs/verification.md): SHA-256 of the document
+    with sorted keys and without its ``verification`` property, first 16 bytes, base64url."""
+    unstamped = {**layout, "properties": dict(layout["properties"])}
+    unstamped["properties"].pop("verification", None)
+    canonical = json.dumps(unstamped, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    digest = hashlib.sha256(canonical.encode()).digest()[:16]
+    return base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")
+
+
+def test_barcodes_and_verification_render(client: Client) -> None:
+    lease = load_fixture("verified.document.json")
+    assert client.generate(lease).startswith(b"%PDF-")
+    report = client.check(lease)
+    assert report.ok
+    assert report.page_count == 1
+    assert not [
+        d
+        for d in report.diagnostics
+        if d.code in (DiagnosticCode.BARCODE_TOO_SMALL, DiagnosticCode.BARCODE_COVERED)
+    ]
+
+
+def test_verify(client: Client) -> None:
+    lease = load_fixture("verified.document.json")
+    digest = source_digest(lease)
+    text_code = f"PJV1:KY-2026-0001:{digest}:1/1"
+    url_code = f"https://verify.example/check?id=KY-2026-0001&v=1&d={digest}&p=1/1"
+    for code in (text_code, url_code):
+        result = client.verify(code, layout=lease)
+        assert result.valid, result
+        assert (result.id, result.digest, result.page, result.total_pages) == (
+            "KY-2026-0001",
+            digest,
+            1,
+            1,
+        )
+        assert result.signature == "absent"
+        assert result.document_matches is True
+    changed = json.loads(json.dumps(lease).replace("first day", "second day"))
+    altered = client.verify(text_code, layout=changed)
+    assert altered.valid is False and altered.document_matches is False
+    unsigned = client.verify(text_code, public_key=base64.urlsafe_b64encode(bytes(32)).decode())
+    assert unsigned.valid and unsigned.signature == "absent" and unsigned.document_matches is None
+    assert client.verify(f"PJV1:KY-2026-0001:{digest}:2/1").valid is False
+    refused = client.verify("not a code")
+    assert refused.valid is False and refused.reason
+
+
+def test_html_with_verification(client: Client) -> None:
+    pdf = client.html("<p>Invoice 42</p>", {"verification": {"id": "INV-42", "caption": False}})
+    assert pdf.startswith(b"%PDF-")
 
 
 def test_draw(client: Client, invoice_pdf: bytes) -> None:
@@ -153,6 +212,14 @@ def test_unauthorized() -> None:
         wrong.generate(document(page(text("Hello"))))
     assert caught.value.code == ErrorCode.UNAUTHORIZED
     assert caught.value.status == 401
+
+
+def test_async_verify() -> None:
+    async def run() -> bool:
+        async with AsyncClient(api_key=KEY, base_url=URL) as client:
+            return (await client.verify("not a code")).valid
+
+    assert asyncio.run(run()) is False
 
 
 def test_async_generate(invoice: Any) -> None:

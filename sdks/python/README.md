@@ -55,16 +55,17 @@ python examples/signatures.py --style box --watermark diagonal "Ana López" "Pri
 ## Builders
 
 ```python
-from pressjet import document, page, view, text, image, page_number
+from pressjet import document, page, view, text, image, barcode, page_number
 ```
 
 | Builder | Children | Keyword properties |
 | --- | --- | --- |
-| `document(*pages, title=None, author=None, lang=None, created=None, conformance=None)` | pages | `lang`: a language tag such as `"es-MX"`; `created`: ISO 8601; `conformance`: `"pdf-a-2b"`, `"pdf-ua-1"` or a sequence of them |
-| `page(*children, size=None, style=None)` | views, text, images | `size`: `"LETTER"`, `"A4"`, `"LEGAL"`, `"A5"`, optionally with `landscape` or `portrait` (`"A4 landscape"`), or a width and height (`"210mm 297mm"`) |
-| `view(*children, style=None, fixed=None, wrap=None, break_=None, keep_together=None, keep_with_next=None, role=None, level=None, alt=None, id=None)` | views, text, images | |
+| `document(*pages, title=None, author=None, lang=None, created=None, conformance=None, verification=None)` | pages | `lang`: a language tag such as `"es-MX"`; `created`: ISO 8601; `conformance`: `"pdf-a-2b"`, `"pdf-ua-1"` or a sequence of them; `verification`: a `VerificationSettings` dict |
+| `page(*children, size=None, style=None)` | views, text, images, barcodes | `size`: `"LETTER"`, `"A4"`, `"LEGAL"`, `"A5"`, optionally with `landscape` or `portrait` (`"A4 landscape"`), or a width and height (`"210mm 297mm"`) |
+| `view(*children, style=None, fixed=None, wrap=None, break_=None, keep_together=None, keep_with_next=None, role=None, level=None, alt=None, id=None)` | views, text, images, barcodes | |
 | `text(*children, style=None, fixed=None, wrap=None, break_=None, keep_together=None, keep_with_next=None, role=None, level=None, alt=None, id=None)` | strings, numbers, text, images | |
 | `image(src, style=None, fixed=None, wrap=None, break_=None, keep_with_next=None, role=None, alt=None, id=None)` | none | `src`: bytes, base64 or a `data:` URL |
+| `barcode(format, value, error_correction=None, columns=None, style=None, fixed=None, wrap=None, break_=None, keep_with_next=None, role=None, alt=None, id=None)` | none | `format`: `"qr"`, `"pdf417"`, `"datamatrix"` or `"code128"` |
 | `page_number(template="{pageNumber} / {totalPages}", style=None, fixed=True)` | none | |
 
 - Positional arguments are children; properties are keyword-only.
@@ -81,6 +82,23 @@ from pressjet import document, page, view, text, image, page_number
 - `document(lang=..., created=..., conformance=...)` write a PDF/A-2b or PDF/UA-1 file:
   PDF/A-2b needs `created`, since the engine reads no clock, and PDF/UA-1 needs `title` and
   `lang`.
+- `barcode` draws a symbol as vectors, never split across pages; it goes where a view or an
+  image block goes, not inside text. `value` holds 1 to 4000 characters, with `{pageNumber}` and
+  `{totalPages}` replaced on each page. `error_correction` is `"L"`, `"M"`, `"Q"` or `"H"` for QR
+  and 0 to 8 for PDF417, and `columns` (1 to 30) sets PDF417's data columns. Without a width or
+  height a code takes one point per module; `style={"color": ...}` sets the dark modules.
+- `document(verification=...)` stamps every page's margin with a code that names the document, a
+  digest of its source, the page number and total and, when the server holds a verification key,
+  an Ed25519 signature. `id` is required (up to 64 of `A-Z a-z 0-9 _ . : / -`); `url` (an
+  `https://` address a phone camera opens), `format` (`"qr"`, `"pdf417"` or `"datamatrix"`),
+  `position` (`"bottom-right"` by default, or `"left-edge"` and so on), `size` (18 to 144
+  points), `inset` and `caption` are optional. The code is sized to fit the margin, so it never
+  covers content:
+
+  ```python
+  lease = document(page(...), verification={"id": "KY-2026-0001", "url": "https://example.com/v"})
+  ```
+
 - `None` and `False` children are dropped and nested lists or tuples are flattened, so
   conditional content and comprehensions read naturally:
 
@@ -115,11 +133,12 @@ from pressjet import document, page, view, text, image, page_number
 | `preview(document, options=None, *, fonts=None)` | `Preview(pdf, total_pages, pages)` |
 | `check(document, *, fonts=None)` | `Check(ok, page_count, pages, diagnostics, dropped, anchors)`, the layout report |
 | `check_html(html, settings=None)` | `Check`, the layout report of HTML as `html` prints it |
+| `verify(code, *, public_key=None, layout=None)` | `Verification`, what a scanned verification code says |
 | `draw(flow, append_pdfs=None)` | PDF `bytes` |
 | `merge(pdfs)` | PDF `bytes` |
 | `rasterize(data, options=None)` | `Raster(total_pages, pages)` |
 | `sign(pdf, *, name, reason, signing_time)` | PDF `bytes` |
-| `info()` | the server's capabilities as a `dict` |
+| `info()` | the server's capabilities as a `dict`, with `verificationKey` (base64url, or `None`) |
 | `health()` | `{"status": "ok", "version": ...}` |
 
 `check` reports what is wrong with a document without rendering it, each problem with a JSON
@@ -135,6 +154,8 @@ if any(problem.code == DiagnosticCode.MISSING_GLYPH for problem in report.diagno
     ...
 ```
 
+- `barcode_too_small` (with `module`, the module width in millimetres) and `barcode_covered` are
+  warnings about barcodes and verification codes.
 - `anchors` is a list of `Anchor(id, page, x, y, width, height)`, one per node with an `id`: the
   page it first appears on (from 1) and its box there, in points from the page's top left. It is
   empty when no node has an `id`.
@@ -146,6 +167,20 @@ if any(problem.code == DiagnosticCode.MISSING_GLYPH for problem in report.diagno
   ```python
   brand = {"family": "Brand", "src": Path("Brand-Regular.ttf").read_bytes()}
   pdf = client.generate(invoice, fonts=[brand])
+  ```
+
+- `verify` takes the text a scanner read from a verification code, in either form, and returns
+  `Verification(valid, reason, id, digest, page, total_pages, signature, document_matches)`.
+  `signature` is `"valid"` or `"invalid"` when a key is known (`public_key`, else the server's
+  own), `"unchecked"` when none is, and `"absent"` for an unsigned code. Pass `layout`, the source
+  document you kept, to learn whether the code was printed from it. A code whose signature is
+  `"absent"` or `"unchecked"` proves only what `document_matches` says. A publishable key may call
+  it:
+
+  ```python
+  result = client.verify(scanned_text, layout=lease)
+  if not result.valid:
+      print(result.reason or "the code does not match")
   ```
 
 - `pages` is a list of `PageImage(page_number, width, height, png)`, where `png` holds the decoded
@@ -254,10 +289,11 @@ Apache-2.0.
 `client.html("<p>Invoice 42</p>")` returns PDF bytes. `settings` is an `HtmlOptions` dict:
 `stylesheets`, `images` (names mapped to bytes or base64), `omitImages`, `profile`
 (`"standard"`, `"pdf-ua-1"` or `"pdf-a-2b"`), `conformance`, `created`, `lang` (when the HTML has
-no `lang` attribute), `fontFamily`, `fonts` (`FontFace` dicts, as above) and `engine`
-(`"native"`, the default, or `"reference"` for the server's optional WeasyPrint service).
+no `lang` attribute), `fontFamily`, `fonts` (`FontFace` dicts, as above), `engine`
+(`"native"`, the default, or `"reference"` for the server's optional WeasyPrint service) and
+`verification` (a `VerificationSettings` dict, as for `document`; the native engine only).
 
 `client.check_html(html, settings)` sends the same HTML to `/v1/check` and returns the layout
 report, the compiler's findings (`ignored_css`, `ignored_html`, `missing_resource`,
 `font_substituted`, `invalid_request`) first. Its settings are an `HtmlCheckOptions` dict, the
-same keys without `engine`. [Deployment and limits](../../docs/self-hosting.md#print-existing-html)
+same keys without `engine` and `verification`. [Deployment and limits](../../docs/self-hosting.md#print-existing-html)

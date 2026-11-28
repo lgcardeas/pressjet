@@ -594,3 +594,96 @@ func TestCheckHTMLReadsAReportWithAnchors(t *testing.T) {
 		t.Fatalf("sent %v", bodies["/v1/check"])
 	}
 }
+
+func TestVerifySendsTheCodeAndReadsTheAnswer(t *testing.T) {
+	client, bodies := recordBodies(t, `{"valid":true,"id":"KY-2026-0001",
+		"digest":"q3f0bJ4mWkqfXp7wE0v1Zw","page":2,"totalPages":19,"signature":"valid",
+		"documentMatches":true}`)
+	code := "https://verify.example/check?id=KY-2026-0001&v=1&d=q3f0bJ4mWkqfXp7wE0v1Zw&p=2/19&s=abc"
+	doc := Document(DocumentProps{Verification: &Verification{ID: "KY-2026-0001"}})
+	result, err := client.Verify(context.Background(), code, &VerifyOptions{
+		PublicKey: "MCowBQYDK2VwAyEA", Layout: doc,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"version":1,"code":"` + code + `","publicKey":"MCowBQYDK2VwAyEA",` +
+		`"layout":{"type":"document","properties":{"verification":{"id":"KY-2026-0001"}},"children":[]}}`
+	if !sameJSON(t, bodies["/v1/verify"], want) {
+		t.Fatalf("sent %v\nwant %s", bodies["/v1/verify"], want)
+	}
+	if !result.Valid || result.ID != "KY-2026-0001" || result.Digest != "q3f0bJ4mWkqfXp7wE0v1Zw" ||
+		result.Page != 2 || result.TotalPages != 19 || result.Signature != SignatureValid ||
+		result.DocumentMatches == nil || !*result.DocumentMatches || result.Reason != "" {
+		t.Fatalf("unexpected result %+v", result)
+	}
+
+	client, bodies = recordBodies(t, `{"valid":false,"reason":"not a Pressjet verification code"}`)
+	result, err = client.Verify(context.Background(), "hello", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sameJSON(t, bodies["/v1/verify"], `{"version":1,"code":"hello"}`) {
+		t.Fatalf("sent %v", bodies["/v1/verify"])
+	}
+	if result.Valid || result.Reason == "" || result.DocumentMatches != nil || result.Signature != "" {
+		t.Fatalf("unexpected result %+v", result)
+	}
+}
+
+func TestVerifyRefusesAnAnswerThatIsNotAVerification(t *testing.T) {
+	client := testClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"id":"KY-1"}`))
+	})
+	_, err := client.Verify(context.Background(), "PJV1:KY-1:abc:1/1", nil)
+	if err == nil || !strings.Contains(err.Error(), "not a verification") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestVerificationInHTMLAndInfo(t *testing.T) {
+	client, bodies := recordBodies(t, "%PDF")
+	_, err := client.HTML(context.Background(), "<p>Lease</p>", &HTMLOptions{
+		Verification: &Verification{ID: "KY-1", Position: VerificationTopLeft, Caption: new(false)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"version":1,"html":"<p>Lease</p>",` +
+		`"verification":{"id":"KY-1","position":"top-left","caption":false}}`
+	if !sameJSON(t, bodies["/v1/html"], want) {
+		t.Fatalf("sent %v\nwant %s", bodies["/v1/html"], want)
+	}
+
+	for answer, key := range map[string]string{
+		`{"name":"pressjet","operations":["check","verify"],"verificationKey":"8ZJ3q"}`: "8ZJ3q",
+		`{"name":"pressjet","operations":["check","verify"],"verificationKey":null}`:    "",
+	} {
+		client := testClient(t, func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = io.WriteString(w, answer)
+		})
+		info, err := client.Info(context.Background())
+		if err != nil || info.VerificationKey != key || !slices.Contains(info.Operations, "verify") {
+			t.Fatalf("info %+v, %v", info, err)
+		}
+	}
+}
+
+func TestBarcodeDiagnosticsAreRead(t *testing.T) {
+	client, _ := recordBodies(t, `{"ok":true,"pageCount":1,
+		"pages":[{"number":1,"width":612,"height":792,"filled":0.3}],
+		"diagnostics":[
+		 {"code":"barcode_too_small","severity":"warning","pointer":"/children/0/children/0",
+		  "page":1,"message":"narrow modules","fix":"Make it larger.","module":0.18},
+		 {"code":"barcode_covered","severity":"warning","pointer":"/children/0/children/1",
+		  "page":1,"message":"covered","fix":"Move it."}]}`)
+	report, err := client.Check(context.Background(), Document(DocumentProps{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	small, covered := report.Diagnostics[0], report.Diagnostics[1]
+	if small.Code != DiagnosticBarcodeTooSmall || small.Module != 0.18 ||
+		covered.Code != DiagnosticBarcodeCovered || len(report.Errors()) != 0 {
+		t.Fatalf("unexpected diagnostics %+v", report.Diagnostics)
+	}
+}

@@ -22,7 +22,13 @@ from ._transport import (
     Settings,
     Transport,
 )
-from ._types import Conformance, DocumentNode, FontStyle, RasterOptions
+from ._types import (
+    Conformance,
+    DocumentNode,
+    FontStyle,
+    RasterOptions,
+    VerificationSettings,
+)
 
 API_VERSION = 1
 PNG_DATA_URL_PREFIX = "data:image/png;base64,"
@@ -77,6 +83,20 @@ class HtmlOptions(HtmlCheckOptions, total=False):
     engine: Literal["native", "reference"]
     """``native`` (the default) compiles the HTML for the document engine; ``reference`` uses the
     server's optional WeasyPrint service."""
+    verification: VerificationSettings
+    """A verification code on every page, as the document property; the native engine only."""
+
+
+VerificationSignature = Literal["valid", "invalid", "unchecked", "absent"]
+"""``valid`` or ``invalid`` when a public key is known, ``unchecked`` when the code is signed but
+no key is known, ``absent`` when the code carries no signature."""
+
+_SIGNATURES: Mapping[str, VerificationSignature] = {
+    "valid": "valid",
+    "invalid": "invalid",
+    "unchecked": "unchecked",
+    "absent": "absent",
+}
 
 
 T = TypeVar("T")
@@ -141,6 +161,10 @@ class DiagnosticCode(StrEnum):
     """A heading sits at the bottom of a page, apart from its content."""
     LOW_RESOLUTION_IMAGE = "low_resolution_image"
     """An image is drawn larger than its pixels allow."""
+    BARCODE_TOO_SMALL = "barcode_too_small"
+    """A barcode's modules are too small to scan reliably."""
+    BARCODE_COVERED = "barcode_covered"
+    """Something is drawn over a barcode or a verification code."""
     FONT_SUBSTITUTED = "font_substituted"
     """The font family lacks the weight or style asked for, or a family is not available."""
     INVALID_REQUEST = "invalid_request"
@@ -188,6 +212,8 @@ class Diagnostic:
     """``cramped_lines``: the distance between lines, in points."""
     font_size: float | None = None
     """``cramped_lines``: the size of the text, in points."""
+    module: float | None = None
+    """``barcode_too_small``: the module width as drawn, in millimetres."""
 
 
 @dataclass(frozen=True)
@@ -240,6 +266,29 @@ class Check:
     def errors(self) -> list[Diagnostic]:
         """The diagnostics whose severity is ``error``."""
         return [diagnostic for diagnostic in self.diagnostics if diagnostic.severity == "error"]
+
+
+@dataclass(frozen=True)
+class Verification:
+    """The answer of ``verify``: what a scanned verification code says, and whether it holds."""
+
+    valid: bool
+    """False when the text is not a verification code, names a page outside ``1…total_pages``,
+    or the signature or the document contradicts it."""
+    reason: str | None = None
+    """Why the text is not a verification code."""
+    id: str | None = None
+    """The document's reference."""
+    digest: str | None = None
+    """The first 16 bytes of the SHA-256 of the canonical source, base64url."""
+    page: int | None = None
+    """The page the code was printed on, from 1."""
+    total_pages: int | None = None
+    signature: VerificationSignature | None = None
+    """A code whose signature is ``absent`` or ``unchecked`` proves only what
+    ``document_matches`` says."""
+    document_matches: bool | None = None
+    """Whether the code was printed from the ``layout`` sent; ``None`` when none was sent."""
 
 
 @dataclass(frozen=True)
@@ -304,6 +353,15 @@ class _Operations:
     @staticmethod
     def check_html(html: str, settings: HtmlCheckOptions | None) -> _Call[Check]:
         return _Call("POST", "/v1/check", _html_body(html, settings), _check)
+
+    @staticmethod
+    def verify(code: str, public_key: str | None, layout: Any) -> _Call[Verification]:
+        body: dict[str, Any] = {"version": API_VERSION, "code": code}
+        if public_key is not None:
+            body["publicKey"] = public_key
+        if layout is not None:
+            body["layout"] = layout
+        return _Call("POST", "/v1/verify", body, _verification)
 
     @staticmethod
     def draw(flow: Flow, append_pdfs: Sequence[Binary] | None) -> _Call[bytes]:
@@ -450,6 +508,24 @@ class Client:
         """
         return self._run(_Operations.check_html(html, settings), timeout, headers)
 
+    def verify(
+        self,
+        code: str,
+        *,
+        public_key: str | None = None,
+        layout: Document | None = None,
+        timeout: float | None = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> Verification:
+        """Reads the text of a scanned verification code, in either of its forms.
+
+        The signature is checked with ``public_key`` (Ed25519, base64url, as ``info()`` lists it
+        in ``verificationKey``) or else the server's own key. With ``layout``, the source document
+        the issuer kept, the answer says whether the code was printed from it. Codes are public:
+        a publishable key may call this.
+        """
+        return self._run(_Operations.verify(code, public_key, layout), timeout, headers)
+
     def draw(
         self,
         flow: Flow,
@@ -505,7 +581,11 @@ class Client:
         timeout: float | None = None,
         headers: Mapping[str, str] | None = None,
     ) -> dict[str, Any]:
-        """What the server offers and its limits."""
+        """What the server offers and its limits.
+
+        ``verificationKey`` is the public key that signs verification codes (base64url), or
+        ``None`` when the server signs none.
+        """
         return self._run(_Operations.info(), timeout, headers)
 
     def health(
@@ -636,6 +716,18 @@ class AsyncClient:
         """Reports what is wrong with HTML printed as ``html`` would print it, without rendering."""
         return await self._run(_Operations.check_html(html, settings), timeout, headers)
 
+    async def verify(
+        self,
+        code: str,
+        *,
+        public_key: str | None = None,
+        layout: Document | None = None,
+        timeout: float | None = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> Verification:
+        """Reads the text of a scanned verification code, in either of its forms."""
+        return await self._run(_Operations.verify(code, public_key, layout), timeout, headers)
+
     async def draw(
         self,
         flow: Flow,
@@ -687,7 +779,11 @@ class AsyncClient:
         timeout: float | None = None,
         headers: Mapping[str, str] | None = None,
     ) -> dict[str, Any]:
-        """What the server offers and its limits."""
+        """What the server offers and its limits.
+
+        ``verificationKey`` is the public key that signs verification codes (base64url), or
+        ``None`` when the server signs none.
+        """
         return await self._run(_Operations.info(), timeout, headers)
 
     async def health(
@@ -854,6 +950,28 @@ def _diagnostic(item: Any) -> Diagnostic:
         dpi=_optional_number(item.get("dpi")),
         line_height=_optional_number(item.get("lineHeight")),
         font_size=_optional_number(item.get("fontSize")),
+        module=_optional_number(item.get("module")),
+    )
+
+
+def _verification(response: Response) -> Verification:
+    value = _object(response)
+    valid = value.get("valid")
+    if not isinstance(valid, bool):
+        raise PressjetError("the answer is not a verification")
+    signature = value.get("signature")
+    if signature is not None and (not isinstance(signature, str) or signature not in _SIGNATURES):
+        raise PressjetError(f"the verification has the unknown signature {signature!r}")
+    matches = value.get("documentMatches")
+    return Verification(
+        valid=valid,
+        reason=_optional_str(value.get("reason")),
+        id=_optional_str(value.get("id")),
+        digest=_optional_str(value.get("digest")),
+        page=_optional_int(value.get("page")),
+        total_pages=_optional_int(value.get("totalPages")),
+        signature=None if signature is None else _SIGNATURES[signature],
+        document_matches=matches if isinstance(matches, bool) else None,
     )
 
 
@@ -874,6 +992,10 @@ def _optional_number(value: Any) -> float | None:
 
 def _optional_int(value: Any) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _optional_str(value: Any) -> str | None:
+    return value if isinstance(value, str) else None
 
 
 def _pages(value: Mapping[str, Any]) -> list[PageImage]:

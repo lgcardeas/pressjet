@@ -15,6 +15,9 @@ from collections.abc import Iterator, Sequence
 from typing import TypeAlias, cast
 
 from ._types import (
+    BarcodeFormat,
+    BarcodeNode,
+    BarcodeProperties,
     BlockNode,
     BlockProperties,
     Conformance,
@@ -25,11 +28,13 @@ from ._types import (
     PageNode,
     PageProperties,
     PageSize,
+    QrErrorCorrection,
     Role,
     Style,
     TextContent,
     TextNode,
     TextProperties,
+    VerificationSettings,
     ViewNode,
     ViewProperties,
 )
@@ -41,7 +46,8 @@ PageChild: TypeAlias = PageNode | bool | Sequence["PageChild"] | None
 """A page, a skipped value (``None``/``False``), or a nested sequence of them."""
 
 BlockChild: TypeAlias = BlockNode | bool | Sequence["BlockChild"] | None
-"""A view, text or image, a skipped value (``None``/``False``), or a nested sequence of them."""
+"""A view, text, image or barcode, a skipped value (``None``/``False``), or a nested sequence of
+them."""
 
 TextChild: TypeAlias = (
     str | int | float | TextNode | ImageNode | bool | Sequence["TextChild"] | None
@@ -51,7 +57,7 @@ nested sequence of them."""
 
 DEFAULT_PAGE_NUMBER_TEMPLATE = "{pageNumber} / {totalPages}"
 
-_BLOCK_TYPES = frozenset({"view", "text", "image"})
+_BLOCK_TYPES = frozenset({"view", "text", "image", "barcode"})
 _TEXT_NODE_TYPES = frozenset({"text", "image"})
 
 
@@ -62,12 +68,14 @@ def document(
     lang: str | None = None,
     created: str | None = None,
     conformance: Conformance | Sequence[Conformance] | None = None,
+    verification: VerificationSettings | None = None,
 ) -> DocumentNode:
     """The root node. Holds one or more pages; each page may flow onto several.
 
     ``lang`` is a language tag such as ``"en"`` or ``"es-MX"`` (needed for PDF/UA-1),
     ``created`` an ISO 8601 date-time (needed for PDF/A-2b), and ``conformance`` one standard or
-    a sequence of them, sent as a list.
+    a sequence of them, sent as a list. ``verification`` stamps every page with a code that
+    ``verify`` reads back, such as ``{"id": "KY-2026-0001"}``.
     """
     properties: DocumentProperties = {}
     if title is not None:
@@ -82,6 +90,8 @@ def document(
         properties["conformance"] = (
             conformance if isinstance(conformance, str) else list(conformance)
         )
+    if verification is not None:
+        properties["verification"] = verification
     children = [cast(PageNode, node) for node in _nodes(pages, frozenset({"page"}), "document")]
     return {"type": "document", "properties": properties, "children": children}
 
@@ -182,6 +192,38 @@ def image(
     properties: ImageProperties = {"src": encode_binary(src)}
     _set_block_properties(properties, style, fixed, wrap, break_, keep_with_next, role, alt, id)
     return {"type": "image", "properties": properties, "children": []}
+
+
+def barcode(
+    format: BarcodeFormat,
+    value: str,
+    *,
+    error_correction: QrErrorCorrection | int | None = None,
+    columns: int | None = None,
+    style: Style | None = None,
+    fixed: bool | None = None,
+    wrap: bool | None = None,
+    break_: bool | None = None,
+    keep_with_next: bool | None = None,
+    role: Role | None = None,
+    alt: str | None = None,
+    id: str | None = None,
+) -> BarcodeNode:
+    """A QR, PDF417, Data Matrix or Code 128 symbol drawn as vectors, never split across pages.
+
+    ``value`` is what it holds; ``{pageNumber}`` and ``{totalPages}`` are replaced on each page.
+    ``error_correction`` is ``"L"``, ``"M"``, ``"Q"`` or ``"H"`` for QR and 0 to 8 for PDF417;
+    ``columns`` (1 to 30) sets PDF417's data columns. Without a width or height it takes one point
+    per module, and ``style["color"]`` sets the dark modules. ``alt`` is its alternative text
+    (``"Barcode"`` when absent); the other properties are as for ``view``.
+    """
+    properties: BarcodeProperties = {"format": format, "value": value}
+    if error_correction is not None:
+        properties["errorCorrection"] = error_correction
+    if columns is not None:
+        properties["columns"] = columns
+    _set_block_properties(properties, style, fixed, wrap, break_, keep_with_next, role, alt, id)
+    return {"type": "barcode", "properties": properties, "children": []}
 
 
 def page_number(

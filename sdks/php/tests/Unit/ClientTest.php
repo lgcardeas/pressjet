@@ -22,6 +22,7 @@ use Pressjet\RequestOptions;
 use Pressjet\Tests\Support\FakeTransport;
 use Pressjet\Tests\Support\Fixtures;
 use Pressjet\Tests\Support\RecordingClient;
+use Pressjet\Verification;
 
 final class ClientTest extends TestCase
 {
@@ -89,6 +90,114 @@ final class ClientTest extends TestCase
             'fontFamily' => 'Brand',
             'fonts' => [['family' => 'Brand', 'weight' => 700, 'style' => 'italic', 'src' => base64_encode('font bytes')]],
         ], $transport->body());
+    }
+
+    public function testHtmlSendsTheVerificationSettings(): void
+    {
+        $transport = new FakeTransport(self::pdf());
+
+        self::client($transport)->html('<p>Lease</p>', [
+            'verification' => ['id' => 'KY-2026-0001', 'format' => 'datamatrix', 'position' => 'right-edge', 'inset' => 18],
+        ]);
+
+        self::assertSame([
+            'version' => 1,
+            'html' => '<p>Lease</p>',
+            'verification' => ['id' => 'KY-2026-0001', 'format' => 'datamatrix', 'position' => 'right-edge', 'inset' => 18],
+        ], $transport->body());
+        self::assertStringContainsString('"verification":{"id":', (string) $transport->requests[0]->body);
+    }
+
+    public function testVerifyPostsTheCodeKeyAndLayoutAndReadsTheAnswer(): void
+    {
+        $transport = new FakeTransport(self::json([
+            'valid' => true,
+            'id' => 'KY-2026-0001',
+            'digest' => 'QY7VmyuA4Q_ang5sqG8xaA',
+            'page' => 3,
+            'totalPages' => 12,
+            'signature' => 'valid',
+            'documentMatches' => true,
+        ]));
+        $code = 'https://verify.example/check?id=KY-2026-0001&v=1&d=QY7VmyuA4Q_ang5sqG8xaA&p=3/12&s=abc';
+        $lease = ['type' => 'document', 'properties' => ['title' => 'Lease'], 'children' => []];
+
+        $answer = self::client($transport)->verify($code, publicKey: 'public-key', layout: $lease);
+
+        self::assertSame('http://pressjet.test/v1/verify', $transport->requests[0]->url);
+        self::assertSame(['version' => 1, 'code' => $code, 'publicKey' => 'public-key', 'layout' => $lease], $transport->body());
+        self::assertEquals(
+            new Verification(true, null, 'KY-2026-0001', 'QY7VmyuA4Q_ang5sqG8xaA', 3, 12, 'valid', true),
+            $answer,
+        );
+    }
+
+    public function testVerifySendsOnlyTheCodeByDefault(): void
+    {
+        $transport = new FakeTransport(self::json(['valid' => false, 'reason' => 'not a Pressjet verification code']));
+
+        $answer = self::client($transport)->verify('hello');
+
+        self::assertSame(['version' => 1, 'code' => 'hello'], $transport->body());
+        self::assertFalse($answer->valid);
+        self::assertSame('not a Pressjet verification code', $answer->reason);
+        self::assertNull($answer->signature);
+        self::assertNull($answer->documentMatches);
+    }
+
+    public function testVerifySendsADocumentAsItsTree(): void
+    {
+        $transport = new FakeTransport(self::json(['valid' => false, 'signature' => 'absent', 'documentMatches' => false]));
+
+        $answer = self::client($transport)->verify('PJV1:INV-001:abc:1/2', layout: Fixtures::invoice());
+
+        self::assertSame(
+            json_decode(Fixtures::invoice()->toJson(), true, 512, JSON_THROW_ON_ERROR),
+            $transport->body()['layout'],
+        );
+        self::assertSame(['absent', false], [$answer->signature, $answer->documentMatches]);
+    }
+
+    public function testVerifyRefusesAnAnswerThatIsNotAVerification(): void
+    {
+        $transport = new FakeTransport(self::json(['ok' => true]));
+
+        $this->expectException(UnexpectedResponseException::class);
+        $this->expectExceptionMessage('The answer is not a verification');
+
+        self::client($transport)->verify('PJV1:KY-1:abc:1/1');
+    }
+
+    public function testVerifyRefusesAnUnknownSignatureState(): void
+    {
+        $transport = new FakeTransport(self::json(['valid' => true, 'signature' => 'maybe']));
+
+        $this->expectException(UnexpectedResponseException::class);
+        $this->expectExceptionMessage('The answer has the unknown signature "maybe"');
+
+        self::client($transport)->verify('PJV1:KY-1:abc:1/1');
+    }
+
+    public function testCheckReadsTheBarcodeModuleWidth(): void
+    {
+        $transport = new FakeTransport(self::json([
+            'ok' => true,
+            'pageCount' => 1,
+            'pages' => [],
+            'diagnostics' => [
+                ['code' => 'barcode_too_small', 'severity' => 'warning', 'pointer' => '/children/0/children/0', 'page' => 1,
+                    'message' => 'modules too narrow', 'fix' => 'Make it larger.', 'module' => 0.18],
+                ['code' => 'barcode_covered', 'severity' => 'warning', 'pointer' => '/children/0/children/1', 'page' => 1,
+                    'message' => 'covered', 'fix' => 'Move it.'],
+            ],
+        ]));
+
+        [$small, $covered] = self::client($transport)->check(Fixtures::invoice())->diagnostics;
+
+        self::assertTrue($small->is(DiagnosticCode::BarcodeTooSmall));
+        self::assertSame(0.18, $small->module);
+        self::assertTrue($covered->is(DiagnosticCode::BarcodeCovered));
+        self::assertNull($covered->module);
     }
 
     public function testFontsAreSentWithGeneratePreviewAndCheck(): void

@@ -7,6 +7,7 @@ namespace Pressjet\Tests\Unit;
 use PHPUnit\Framework\TestCase;
 use Pressjet\Node;
 
+use function Pressjet\barcode;
 use function Pressjet\document;
 use function Pressjet\image;
 use function Pressjet\page;
@@ -178,6 +179,65 @@ final class BuildersTest extends TestCase
         $this->expectException(\InvalidArgumentException::class);
 
         image(src: 'AAAA', bytes: 'raw');
+    }
+
+    public function testBarcodeIsALeafWithItsSymbologySettings(): void
+    {
+        $code = barcode(
+            'pdf417',
+            'KY-2026-0001|{pageNumber}/{totalPages}',
+            errorCorrection: 3,
+            columns: 6,
+            style: ['width' => 200, 'height' => 60, 'color' => '#1F2937'],
+            keepWithNext: true,
+            role: 'figure',
+            alt: 'Lease reference',
+            id: 'reference',
+        );
+
+        self::assertSame(
+            '{"type":"barcode","properties":{"format":"pdf417","value":"KY-2026-0001|{pageNumber}/{totalPages}",'
+            . '"errorCorrection":3,"columns":6,"style":{"width":200,"height":60,"color":"#1F2937"},'
+            . '"keepWithNext":true,"role":"figure","alt":"Lease reference","id":"reference"},"children":[]}',
+            $code->toJson(),
+        );
+        self::assertSame(['format' => 'qr', 'value' => 'https://example.com', 'errorCorrection' => 'H'], barcode('qr', 'https://example.com', 'H')->properties);
+    }
+
+    public function testBarcodesGoWhereImagesGo(): void
+    {
+        $code = barcode('datamatrix', 'KY-2026-0001');
+
+        self::assertSame([$code], page([], $code)->children);
+        self::assertSame([$code], view([], $code)->children);
+    }
+
+    public function testBarcodeInsideTextThrows(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('A text cannot hold a barcode node');
+
+        // @phpstan-ignore argument.type (a refused child is the point of the test)
+        text([], barcode('qr', 'x'));
+    }
+
+    public function testDocumentAcceptsVerification(): void
+    {
+        $verification = ['id' => 'KY-2026-0001', 'url' => 'https://verify.example/check', 'position' => 'left-edge', 'size' => 54, 'caption' => false];
+
+        self::assertSame(
+            '{"type":"document","properties":{"verification":{"id":"KY-2026-0001","url":"https://verify.example/check",'
+            . '"position":"left-edge","size":54,"caption":false}},"children":[]}',
+            document(['verification' => $verification])->toJson(),
+        );
+    }
+
+    public function testUnknownVerificationKeyThrows(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('Unknown verification property "key"');
+
+        document(['verification' => ['id' => 'KY-1', 'key' => 'secret']]);
     }
 
     public function testPageNumberDefaults(): void

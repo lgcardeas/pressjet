@@ -15,6 +15,12 @@ deterministic output, closed validation, no network access while rendering.
 - **Engine on crates.io** and as a **WebAssembly** build, to render in the browser or at the edge
   without a server.
 
+## Maintenance
+
+- **Text shaping on harfrust.** rustybuzz is unmaintained (RUSTSEC-2026-0206, not a
+  vulnerability). Move shaping to its successor, harfrust, together with Krilla, and drop the
+  advisory exception in `deny.toml`.
+
 ## Later
 
 - **HTML subset.** Accept simple HTML with inline styles (flexbox, tables, text) and translate it

@@ -147,13 +147,15 @@ file and a Kubernetes manifest are in [deploy/](deploy).
 
 Five renderers generated the same synthetic invoices with 1, 100 and 500 line items. The table shows the **500-item invoice (17 pages)** from the instrumented run on November 27, 2026. Each container had 1 CPU and 1 GiB of RAM. Timing started after warm-up, with one client and seven sequential requests per renderer and size.
 
-| Renderer | Median HTTP latency (ms) | Median CPU per invoice (ms) | Median sampled peak RAM (MiB) | Median PDF size (KiB) |
+All values are medians per invoice. Peak RAM is the highest container memory sample recorded during each request.
+
+| Renderer | HTTP latency (ms) | CPU time (ms) | Peak RAM (MiB) | PDF size (KiB) |
 | --- | ---: | ---: | ---: | ---: |
-| Pressjet 0.1.0 | 84.56 | 83.97 | 15.79 | 97.31 |
-| Gotenberg 9.10.3 | 519.59 | 540.11 | 265.55 | 53.13 |
-| Browserless Chromium 2.64.4 | 1,043.35 | 1,055.29 | 461.82 | 375.24 |
-| WeasyPrint 70.0 | 2,328.03 | 2,323.04 | 81.66 | 50.73 |
-| react-pdf 4.9.2 | 3,016.95 | 3,057.55 | 124.76 | 48.69 |
+| Pressjet 0.1.0 | 84.56 | 83.97 | 15.79 | 97.31 |
+| Gotenberg 9.10.3 | 519.59 | 540.11 | 265.55 | 53.13 |
+| Browserless Chromium 2.64.4 | 1,043.35 | 1,055.29 | 461.82 | 375.24 |
+| WeasyPrint 70.0 | 2,328.03 | 2,323.04 | 81.66 | 50.73 |
+| react-pdf 4.9.2 | 3,016.95 | 3,057.55 | 124.76 | 48.69 |
 
 Pressjet had the lowest latency and CPU time on this workload. react-pdf produced the smallest PDF. Pressjet rendered its native JSON tree, react-pdf used React components, and the other three engines rendered HTML. Font embedding and tagging defaults varied. RAM includes the service and its child processes, sampled every 5 ms, so short peaks can be missed.
 

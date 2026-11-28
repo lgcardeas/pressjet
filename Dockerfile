@@ -28,10 +28,11 @@ RUN set -eu; \
 # Dependencies build once and stay cached until a manifest changes.
 COPY Cargo.toml Cargo.lock ./
 COPY crates/pressjet-engine/Cargo.toml crates/pressjet-engine/Cargo.toml
+COPY crates/pressjet-html/Cargo.toml crates/pressjet-html/Cargo.toml
 COPY crates/pressjet-server/Cargo.toml crates/pressjet-server/Cargo.toml
 RUN set -eu; export $(cat /cross.env); \
-    mkdir -p crates/pressjet-engine/src crates/pressjet-server/src; \
-    touch crates/pressjet-engine/src/lib.rs; \
+    mkdir -p crates/pressjet-engine/src crates/pressjet-html/src crates/pressjet-server/src; \
+    touch crates/pressjet-engine/src/lib.rs crates/pressjet-html/src/lib.rs; \
     echo 'fn main() {}' > crates/pressjet-server/src/main.rs; \
     cargo build --release --locked --target "$(cat /rust-target)" -p pressjet-server; \
     rm -rf crates/*/src "target/$(cat /rust-target)/release/deps/pressjet"* \
@@ -39,7 +40,7 @@ RUN set -eu; export $(cat /cross.env); \
 
 COPY crates crates
 RUN set -eu; export $(cat /cross.env); \
-    touch crates/pressjet-engine/src/lib.rs crates/pressjet-server/src/main.rs; \
+    touch crates/pressjet-engine/src/lib.rs crates/pressjet-html/src/lib.rs crates/pressjet-server/src/main.rs; \
     cargo build --release --locked --target "$(cat /rust-target)" -p pressjet-server; \
     cp "target/$(cat /rust-target)/release/pressjet" /pressjet
 

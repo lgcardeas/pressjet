@@ -34,6 +34,43 @@
         "$ref": "#/$defs/diagnostic"
       }
     },
+    "anchors": {
+      "type": "array",
+      "description": "Where each node with an id was placed: the page it first appears on and its box there, in points from the page's top left corner.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "page",
+          "x",
+          "y",
+          "width",
+          "height"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          }
+        }
+      }
+    },
     "dropped": {
       "type": "integer",
       "minimum": 1,
@@ -115,7 +152,12 @@
             "word_broken",
             "sparse_last_page",
             "stranded_heading",
-            "low_resolution_image"
+            "low_resolution_image",
+            "font_substituted",
+            "invalid_request",
+            "ignored_css",
+            "ignored_html",
+            "missing_resource"
           ]
         },
         "severity": {

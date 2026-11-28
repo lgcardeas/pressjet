@@ -1,0 +1,905 @@
+{
+ "type": "document",
+ "properties": {
+  "title": "Pet Addendum",
+  "lang": "en",
+  "conformance": [
+   "pdf-a-2b",
+   "pdf-ua-1"
+  ],
+  "created": "2026-11-01T09:00:00Z"
+ },
+ "children": [
+  {
+   "type": "page",
+   "properties": {
+    "size": "LETTER",
+    "style": {
+     "fontFamily": "Archivo",
+     "fontSize": 10.5,
+     "lineHeight": 1.45,
+     "paddingTop": 58,
+     "paddingBottom": 65,
+     "paddingHorizontal": 65,
+     "color": "#111",
+     "display": "block",
+     "orphans": 3,
+     "widows": 3
+    }
+   },
+   "children": [
+    {
+     "type": "text",
+     "properties": {
+      "fixed": true,
+      "style": {
+       "position": "absolute",
+       "bottom": 30,
+       "left": 65,
+       "fontSize": 8,
+       "color": "#444"
+      }
+     },
+     "children": [
+      "KY-2026-0001 · Initials ______"
+     ]
+    },
+    {
+     "type": "text",
+     "properties": {
+      "fixed": true,
+      "pageNumberText": "Page {pageNumber} of {totalPages}",
+      "style": {
+       "position": "absolute",
+       "bottom": 30,
+       "left": 65,
+       "right": 65,
+       "textAlign": "right",
+       "fontSize": 8,
+       "color": "#444"
+      }
+     },
+     "children": []
+    },
+    {
+     "type": "text",
+     "properties": {
+      "style": {
+       "fontSize": 18,
+       "fontWeight": 700,
+       "textAlign": "center",
+       "marginBottom": 4
+      },
+      "keepWithNext": true,
+      "role": "heading",
+      "level": 1
+     },
+     "children": [
+      "Pet Addendum"
+     ]
+    },
+    {
+     "type": "text",
+     "properties": {
+      "style": {
+       "textAlign": "center",
+       "color": "#444",
+       "marginBottom": 14
+      }
+     },
+     "children": [
+      "KY-2026-0001 · version 3"
+     ]
+    },
+    {
+     "type": "view",
+     "properties": {
+      "style": {
+       "flexDirection": "row",
+       "flexWrap": "wrap",
+       "borderWidth": 0.5,
+       "borderColor": "#999",
+       "padding": 6,
+       "marginBottom": 8
+      },
+      "wrap": false
+     },
+     "children": [
+      {
+       "type": "text",
+       "properties": {
+        "style": {
+         "width": "50%"
+        }
+       },
+       "children": [
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontWeight": 700
+          }
+         },
+         "children": [
+          "Property: "
+         ]
+        },
+        "2210 Fenwyn Trl, Louisville, KY 40205"
+       ]
+      },
+      {
+       "type": "text",
+       "properties": {
+        "style": {
+         "width": "50%"
+        }
+       },
+       "children": [
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontWeight": 700
+          }
+         },
+         "children": [
+          "Landlord: "
+         ]
+        },
+        "Fenwyn Trail LLC, by Luis Cardenas, member"
+       ]
+      },
+      {
+       "type": "text",
+       "properties": {
+        "style": {
+         "width": "50%"
+        }
+       },
+       "children": [
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontWeight": 700
+          }
+         },
+         "children": [
+          "Tenants: "
+         ]
+        },
+        "Maya Collins and Derek Collins"
+       ]
+      },
+      {
+       "type": "text",
+       "properties": {
+        "style": {
+         "width": "50%"
+        }
+       },
+       "children": [
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontWeight": 700
+          }
+         },
+         "children": [
+          "Term: "
+         ]
+        },
+        "November 1, 2026 to October 31, 2027"
+       ]
+      },
+      {
+       "type": "text",
+       "properties": {
+        "style": {
+         "width": "50%"
+        }
+       },
+       "children": [
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontWeight": 700
+          }
+         },
+         "children": [
+          "Rent: "
+         ]
+        },
+        "$2,350.00 on the 1st"
+       ]
+      },
+      {
+       "type": "text",
+       "properties": {
+        "style": {
+         "width": "50%"
+        }
+       },
+       "children": [
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontWeight": 700
+          }
+         },
+         "children": [
+          "Security deposit: "
+         ]
+        },
+        "$2,350.00"
+       ]
+      }
+     ]
+    },
+    {
+     "type": "text",
+     "properties": {
+      "style": {
+       "fontSize": 11.5,
+       "fontWeight": 700,
+       "marginTop": 12,
+       "marginBottom": 3
+      },
+      "keepWithNext": true,
+      "role": "heading",
+      "level": 2
+     },
+     "children": [
+      "1. Parties"
+     ]
+    },
+    {
+     "type": "text",
+     "properties": {
+      "style": {
+       "marginBottom": 6,
+       "textAlign": "justify"
+      }
+     },
+     "children": [
+      "The Tenant shall pay the Rent in full on or before the first day of each month without demand or deduction. The Security Deposit is held in a separate account used only for security deposits, at the bank named in the Key Terms. Smoking of any substance is not permitted inside the dwelling, the garage or within twenty feet of any entrance. The move-in damage list, signed by both parties, is attached as Attachment B and forms part of this Lease. The Tenant shall not make alterations, install fixtures or paint any surface without the prior written consent of the Landlord."
+     ]
+    },
+    {
+     "type": "text",
+     "properties": {
+      "style": {
+       "marginBottom": 6,
+       "textAlign": "justify"
+      }
+     },
+     "children": [
+      "The Landlord may enter the Premises at reasonable times after two days' notice to inspect, repair or show the Premises. This Lease is the entire agreement of the parties and may be changed only by a written amendment signed by all parties. Payments received after the fifth day of the month are late, and the Late Fee stated in the Key Terms applies once per month. At the end of the tenancy the Landlord shall inspect the Premises and list any damage with an estimated cost of repair. The Tenant is responsible for electricity, gas and internet service; the Landlord pays water, sewer and trash collection. Holding over after the end of the Term without a written renewal creates a month-to-month tenancy on the same terms."
+     ]
+    },
+    {
+     "type": "text",
+     "properties": {
+      "style": {
+       "fontSize": 11.5,
+       "fontWeight": 700,
+       "marginTop": 12,
+       "marginBottom": 3
+      },
+      "keepWithNext": true,
+      "role": "heading",
+      "level": 2
+     },
+     "children": [
+      "2. Premises"
+     ]
+    },
+    {
+     "type": "text",
+     "properties": {
+      "style": {
+       "marginBottom": 6,
+       "textAlign": "justify"
+      }
+     },
+     "children": [
+      "The Landlord shall make repairs needed to keep the Premises fit and habitable within a reasonable time after written notice. In an emergency the Landlord may enter without notice and shall inform the Tenant of the entry as soon as practicable. Each person who signs as Tenant is jointly and severally responsible for all obligations under this Lease. The Landlord may apply any payment first to unpaid fees and then to Rent, unless the law of the Commonwealth requires otherwise. No pet, other than an assistance animal, may be kept on the Premises without a signed Pet Addendum. Parking is limited to the driveway and the street in front of the Premises; inoperable vehicles may not be stored."
+     ]
+    },
+    {
+     "type": "text",
+     "properties": {
+      "style": {
+       "marginBottom": 6,
+       "textAlign": "justify"
+      }
+     },
+     "children": [
+      "The Landlord shall return the Security Deposit, less itemized deductions, in the manner required by law. Either party may give notice by delivering it in person, by first-class mail, or through the PitaRent portal to the addresses below. The Tenant shall not assign this Lease or sublet any part of the Premises without the written consent of the Landlord. The Tenant acknowledges receipt of the lead-based paint disclosure and the pamphlet Protect Your Family From Lead in Your Home. The Tenant shall keep the Premises clean and safe and shall dispose of all waste in the containers provided. The Tenant shall carry renter's insurance with liability coverage of at least one hundred thousand dollars during the Term. If any provision of this Lease is held invalid, the remaining provisions remain in full force and effect."
+     ]
+    },
+    {
+     "type": "text",
+     "properties": {
+      "style": {
+       "fontSize": 11.5,
+       "fontWeight": 700,
+       "marginTop": 12,
+       "marginBottom": 3
+      },
+      "keepWithNext": true,
+      "role": "heading",
+      "level": 2
+     },
+     "children": [
+      "3. Term"
+     ]
+    },
+    {
+     "type": "text",
+     "properties": {
+      "style": {
+       "marginBottom": 6,
+       "textAlign": "justify"
+      }
+     },
+     "children": [
+      "The Tenant shall pay the Rent in full on or before the first day of each month without demand or deduction. The Security Deposit is held in a separate account used only for security deposits, at the bank named in the Key Terms. Smoking of any substance is not permitted inside the dwelling, the garage or within twenty feet of any entrance. The move-in damage list, signed by both parties, is attached as Attachment B and forms part of this Lease. The Tenant shall not make alterations, install fixtures or paint any surface without the prior written consent of the Landlord. The Landlord may enter the Premises at reasonable times after two days' notice to inspect, repair or show the Premises. This Lease is the entire agreement of the parties and may be changed only by a written amendment signed by all parties."
+     ]
+    },
+    {
+     "type": "text",
+     "properties": {
+      "style": {
+       "marginBottom": 6,
+       "textAlign": "justify"
+      }
+     },
+     "children": [
+      "Payments received after the fifth day of the month are late, and the Late Fee stated in the Key Terms applies once per month. At the end of the tenancy the Landlord shall inspect the Premises and list any damage with an estimated cost of repair. The Tenant is responsible for electricity, gas and internet service; the Landlord pays water, sewer and trash collection. Holding over after the end of the Term without a written renewal creates a month-to-month tenancy on the same terms. The Landlord shall make repairs needed to keep the Premises fit and habitable within a reasonable time after written notice."
+     ]
+    },
+    {
+     "type": "text",
+     "properties": {
+      "style": {
+       "fontSize": 11.5,
+       "fontWeight": 700,
+       "marginTop": 12,
+       "marginBottom": 3
+      },
+      "keepWithNext": true,
+      "role": "heading",
+      "level": 2
+     },
+     "children": [
+      "4. Rent"
+     ]
+    },
+    {
+     "type": "text",
+     "properties": {
+      "style": {
+       "marginBottom": 6,
+       "textAlign": "justify"
+      }
+     },
+     "children": [
+      "In an emergency the Landlord may enter without notice and shall inform the Tenant of the entry as soon as practicable. Each person who signs as Tenant is jointly and severally responsible for all obligations under this Lease. The Landlord may apply any payment first to unpaid fees and then to Rent, unless the law of the Commonwealth requires otherwise. No pet, other than an assistance animal, may be kept on the Premises without a signed Pet Addendum. Parking is limited to the driveway and the street in front of the Premises; inoperable vehicles may not be stored."
+     ]
+    },
+    {
+     "type": "text",
+     "properties": {
+      "style": {
+       "marginBottom": 6,
+       "textAlign": "justify"
+      }
+     },
+     "children": [
+      "The Landlord shall return the Security Deposit, less itemized deductions, in the manner required by law. Either party may give notice by delivering it in person, by first-class mail, or through the PitaRent portal to the addresses below. The Tenant shall not assign this Lease or sublet any part of the Premises without the written consent of the Landlord. The Tenant acknowledges receipt of the lead-based paint disclosure and the pamphlet Protect Your Family From Lead in Your Home. The Tenant shall keep the Premises clean and safe and shall dispose of all waste in the containers provided. The Tenant shall carry renter's insurance with liability coverage of at least one hundred thousand dollars during the Term."
+     ]
+    },
+    {
+     "type": "view",
+     "properties": {
+      "style": {
+       "marginBottom": 6
+      },
+      "role": "list"
+     },
+     "children": [
+      {
+       "type": "view",
+       "properties": {
+        "style": {
+         "flexDirection": "row"
+        },
+        "role": "listItem"
+       },
+       "children": [
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "width": 30,
+           "paddingRight": 8,
+           "textAlign": "right"
+          },
+          "role": "label"
+         },
+         "children": [
+          "•"
+         ]
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "flex": 1
+          },
+          "role": "listBody"
+         },
+         "children": [
+          "Rent: $2,350.00 per month"
+         ]
+        }
+       ]
+      },
+      {
+       "type": "view",
+       "properties": {
+        "style": {
+         "flexDirection": "row"
+        },
+        "role": "listItem"
+       },
+       "children": [
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "width": 30,
+           "paddingRight": 8,
+           "textAlign": "right"
+          },
+          "role": "label"
+         },
+         "children": [
+          "•"
+         ]
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "flex": 1
+          },
+          "role": "listBody"
+         },
+         "children": [
+          "Late fee: $50.00 after the 5th"
+         ]
+        }
+       ]
+      },
+      {
+       "type": "view",
+       "properties": {
+        "style": {
+         "flexDirection": "row"
+        },
+        "role": "listItem"
+       },
+       "children": [
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "width": 30,
+           "paddingRight": 8,
+           "textAlign": "right"
+          },
+          "role": "label"
+         },
+         "children": [
+          "•"
+         ]
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "flex": 1
+          },
+          "role": "listBody"
+         },
+         "children": [
+          "Returned payment fee: $35.00"
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "text",
+     "properties": {
+      "style": {
+       "fontSize": 11.5,
+       "fontWeight": 700,
+       "marginTop": 12,
+       "marginBottom": 3
+      },
+      "keepWithNext": true,
+      "role": "heading",
+      "level": 2
+     },
+     "children": [
+      "5. Late fees"
+     ]
+    },
+    {
+     "type": "text",
+     "properties": {
+      "style": {
+       "marginBottom": 6,
+       "textAlign": "justify"
+      }
+     },
+     "children": [
+      "If any provision of this Lease is held invalid, the remaining provisions remain in full force and effect. The Tenant shall pay the Rent in full on or before the first day of each month without demand or deduction. The Security Deposit is held in a separate account used only for security deposits, at the bank named in the Key Terms. Smoking of any substance is not permitted inside the dwelling, the garage or within twenty feet of any entrance. The move-in damage list, signed by both parties, is attached as Attachment B and forms part of this Lease. The Tenant shall not make alterations, install fixtures or paint any surface without the prior written consent of the Landlord."
+     ]
+    },
+    {
+     "type": "text",
+     "properties": {
+      "style": {
+       "marginBottom": 6,
+       "textAlign": "justify"
+      }
+     },
+     "children": [
+      "The Landlord may enter the Premises at reasonable times after two days' notice to inspect, repair or show the Premises. This Lease is the entire agreement of the parties and may be changed only by a written amendment signed by all parties. Payments received after the fifth day of the month are late, and the Late Fee stated in the Key Terms applies once per month. At the end of the tenancy the Landlord shall inspect the Premises and list any damage with an estimated cost of repair. The Tenant is responsible for electricity, gas and internet service; the Landlord pays water, sewer and trash collection. Holding over after the end of the Term without a written renewal creates a month-to-month tenancy on the same terms. The Landlord shall make repairs needed to keep the Premises fit and habitable within a reasonable time after written notice."
+     ]
+    },
+    {
+     "type": "text",
+     "properties": {
+      "style": {
+       "fontSize": 11.5,
+       "fontWeight": 700,
+       "marginTop": 12,
+       "marginBottom": 3
+      },
+      "keepWithNext": true,
+      "role": "heading",
+      "level": 2
+     },
+     "children": [
+      "6. Security deposit"
+     ]
+    },
+    {
+     "type": "text",
+     "properties": {
+      "style": {
+       "marginBottom": 6,
+       "textAlign": "justify"
+      }
+     },
+     "children": [
+      "In an emergency the Landlord may enter without notice and shall inform the Tenant of the entry as soon as practicable. Each person who signs as Tenant is jointly and severally responsible for all obligations under this Lease. The Landlord may apply any payment first to unpaid fees and then to Rent, unless the law of the Commonwealth requires otherwise. No pet, other than an assistance animal, may be kept on the Premises without a signed Pet Addendum. Parking is limited to the driveway and the street in front of the Premises; inoperable vehicles may not be stored. The Landlord shall return the Security Deposit, less itemized deductions, in the manner required by law. Either party may give notice by delivering it in person, by first-class mail, or through the PitaRent portal to the addresses below."
+     ]
+    },
+    {
+     "type": "text",
+     "properties": {
+      "style": {
+       "marginBottom": 6,
+       "textAlign": "justify"
+      }
+     },
+     "children": [
+      "The Tenant shall not assign this Lease or sublet any part of the Premises without the written consent of the Landlord. The Tenant acknowledges receipt of the lead-based paint disclosure and the pamphlet Protect Your Family From Lead in Your Home. The Tenant shall keep the Premises clean and safe and shall dispose of all waste in the containers provided. The Tenant shall carry renter's insurance with liability coverage of at least one hundred thousand dollars during the Term. If any provision of this Lease is held invalid, the remaining provisions remain in full force and effect."
+     ]
+    },
+    {
+     "type": "text",
+     "properties": {
+      "style": {
+       "fontSize": 11.5,
+       "fontWeight": 700,
+       "marginTop": 12,
+       "marginBottom": 3
+      },
+      "keepWithNext": true,
+      "role": "heading",
+      "level": 2
+     },
+     "children": [
+      "7. Deposit account"
+     ]
+    },
+    {
+     "type": "text",
+     "properties": {
+      "style": {
+       "marginBottom": 6,
+       "textAlign": "justify"
+      }
+     },
+     "children": [
+      "The Tenant shall pay the Rent in full on or before the first day of each month without demand or deduction. The Security Deposit is held in a separate account used only for security deposits, at the bank named in the Key Terms. Smoking of any substance is not permitted inside the dwelling, the garage or within twenty feet of any entrance. The move-in damage list, signed by both parties, is attached as Attachment B and forms part of this Lease. The Tenant shall not make alterations, install fixtures or paint any surface without the prior written consent of the Landlord."
+     ]
+    },
+    {
+     "type": "text",
+     "properties": {
+      "style": {
+       "marginBottom": 6,
+       "textAlign": "justify"
+      }
+     },
+     "children": [
+      "The Landlord may enter the Premises at reasonable times after two days' notice to inspect, repair or show the Premises. This Lease is the entire agreement of the parties and may be changed only by a written amendment signed by all parties. Payments received after the fifth day of the month are late, and the Late Fee stated in the Key Terms applies once per month. At the end of the tenancy the Landlord shall inspect the Premises and list any damage with an estimated cost of repair. The Tenant is responsible for electricity, gas and internet service; the Landlord pays water, sewer and trash collection. Holding over after the end of the Term without a written renewal creates a month-to-month tenancy on the same terms."
+     ]
+    },
+    {
+     "type": "text",
+     "properties": {
+      "style": {
+       "fontSize": 11.5,
+       "fontWeight": 700,
+       "marginTop": 12,
+       "marginBottom": 3
+      },
+      "keepWithNext": true,
+      "role": "heading",
+      "level": 2
+     },
+     "children": [
+      "Signatures"
+     ]
+    },
+    {
+     "type": "view",
+     "properties": {
+      "style": {
+       "flexDirection": "row",
+       "borderTopWidth": 0.5,
+       "borderTopColor": "#999",
+       "paddingTop": 6,
+       "marginTop": 14
+      },
+      "wrap": false,
+      "role": "section"
+     },
+     "children": [
+      {
+       "type": "view",
+       "properties": {
+        "style": {
+         "width": "50%"
+        }
+       },
+       "children": [
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontWeight": 700
+          }
+         },
+         "children": [
+          "Maya Collins"
+         ]
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {}
+         },
+         "children": [
+          "Tenant"
+         ]
+        }
+       ]
+      },
+      {
+       "type": "view",
+       "properties": {
+        "style": {
+         "width": "50%"
+        }
+       },
+       "children": [
+        {
+         "type": "view",
+         "properties": {
+          "style": {
+           "height": 34,
+           "borderBottomWidth": 0.75,
+           "borderBottomColor": "#333",
+           "justifyContent": "flex-end"
+          },
+          "id": "sig:t1"
+         },
+         "children": []
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {}
+         },
+         "children": [
+          "Signature and date"
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "view",
+     "properties": {
+      "style": {
+       "flexDirection": "row",
+       "borderTopWidth": 0.5,
+       "borderTopColor": "#999",
+       "paddingTop": 6,
+       "marginTop": 14
+      },
+      "wrap": false,
+      "role": "section"
+     },
+     "children": [
+      {
+       "type": "view",
+       "properties": {
+        "style": {
+         "width": "50%"
+        }
+       },
+       "children": [
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontWeight": 700
+          }
+         },
+         "children": [
+          "Derek Collins"
+         ]
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {}
+         },
+         "children": [
+          "Tenant"
+         ]
+        }
+       ]
+      },
+      {
+       "type": "view",
+       "properties": {
+        "style": {
+         "width": "50%"
+        }
+       },
+       "children": [
+        {
+         "type": "view",
+         "properties": {
+          "style": {
+           "height": 34,
+           "borderBottomWidth": 0.75,
+           "borderBottomColor": "#333",
+           "justifyContent": "flex-end"
+          },
+          "id": "sig:t2"
+         },
+         "children": []
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {}
+         },
+         "children": [
+          "Signature and date"
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "view",
+     "properties": {
+      "style": {
+       "flexDirection": "row",
+       "borderTopWidth": 0.5,
+       "borderTopColor": "#999",
+       "paddingTop": 6,
+       "marginTop": 14
+      },
+      "wrap": false,
+      "role": "section"
+     },
+     "children": [
+      {
+       "type": "view",
+       "properties": {
+        "style": {
+         "width": "50%"
+        }
+       },
+       "children": [
+        {
+         "type": "text",
+         "properties": {
+          "style": {
+           "fontWeight": 700
+          }
+         },
+         "children": [
+          "Fenwyn Trail LLC, by Luis Cardenas, member"
+         ]
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {}
+         },
+         "children": [
+          "Owner"
+         ]
+        }
+       ]
+      },
+      {
+       "type": "view",
+       "properties": {
+        "style": {
+         "width": "50%"
+        }
+       },
+       "children": [
+        {
+         "type": "view",
+         "properties": {
+          "style": {
+           "height": 34,
+           "borderBottomWidth": 0.75,
+           "borderBottomColor": "#333",
+           "justifyContent": "flex-end"
+          },
+          "id": "sig:o1"
+         },
+         "children": []
+        },
+        {
+         "type": "text",
+         "properties": {
+          "style": {}
+         },
+         "children": [
+          "Signature and date"
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

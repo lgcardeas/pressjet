@@ -404,12 +404,18 @@ impl App {
 
         let engine = (operation == Operation::Html)
             .then(|| if crate::pool::reference_engine(&body) { "reference" } else { "native" });
-        let bytes =
-            self.pool.submit(operation, &key.cache_scope, body, (admission, key_admission)).await?;
+        let (bytes, served) = self
+            .pool
+            .submit_served(operation, &key.cache_scope, body, (admission, key_admission))
+            .await?;
 
         exchange.bytes_out = Some(bytes.len());
 
         let mut response = with_body(StatusCode::OK, operation.content_type(), bytes);
+
+        // Whether this answer was rendered for the request, shared with an identical request in
+        // flight, or cached: benchmarks must send distinct documents to measure rendering.
+        response.headers_mut().insert("x-pressjet-served", HeaderValue::from_static(served.name()));
 
         if let Some(engine) = engine {
             // Which layout engine printed an HTML document: the native compiler or the reference

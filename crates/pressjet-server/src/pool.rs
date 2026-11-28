@@ -60,6 +60,25 @@ const TIMEOUT: Failure = Failure::new(504, "render_timeout");
 const WORKER_FAILED: Failure = Failure::new(502, "render_failed");
 const LOST: Failure = Failure::new(500, "internal_error");
 
+/// How an answer was produced: rendered for this request, shared with an identical request
+/// that was rendering at the same time, or taken from the result cache.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Served {
+    Rendered,
+    Shared,
+    Cache,
+}
+
+impl Served {
+    pub fn name(self) -> &'static str {
+        match self {
+            Served::Rendered => "rendered",
+            Served::Shared => "shared",
+            Served::Cache => "cache",
+        }
+    }
+}
+
 /// A finished job: the output bytes, or why there are none.
 pub type Outcome = Result<Bytes, Failure>;
 
@@ -297,6 +316,7 @@ impl Pool {
     }
 
     /// Runs `body` as `operation` for the caller `scope` (its credential digest), or answers from the cache.
+    #[cfg(test)]
     pub async fn submit(
         &self,
         operation: Operation,
@@ -304,6 +324,17 @@ impl Pool {
         body: Bytes,
         admission: impl Send + 'static,
     ) -> Outcome {
+        self.submit_served(operation, scope, body, admission).await.map(|(bytes, _)| bytes)
+    }
+
+    /// Runs a job as [`Pool::submit`] does and says how its answer was produced.
+    pub async fn submit_served(
+        &self,
+        operation: Operation,
+        scope: &[u8; 32],
+        body: Bytes,
+        admission: impl Send + 'static,
+    ) -> Result<(Bytes, Served), Failure> {
         let shared = &self.shared;
         let key: Key = Sha256::new()
             .chain_update(scope)
@@ -312,6 +343,7 @@ impl Pool {
             .finalize()
             .into();
 
+        let mut served = Served::Rendered;
         let mut receiver = {
             let mut state = shared.state.lock().expect("pool state");
 
@@ -322,11 +354,12 @@ impl Pool {
             if let Some(bytes) = state.cache.get(&key, Instant::now()) {
                 shared.cache_hits.fetch_add(1, Ordering::Relaxed);
 
-                return Ok(bytes);
+                return Ok((bytes, Served::Cache));
             }
 
             // An identical job already in flight answers this request too.
             if let Some(receiver) = state.pending.get(&key) {
+                served = Served::Shared;
                 receiver.clone()
             } else {
                 if state.pending.len() >= shared.config.maximum_queue + shared.config.workers {
@@ -366,7 +399,7 @@ impl Pool {
             Err(_) => None,
         };
 
-        outcome.unwrap_or(Err(LOST))
+        outcome.unwrap_or(Err(LOST)).map(|bytes| (bytes, served))
     }
 
     /// Waits for a worker and runs the job; the deadline covers the wait in the queue too.

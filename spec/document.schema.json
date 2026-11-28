@@ -32,6 +32,22 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "display": {
+          "type": "string",
+          "enum": [
+            "flex",
+            "block"
+          ],
+          "description": "flex (the default) lays children out with flexbox, column first; block stacks them as CSS block flow, where adjoining vertical margins collapse."
+        },
+        "boxSizing": {
+          "type": "string",
+          "enum": [
+            "border-box",
+            "content-box"
+          ],
+          "description": "Whether width and height include padding and border (border-box, the default)."
+        },
         "flex": {
           "description": "A number n means grow n, shrink 1, basis 0. Also \"auto\", \"none\", \"initial\" or \"<grow> <shrink> <basis>\".",
           "oneOf": [
@@ -211,14 +227,34 @@
         "marginRight": {
           "$ref": "#/$defs/length"
         },
+        "marginVertical": {
+          "description": "Top and bottom margins: one length, or two.",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/length"
+            },
+            {
+              "type": "string",
+              "maxLength": 160
+            }
+          ]
+        },
+        "marginHorizontal": {
+          "description": "Right and left margins: one length, or two.",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/length"
+            },
+            {
+              "type": "string",
+              "maxLength": 160
+            }
+          ]
+        },
         "fontFamily": {
           "type": "string",
-          "enum": [
-            "Helvetica",
-            "Times-Roman",
-            "Courier",
-            "Archivo"
-          ]
+          "maxLength": 160,
+          "description": "A family or a CSS-style list (\"Brand, Archivo, sans-serif\"), the first available wins: Helvetica, Times-Roman, Courier, Archivo, sans-serif, serif, monospace, a family installed on the server, or one sent in the request's fonts."
         },
         "fontSize": {
           "$ref": "#/$defs/length"
@@ -251,6 +287,15 @@
             }
           ]
         },
+        "fontStyle": {
+          "type": "string",
+          "enum": [
+            "normal",
+            "italic",
+            "oblique"
+          ],
+          "description": "italic selects the family's italic face, or slants the upright one when it has none."
+        },
         "letterSpacing": {
           "$ref": "#/$defs/length"
         },
@@ -274,6 +319,26 @@
             "center",
             "justify"
           ]
+        },
+        "textDecoration": {
+          "type": "string",
+          "maxLength": 160,
+          "pattern": "^\\s*(none|underline|line-through)(\\s+(underline|line-through))*\\s*$",
+          "description": "Lines drawn with the text; nested text inherits them."
+        },
+        "orphans": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "default": 2,
+          "description": "The fewest lines of a paragraph left at the bottom of a page. Inherited."
+        },
+        "widows": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "default": 2,
+          "description": "The fewest lines of a paragraph carried to the top of the next page. Inherited."
         },
         "color": {
           "$ref": "#/$defs/color"
@@ -311,7 +376,57 @@
           "enum": [
             "solid",
             "dashed",
-            "dotted"
+            "dotted",
+            "none",
+            "hidden"
+          ]
+        },
+        "borderTop": {
+          "description": "The top border: a width, or \"<width> <style> <color>\".",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "type": "string",
+              "maxLength": 160
+            }
+          ]
+        },
+        "borderRight": {
+          "description": "The right border: a width, or \"<width> <style> <color>\".",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "type": "string",
+              "maxLength": 160
+            }
+          ]
+        },
+        "borderBottom": {
+          "description": "The bottom border: a width, or \"<width> <style> <color>\".",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "type": "string",
+              "maxLength": 160
+            }
+          ]
+        },
+        "borderLeft": {
+          "description": "The left border: a width, or \"<width> <style> <color>\".",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "type": "string",
+              "maxLength": 160
+            }
           ]
         },
         "borderTopWidth": {
@@ -345,6 +460,68 @@
           "type": "number",
           "minimum": 0,
           "maximum": 1
+        },
+        "transform": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "rotate(), scale(), translate() and skew() functions, applied when painting about transformOrigin. Layout ignores it, as in CSS."
+        },
+        "transformOrigin": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "One or two positions (keywords, lengths or percentages); the centre by default."
+        },
+        "borderTopStyle": {
+          "type": "string",
+          "enum": [
+            "solid",
+            "dashed",
+            "dotted",
+            "none",
+            "hidden"
+          ]
+        },
+        "borderRightWidth": {
+          "$ref": "#/$defs/length"
+        },
+        "borderRightColor": {
+          "$ref": "#/$defs/color"
+        },
+        "borderRightStyle": {
+          "type": "string",
+          "enum": [
+            "solid",
+            "dashed",
+            "dotted",
+            "none",
+            "hidden"
+          ]
+        },
+        "borderBottomStyle": {
+          "type": "string",
+          "enum": [
+            "solid",
+            "dashed",
+            "dotted",
+            "none",
+            "hidden"
+          ]
+        },
+        "borderLeftWidth": {
+          "$ref": "#/$defs/length"
+        },
+        "borderLeftColor": {
+          "$ref": "#/$defs/color"
+        },
+        "borderLeftStyle": {
+          "type": "string",
+          "enum": [
+            "solid",
+            "dashed",
+            "dotted",
+            "none",
+            "hidden"
+          ]
         }
       }
     },
@@ -370,6 +547,33 @@
             },
             "author": {
               "type": "string"
+            },
+            "lang": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$",
+              "maxLength": 35,
+              "description": "The document's language, such as en or es-MX. Needed for PDF/UA-1."
+            },
+            "created": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "When the document was made, ISO 8601. Needed for PDF/A-2b; the engine reads no clock."
+            },
+            "conformance": {
+              "description": "Standards the PDF is written to and validated against.",
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/standard"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/standard"
+                  },
+                  "uniqueItems": true,
+                  "maxItems": 2
+                }
+              ]
             }
           }
         },
@@ -404,12 +608,9 @@
             },
             "size": {
               "type": "string",
-              "enum": [
-                "LETTER",
-                "A4",
-                "LEGAL",
-                "A5"
-              ]
+              "maxLength": 64,
+              "description": "LETTER (default), A4, LEGAL or A5, optionally followed by landscape; or a width and a height (\"210mm 297mm\").",
+              "pattern": "^\\s*((LETTER|A4|LEGAL|A5)(\\s+(landscape|portrait))?|[0-9.]+(pt|px|in|cm|mm)?\\s+[0-9.]+(pt|px|in|cm|mm)?)\\s*$"
             }
           }
         },
@@ -471,6 +672,50 @@
             "break": {
               "type": "boolean",
               "description": "Start this node on a new page."
+            },
+            "keepWithNext": {
+              "type": "boolean",
+              "default": false,
+              "description": "No page break between this node and the start of the next one (CSS break-after: avoid)."
+            },
+            "role": {
+              "type": "string",
+              "enum": [
+                "heading",
+                "paragraph",
+                "list",
+                "listItem",
+                "label",
+                "listBody",
+                "table",
+                "tableHead",
+                "tableBody",
+                "row",
+                "headerCell",
+                "cell",
+                "figure",
+                "caption",
+                "section",
+                "quote",
+                "artifact"
+              ],
+              "description": "The node's place in the logical structure of a tagged (PDF/UA) document; artifact leaves decoration out of it."
+            },
+            "level": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 6,
+              "description": "A heading's level."
+            },
+            "alt": {
+              "type": "string",
+              "maxLength": 2000,
+              "description": "Alternative text of an image or figure."
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.:-]{1,64}$",
+              "description": "A unique name: the layout report lists where the node was placed, and the PDF carries it as a named destination."
             }
           }
         },
@@ -518,6 +763,55 @@
             "pageNumberText": {
               "type": "string",
               "description": "Replaces the children with this template; {pageNumber} and {totalPages} are filled in."
+            },
+            "keepWithNext": {
+              "type": "boolean",
+              "default": false,
+              "description": "No page break between this node and the start of the next one (CSS break-after: avoid)."
+            },
+            "keepTogether": {
+              "type": "boolean",
+              "default": false,
+              "description": "Keep the node on one page when it fits; taller nodes still break."
+            },
+            "role": {
+              "type": "string",
+              "enum": [
+                "heading",
+                "paragraph",
+                "list",
+                "listItem",
+                "label",
+                "listBody",
+                "table",
+                "tableHead",
+                "tableBody",
+                "row",
+                "headerCell",
+                "cell",
+                "figure",
+                "caption",
+                "section",
+                "quote",
+                "artifact"
+              ],
+              "description": "The node's place in the logical structure of a tagged (PDF/UA) document; artifact leaves decoration out of it."
+            },
+            "level": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 6,
+              "description": "A heading's level."
+            },
+            "alt": {
+              "type": "string",
+              "maxLength": 2000,
+              "description": "Alternative text of an image or figure."
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.:-]{1,64}$",
+              "description": "A unique name: the layout report lists where the node was placed, and the PDF carries it as a named destination."
             }
           }
         },
@@ -579,6 +873,44 @@
             "src": {
               "type": "string",
               "description": "PNG or JPEG bytes as base64, or a data: URL. Never fetched from a network."
+            },
+            "keepWithNext": {
+              "type": "boolean",
+              "default": false,
+              "description": "No page break between this node and the start of the next one (CSS break-after: avoid)."
+            },
+            "role": {
+              "type": "string",
+              "enum": [
+                "heading",
+                "paragraph",
+                "list",
+                "listItem",
+                "label",
+                "listBody",
+                "table",
+                "tableHead",
+                "tableBody",
+                "row",
+                "headerCell",
+                "cell",
+                "figure",
+                "caption",
+                "section",
+                "quote",
+                "artifact"
+              ],
+              "description": "The node's place in the logical structure of a tagged (PDF/UA) document; artifact leaves decoration out of it."
+            },
+            "alt": {
+              "type": "string",
+              "maxLength": 2000,
+              "description": "Alternative text of an image or figure."
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.:-]{1,64}$",
+              "description": "A unique name: the layout report lists where the node was placed, and the PDF carries it as a named destination."
             }
           }
         },
@@ -587,6 +919,13 @@
           "maxItems": 0
         }
       }
+    },
+    "standard": {
+      "type": "string",
+      "enum": [
+        "pdf-a-2b",
+        "pdf-ua-1"
+      ]
     }
   }
 }

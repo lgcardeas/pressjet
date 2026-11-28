@@ -8,6 +8,7 @@ import base64
 import concurrent.futures
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -41,16 +42,38 @@ def pdf(source, **options):
 def public_templates():
     refs = Path(__file__).resolve().parents[2] / "experiments/html-invoices/references"
     for family, image_url, image_file, total in [
-        ("sparksuite", "https://sparksuite.github.io/simple-html-invoice-template/images/logo.png", "logo.png", "$385.00"),
-        ("anvil", "https://github.com/anvilco/html-pdf-invoice-template/raw/main/img/heart.png", "heart.png", "$105.00"),
+        (
+            "sparksuite",
+            "https://sparksuite.github.io/simple-html-invoice-template/images/logo.png",
+            "logo.png",
+            "$385.00",
+        ),
+        (
+            "anvil",
+            "https://github.com/anvilco/html-pdf-invoice-template/raw/main/img/heart.png",
+            "heart.png",
+            "$105.00",
+        ),
     ]:
         folder = refs / family
-        options = {"images": {image_url: base64.b64encode((folder / image_file).read_bytes()).decode()}}
+        options = {
+            "images": {
+                image_url: base64.b64encode((folder / image_file).read_bytes()).decode()
+            }
+        }
         if family == "anvil":
-            options["omitImages"] = ["https://app.useanvil.com/img/email-logo-black.png"]
-            options["stylesheets"] = [(folder / name).read_text() for name in ("invoice.css", "invoice-pdf.css", "page-margins.css")]
+            options["omitImages"] = [
+                "https://app.useanvil.com/img/email-logo-black.png"
+            ]
+            options["stylesheets"] = [
+                (folder / name).read_text()
+                for name in ("invoice.css", "invoice-pdf.css", "page-margins.css")
+            ]
         data = pdf((folder / "invoice.html").read_text(), **options)
-        assert total in subprocess.check_output(["pdftotext", "-", "-"], input=data).decode(), family
+        assert (
+            total
+            in subprocess.check_output(["pdftotext", "-", "-"], input=data).decode()
+        ), family
 
 
 def main():
@@ -61,6 +84,15 @@ def main():
     assert post({"version": 1, "html": source}, authenticated=False)[0] == 401
     for payload, code in [
         ({"version": 1, "html": source, "extra": True}, "invalid_request"),
+        ({"version": 1, "html": " " * 262145}, "limit_exceeded"),
+        (
+            {
+                "version": 1,
+                "html": '<html lang="en"><title>Invoice</title><table><tr><td>5</td></tr></table>',
+                "profile": "pdf-ua-1",
+            },
+            "invalid_document",
+        ),
         (
             {"version": 1, "html": "<p>Invoice</p>", "profile": "pdf-ua-1"},
             "invalid_document",
@@ -74,37 +106,43 @@ def main():
     ]:
         status, body = post(payload)
         assert status in (400, 422) and json.loads(body)["code"] == code, (status, body)
-    (out / "invoice.ua.pdf").write_bytes(
-        pdf(source, profile="pdf-ua-1", fontFamily="Archivo")
-    )
-    rows = "".join(
-        f"<tr><td>Item {i:04}</td><td>1.00 USD</td></tr>" for i in range(500)
-    )
-    large = (
-        source[: source.index("<tbody>") + 7]
-        + rows
-        + source[source.index("</tbody>") :]
-    )
-    large = large.replace("100.00 USD", "500.00 USD")
+
+    def invoice(count):
+        rows = "".join(
+            f"<tr><td>Café {i:04}</td><td>1.00 USD</td></tr>" for i in range(count)
+        )
+        return (
+            source[: source.index("<tbody>") + 7]
+            + rows
+            + source[source.index("</tbody>") :]
+        ).replace("100.00 USD", f"{count}.00 USD")
+
+    accessible = out / "invoice.ua.pdf"
+    accessible.write_bytes(pdf(invoice(70), profile="pdf-ua-1", fontFamily="Archivo"))
+    structure = subprocess.check_output(
+        ["pdfinfo", "-struct-text", accessible]
+    ).decode()
+    assert structure.count("Table (block)") == 1 and structure.count('"Service"') == 1
+    assert re.findall(r'"Café (\d{4})"', structure) == [f"{i:04}" for i in range(70)]
+    columns = re.findall(r"TH <([^>]+)>", structure)
+    assert len(columns) == 2 and structure.count(f"/Headers [({columns[1]})]") == 70
+    assert '"70.00 USD"' in structure
+
+    large = invoice(500)
     assert len(large.encode()) > 16384
     result = pdf(large)
     pages = (
-        subprocess.run(
-            ["pdftotext", "-layout", "-", "-"],
-            input=result,
-            stdout=subprocess.PIPE,
-            check=True,
-        )
-        .stdout.decode()
+        subprocess.check_output(["pdftotext", "-layout", "-", "-"], input=result)
+        .decode()
         .split("\f")
     )
     pages = [page for page in pages if page.strip()]
     assert len(pages) > 1 and all(
-        "Service" in page for page in pages if "Item " in page
+        "Service" in page for page in pages if "Café " in page
     )
     text = "".join(pages)
     assert (
-        all(text.count(f"Item {i:04}") == 1 for i in range(500))
+        all(text.count(f"Café {i:04}") == 1 for i in range(500))
         and "500.00 USD" in pages[-1]
     )
     started = time.monotonic()

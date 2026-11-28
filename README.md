@@ -171,6 +171,15 @@ Pressjet had the lowest latency and CPU time on this workload. react-pdf produce
 
 The [local HTML importer](experiments/html-invoices/COMMON.md) computes print layout with WeasyPrint and writes the PDF with Pressjet. The [four-engine comparison](experiments/html-invoices/COMMON.md#reproduce-the-identical-html-benchmark) sends identical HTML to each service and times the full request through the benchmark adapters. These measurements predate the public HTML endpoint. For an 18-item invoice with one warm client, median HTTP times were **48.85 ms** for Pressjet, **154.94 ms** for WeasyPrint, **422.43 ms** for Gotenberg and **906.05 ms** for Browserless.
 
+### Public HTML endpoint and native JSON
+
+On a 500-item freight invoice the production API took **4.01 s from HTML** and **51.59 ms from native JSON** (median of seven warm requests per format, cache disabled). Both outputs contained all 500 items and the correct total. The HTML worker computes print layout before native PDF writing. Use these endpoint measurements when sizing the HTML deployment.
+
+![HTTP latency, combined CPU time and separate container memory for 1, 100 and 500 invoice items](bench/results/html-production.png)
+
+[Per-request measurements](bench/results/html-production.csv) · [Hardware, quotas and reproduction](docs/self-hosting.md#measure-html-and-native-invoices)
+
+
 ### Page scaling and concurrent clients with Gotenberg 8
 
 Measured on 2026-11-27 with [bench/bench.py](bench/bench.py), which anyone can rerun. Each engine ran

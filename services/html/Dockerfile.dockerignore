@@ -5,4 +5,5 @@
 !experiments/
 !experiments/html-invoices/
 !experiments/html-invoices/*.py
-!services/html/requirements.lock
+!services/html/requirements.txt
+!services/html/accessible.py

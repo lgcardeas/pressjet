@@ -205,7 +205,7 @@ Each conversion runs in a fresh subprocess with a ceiling of 512 MiB of virtual 
 
 **Brand fonts.** Install trusted, static TrueType files read-only under `/usr/local/share/fonts` in the HTML container. Set `PRESSJET_HTML_FONTS` on that container to a comma-separated list of their family names. Select a default with the request's `fontFamily`. A CSS declaration on an element can override the default. The service checks the declared faces and embedding flags at startup. Supply only fonts licensed for every tenant of that deployment. Use a separate deployment for a private tenant catalog.
 
-**Accessible invoices.** Select `"profile":"pdf-ua-1"` to retain semantic HTML structure in the PDF. Include an HTML language, a document title, descriptive headings, meaningful table headers and image alternatives. Validate each template and review reading order, language and alternative text with assistive technology. The [reference invoice](../services/html/invoice.ua.html) is checked with veraPDF during CI.
+**Accessible invoices.** Select `"profile":"pdf-ua-1"` to retain semantic HTML structure in the PDF. Include an HTML language, a document title, descriptive headings, meaningful table headers and image alternatives. Use column or row scope on headers. Each data cell must have an associated header. Repeated header text stays visible on each page and appears once in the logical table. Validate each template and review reading order, language and alternative text with assistive technology. The [reference invoice](../services/html/invoice.ua.html) is checked with veraPDF during CI.
 
 To reproduce the deployment check on Linux, install Docker, Python 3 and Poppler, build the server and run:
 
@@ -213,3 +213,25 @@ To reproduce the deployment check on Linux, install Docker, Python 3 and Poppler
 docker build -t pressjet:local .
 services/html/check-deployment.sh pressjet:local
 ```
+
+### Measure HTML and native invoices
+
+On a Linux cgroup v2 host, pass a CSV destination to the deployment check. To regenerate the chart, install Matplotlib in the plotting environment.
+
+```sh
+services/html/check-deployment.sh pressjet:local results.csv
+python3 bench/html_service.py --plot results.csv results.png
+```
+
+The November 28, 2026 run on an Intel Core i7-1265U used the release images, a two-CPU/1 GiB cap for the API, and one CPU/1 GiB for the network-isolated HTML service. One warm-up pair per length preceded seven measured pairs. Requests ran sequentially, alternated format order and used unique titles with caching disabled. Both formats carried the same freight charges. Layout and pagination can differ. Poppler checked the order of every item and the last charge and total outside the measured interval.
+
+| Invoice items | Input | HTTP median | CPU median, both containers | API peak RAM¹ | HTML worker peak RAM¹ |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 1 | HTML | 100.78 ms | 108.21 ms | 21.48 MiB | 54.29 MiB |
+| 1 | JSON | 3.37 ms | 2.60 ms | 20.87 MiB | 39.42 MiB |
+| 100 | HTML | 445.69 ms | 449.54 ms | 19.23 MiB | 62.37 MiB |
+| 100 | JSON | 15.45 ms | 13.79 ms | 18.83 MiB | 39.17 MiB |
+| 500 | HTML | 4,008.48 ms | 4,010.28 ms | 19.70 MiB | 98.02 MiB |
+| 500 | JSON | 51.59 ms | 51.65 ms | 21.29 MiB | 38.66 MiB |
+
+¹ Median of per-request cgroup memory peaks sampled every 5 ms. The HTML service stayed running during JSON requests, so its figures on those rows include idle memory. These samples measure one host and workload. [Raw CSV](../bench/results/html-production.csv)

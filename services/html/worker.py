@@ -13,10 +13,12 @@ import socketserver
 import stat
 import struct
 import subprocess
+from urllib.parse import urljoin
 
+from accessible import finish_tables
 from fontTools.ttLib import TTFont
 from print_html import document_tree, layout_html
-from print_input import ProfileError
+from print_input import BASE, ProfileError
 
 MIB = 1024 * 1024
 MAX_FRAME = 4 * MIB
@@ -42,19 +44,23 @@ class Limit(ValueError):
 def catalog():
     """Only deployment-installed, approved static TrueType families can be selected."""
     families = set(filter(None, os.environ.get("PRESSJET_HTML_FONTS", "").split(",")))
+    if not families:
+        return families
+    if len(families) > 32:
+        raise ValueError("at most 32 catalog families are supported")
+    faces = subprocess.check_output(
+        ["fc-list", "--format=%{family}\t%{file}\n"], text=True, timeout=5
+    )
     for name in families:
         if not re.fullmatch(r"[\w -]{1,64}", name, flags=re.ASCII):
             raise ValueError("invalid catalog family")
-        faces = subprocess.check_output(
-            ["fc-list", "--format=%{family}\t%{file}\n"], text=True
-        )
         files = [
             line.split("\t")[1]
             for line in faces.splitlines()
             if name in line.split("\t")[0].split(",")
         ]
-        if not files:
-            raise ValueError("catalog font is not installed")
+        if not 1 <= len(files) <= 32:
+            raise ValueError("expected 1 to 32 installed faces per catalog family")
         for filename in files:
             if Path(filename).stat().st_size > 16 * MIB:
                 raise ValueError("catalog font exceeds size limit")
@@ -148,7 +154,13 @@ def render(data, limits, families, html_limit):
         if (
             not (root.findtext("head/title") or "").strip()
             or not (root.get("lang") or "").strip()
-            or any("alt" not in e.attrib for e in root.iter("img"))
+            or any(
+                "alt" not in e.attrib
+                or (
+                    e.get("alt") and urljoin(BASE, e.get("src", "")) in assets.omissions
+                )
+                for e in root.iter("img")
+            )
         ):
             raise ProfileError("missing accessibility metadata")
 
@@ -159,7 +171,11 @@ def render(data, limits, families, html_limit):
             return super().write(chunk)
 
     output = BoundedOutput()
-    layout.write_pdf(output, pdf_variant="pdf/ua-1" if profile == "pdf-ua-1" else None)
+    layout.write_pdf(
+        output,
+        pdf_variant="pdf/ua-1" if profile == "pdf-ua-1" else None,
+        finisher=finish_tables if profile == "pdf-ua-1" else None,
+    )
     return 4, output.getvalue()
 
 
@@ -182,10 +198,10 @@ class Handler(socketserver.StreamRequestHandler):
         signal.setitimer(signal.ITIMER_REAL, min(ms, 300000) / 1000)
         cap = min(heap_mb, 512) * MIB
         resource.setrlimit(resource.RLIMIT_AS, (cap, cap))
-        body = self.rfile.read(size)
-        if len(body) != size:
-            return
         try:
+            body = self.rfile.read(size)
+            if len(body) != size:
+                return
             code, result = render(
                 body,
                 (pages, pixels, nodes, maximum),
@@ -218,7 +234,12 @@ class Server(socketserver.ForkingMixIn, socketserver.UnixStreamServer):
         pass
 
 
+def stop(signum, frame):
+    raise SystemExit(0)
+
+
 def main():
+    signal.signal(signal.SIGTERM, stop)
     path = Path("/run/pressjet-html/layout.sock")
     os.umask(0o077)
     # Hold the lock until exit so a second instance cannot unlink a live socket.

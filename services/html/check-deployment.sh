@@ -29,7 +29,7 @@ for attempt in $(seq 1 50); do
     if curl -fs "$PRESSJET_TEST_URL/health" >/dev/null && docker exec "$html" test -S /run/pressjet-html/layout.sock; then break; fi
     sleep 0.2
 done
-docker run --rm --network none --read-only --entrypoint python -w /test \
+docker run --rm --network none --read-only --tmpfs /tmp:size=32m --entrypoint python -w /test \
     -v "$PWD/experiments/html-invoices:/test:ro" pressjet-html:check -B -m unittest
 python3 services/html/check.py "$result"
 pdffonts "$result/invoice.ua.pdf" | grep -E 'Archivo.*yes +yes +yes'
@@ -38,3 +38,9 @@ validator=verapdf/cli@sha256:3252b49319482369382ab44bcc661d5f7ac6f14d0d5d84a62df
 docker run --rm --network none -v "$result:/results:ro" "$validator" --flavour ua1 --format text /results/invoice.ua.pdf > "$result/validation.txt"
 cat "$result/validation.txt"
 grep -q '^PASS /results/invoice.ua.pdf ua1' "$result/validation.txt"
+if [ -n "${PRESSJET_TEST_OUTPUT_DIR:-}" ]; then
+    cp "$result/invoice.ua.pdf" "$PRESSJET_TEST_OUTPUT_DIR/invoice.ua.pdf"
+fi
+if [ "$#" -ge 2 ]; then
+    python3 bench/html_service.py "$api" "$html" "$2"
+fi

@@ -58,6 +58,68 @@ final class BuildersTest extends TestCase
         self::assertSame(['keepTogether' => true], view(['keepTogether' => true])->properties);
     }
 
+    public function testNodesAcceptStructureAndPaginationProperties(): void
+    {
+        self::assertSame(
+            ['keepWithNext' => true, 'role' => 'section', 'id' => 'parties'],
+            view(['keepWithNext' => true, 'role' => 'section', 'id' => 'parties'])->properties,
+        );
+        self::assertSame(
+            ['keepWithNext' => true, 'keepTogether' => true, 'role' => 'heading', 'level' => 2, 'id' => 'rent'],
+            text(['keepWithNext' => true, 'keepTogether' => true, 'role' => 'heading', 'level' => 2, 'id' => 'rent'], 'Rent')
+                ->properties,
+        );
+        self::assertSame(
+            ['src' => 'AAAA', 'keepWithNext' => true, 'role' => 'figure', 'alt' => 'Floor plan', 'id' => 'plan'],
+            image(src: 'AAAA', keepWithNext: true, role: 'figure', alt: 'Floor plan', id: 'plan')->properties,
+        );
+    }
+
+    public function testDocumentAcceptsLanguageDateAndConformance(): void
+    {
+        $lease = document([
+            'title' => 'Lease',
+            'lang' => 'es-MX',
+            'created' => new \DateTimeImmutable('2026-11-01T10:00:00+01:00'),
+            'conformance' => ['pdf-a-2b', 'pdf-ua-1'],
+        ]);
+
+        self::assertSame([
+            'title' => 'Lease',
+            'lang' => 'es-MX',
+            'created' => '2026-11-01T09:00:00Z',
+            'conformance' => ['pdf-a-2b', 'pdf-ua-1'],
+        ], $lease->properties);
+        self::assertSame(['created' => '2026-11-01T09:00:00Z'], document(['created' => '2026-11-01T09:00:00Z'])->properties);
+    }
+
+    public function testPageSizeIsAString(): void
+    {
+        self::assertSame(['size' => 'A4 landscape'], page(['size' => 'A4 landscape'])->properties);
+        self::assertSame(['size' => '210mm 297mm'], page(['size' => '210mm 297mm'])->properties);
+    }
+
+    public function testNewStyleKeysAndAnyFontFamily(): void
+    {
+        $style = [
+            'display' => 'block',
+            'boxSizing' => 'content-box',
+            'marginVertical' => '6 12',
+            'fontFamily' => 'Brand, Archivo, sans-serif',
+            'fontStyle' => 'italic',
+            'textDecoration' => 'underline line-through',
+            'orphans' => 3,
+            'widows' => 3,
+            'borderTop' => '1 solid #ddd',
+            'borderLeftStyle' => 'dashed',
+            'borderStyle' => 'hidden',
+            'transform' => 'rotate(-30deg) scale(1.2)',
+            'transformOrigin' => 'left top',
+        ];
+
+        self::assertSame($style, text(['style' => $style], 'Draft')->properties['style']);
+    }
+
     public function testUnsetPropertiesAreOmitted(): void
     {
         $node = view(['fixed' => null, 'wrap' => false, 'style' => ['flex' => 1], 'break' => null]);

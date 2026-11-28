@@ -7,6 +7,7 @@ namespace Pressjet\Tests\Integration;
 use PHPUnit\Framework\TestCase;
 use Pressjet\Client;
 use Pressjet\Diagnostic;
+use Pressjet\DiagnosticCode;
 use Pressjet\ErrorCode;
 use Pressjet\Exception\ApiException;
 use Pressjet\Exception\ResponseTooLargeException;
@@ -97,6 +98,27 @@ final class ServerTest extends TestCase
         );
     }
 
+    public function testCheckListsAnchors(): void
+    {
+        $lease = json_decode((string) file_get_contents(self::FIXTURES . 'lease.document.json'), false, 512, JSON_THROW_ON_ERROR);
+        self::assertInstanceOf(\stdClass::class, $lease);
+
+        $report = self::client()->check($lease);
+
+        self::assertGreaterThan(0, $report->pageCount);
+        self::assertNotSame([], $report->anchors);
+        self::assertGreaterThanOrEqual(1, $report->anchors[0]->page);
+    }
+
+    public function testCheckHtml(): void
+    {
+        $report = self::client()->checkHtml('<h1>Lease</h1><script>alert(1)</script>', ['lang' => 'en']);
+        $codes = array_map(static fn (Diagnostic $entry): string => $entry->code, $report->diagnostics);
+
+        self::assertGreaterThan(0, $report->pageCount);
+        self::assertContains(DiagnosticCode::IgnoredHtml->value, $codes);
+    }
+
     /**
      * @return array<mixed>
      */
@@ -172,8 +194,7 @@ final class ServerTest extends TestCase
 
     public function testInvalidDocumentNamesAJsonPointer(): void
     {
-        // @phpstan-ignore argument.type (an unsupported font is the point of the test)
-        $document = document([], page([], text(['style' => ['fontFamily' => 'Comic Sans']], 'Hello')));
+        $document = document([], page(['size' => 'B5'], text([], 'Hello')));
 
         try {
             self::client()->generate($document);

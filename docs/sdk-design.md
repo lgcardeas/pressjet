@@ -63,9 +63,10 @@ Methods (each takes per-call options to override the timeout and add headers, wh
 | Method | Request | Returns |
 | --- | --- | --- |
 | `generate(document)` | `POST /v1/generate` `{version, layout}` | PDF bytes |
-| `html(html, settings?)` | `POST /v1/html` with version, populated HTML and optional stylesheets, images, omissions, font family and print profile | PDF bytes |
+| `html(html, settings?)` | `POST /v1/html` with version, populated HTML and optional stylesheets, images, omissions, font family, fonts, profile, conformance, created, lang and engine | PDF bytes |
 | `preview(document, options?)` | `POST /v1/preview` `{version, layout, options}` (options default `{}`) | `{ pdf: bytes, totalPages, pages: [{ pageNumber, width, height, png: bytes }] }` |
-| `check(document)` | `POST /v1/check` `{version, layout}`; the document may be any JSON value | `{ ok, pageCount, pages: [{ number, width, height, filled }], diagnostics: [{ code, severity, pointer, page?, message, fix, ...details }], dropped }` |
+| `check(document, fonts?)` | `POST /v1/check` `{version, layout, fonts?}`; the document may be any JSON value | `{ ok, pageCount, pages: [{ number, width, height, filled }], diagnostics: [{ code, severity, pointer, page?, message, fix, ...details }], dropped, anchors? }` |
+| `checkHtml(html, settings?)` | `POST /v1/check` with an HTML body as for `html` (without `engine`) | the same report, the compiler's findings first |
 | `draw(flow, appendPdfs?)` | `POST /v1/draw` `{version, flow, appendPdfs?}` | PDF bytes |
 | `merge(pdfs)` | `POST /v1/merge` `{version, pdfs}` | PDF bytes |
 | `rasterize(bytes, options?)` | `POST /v1/rasterize` `{version, bytes, options}` | `{ totalPages, pages }` as in preview |
@@ -141,3 +142,6 @@ are set, and are skipped otherwise. They cover every operation with the fixtures
 `spec/fixtures/defects.report.json`), an
 `invalid_document` refusal whose `detail` names a JSON Pointer, and an `unauthorized` refusal.
 Unit tests cover retries and `Retry-After` against a local fake server.
+
+`generate`, `preview` and `check` also take request `fonts`: `{ family?, weight?, style?, src }`
+with `src` as bytes the SDK encodes. Each SDK passes them in its own option style.

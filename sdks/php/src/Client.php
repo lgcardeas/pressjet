@@ -36,6 +36,35 @@ use Pressjet\Internal\Time;
  *     mimeType?: 'application/pdf'|'image/png'|'image/jpeg'|'image/webp',
  *     maximumImageDimension?: int|float,
  * }
+ * @phpstan-type Font array{
+ *     family?: string,
+ *     weight?: int|float,
+ *     style?: 'normal'|'italic'|'oblique',
+ *     src: string|Base64,
+ * }
+ * @phpstan-type HtmlSettings array{
+ *     stylesheets?: list<string>,
+ *     images?: array<string, string|Base64>,
+ *     omitImages?: list<string>,
+ *     profile?: 'standard'|'pdf-ua-1'|'pdf-a-2b',
+ *     conformance?: 'pdf-a-2b'|'pdf-ua-1'|list<'pdf-a-2b'|'pdf-ua-1'>,
+ *     created?: string|\DateTimeInterface,
+ *     lang?: string,
+ *     fontFamily?: string,
+ *     fonts?: list<Font>,
+ *     engine?: 'native'|'reference',
+ * }
+ * @phpstan-type HtmlCheckSettings array{
+ *     stylesheets?: list<string>,
+ *     images?: array<string, string|Base64>,
+ *     omitImages?: list<string>,
+ *     profile?: 'standard'|'pdf-ua-1'|'pdf-a-2b',
+ *     conformance?: 'pdf-a-2b'|'pdf-ua-1'|list<'pdf-a-2b'|'pdf-ua-1'>,
+ *     created?: string|\DateTimeInterface,
+ *     lang?: string,
+ *     fontFamily?: string,
+ *     fonts?: list<Font>,
+ * }
  */
 class Client
 {
@@ -113,41 +142,50 @@ class Client
     /**
      * Renders a document to PDF.
      *
+     * @param list<Font> $fonts Font files the document may name in `fontFamily`, besides the
+     *                          built-in and installed ones (at most 32).
+     *
      * @return string The PDF file contents.
      *
      * @throws PressjetException
      */
-    public function generate(Document $document, ?RequestOptions $options = null): string
+    public function generate(Document $document, ?RequestOptions $options = null, array $fonts = []): string
     {
-        return $this->post('/v1/generate', ['layout' => $document], $options)->body;
+        return $this->post('/v1/generate', ['layout' => $document] + self::fonts($fonts), $options)->body;
     }
 
     /**
-     * Prints populated HTML. Image strings are raw bytes; Base64 values pass through.
+     * Prints populated HTML and its print CSS. Image and font strings are raw bytes; Base64
+     * values pass through. `created` may be a date-time, sent as RFC 3339 in UTC.
      *
-     * @param array{stylesheets?: list<string>, images?: array<string, string|Base64>, omitImages?: list<string>, profile?: 'standard'|'pdf-ua-1', fontFamily?: string} $settings
+     * @param HtmlSettings $settings
+     *
+     * @return string The PDF file contents.
+     *
+     * @throws PressjetException
      */
     public function html(string $html, array $settings = [], ?RequestOptions $options = null): string
     {
-        $payload = ['html' => $html] + $settings;
-        if (isset($settings['images'])) {
-            $payload['images'] = (object) array_map([Base64::class, 'of'], $settings['images']);
-        }
-        return $this->post('/v1/html', $payload, $options)->body;
+        return $this->post('/v1/html', self::htmlPayload($html, $settings), $options)->body;
     }
 
     /**
      * Renders a document and returns the PDF with an image of each page.
      *
      * @param RasterOptions $rasterOptions
+     * @param list<Font> $fonts As for {@see generate()}.
      *
      * @throws PressjetException
      */
-    public function preview(Document $document, array $rasterOptions = [], ?RequestOptions $options = null): Preview
-    {
+    public function preview(
+        Document $document,
+        array $rasterOptions = [],
+        ?RequestOptions $options = null,
+        array $fonts = [],
+    ): Preview {
         $answer = $this->json($this->post(
             '/v1/preview',
-            ['layout' => $document, 'options' => (object) $rasterOptions],
+            ['layout' => $document, 'options' => (object) $rasterOptions] + self::fonts($fonts),
             $options,
         ));
 
@@ -164,37 +202,30 @@ class Client
      * objects of a document, such as `"properties": {}`, into lists.
      *
      * @param Document|\stdClass|array<mixed> $document
+     * @param list<Font> $fonts As for {@see generate()}.
      *
      * @throws PressjetException
      */
-    public function check(Document|\stdClass|array $document, ?RequestOptions $options = null): Check
+    public function check(
+        Document|\stdClass|array $document,
+        ?RequestOptions $options = null,
+        array $fonts = [],
+    ): Check {
+        return $this->report($this->post('/v1/check', ['layout' => $document] + self::fonts($fonts), $options));
+    }
+
+    /**
+     * Reports what is wrong with populated HTML before printing it: what the HTML and CSS
+     * compiler leaves out or cannot find comes first, then the layout's problems, each with its
+     * fix. Takes the settings of {@see html()} except `engine`.
+     *
+     * @param HtmlCheckSettings $settings
+     *
+     * @throws PressjetException
+     */
+    public function checkHtml(string $html, array $settings = [], ?RequestOptions $options = null): Check
     {
-        $answer = $this->json($this->post('/v1/check', ['layout' => $document], $options));
-        $ok = $answer['ok'] ?? null;
-
-        if (!is_bool($ok)) {
-            throw new UnexpectedResponseException('The answer is not a layout report');
-        }
-
-        $pages = [];
-
-        foreach (self::list($answer, 'pages') as $page) {
-            if (!is_array($page)) {
-                throw new UnexpectedResponseException('The answer has a page that is not an object');
-            }
-
-            $pages[] = new CheckedPage(
-                self::int($page, 'number'),
-                self::number($page, 'width'),
-                self::number($page, 'height'),
-                self::number($page, 'filled'),
-            );
-        }
-
-        $diagnostics = array_map(self::diagnostic(...), self::list($answer, 'diagnostics'));
-        $dropped = $answer['dropped'] ?? 0;
-
-        return new Check($ok, self::int($answer, 'pageCount'), $pages, $diagnostics, is_int($dropped) ? $dropped : 0);
+        return $this->report($this->post('/v1/check', self::htmlPayload($html, $settings), $options));
     }
 
     /**
@@ -316,6 +347,55 @@ class Client
         if ($seconds > 0) {
             usleep((int) round($seconds * 1_000_000));
         }
+    }
+
+    /**
+     * The `fonts` field of a request, absent when there are none.
+     *
+     * @param list<Font> $fonts
+     *
+     * @return array{fonts?: list<array<string, mixed>>}
+     */
+    private static function fonts(array $fonts): array
+    {
+        if ($fonts === []) {
+            return [];
+        }
+
+        $encoded = [];
+
+        foreach ($fonts as $font) {
+            $font['src'] = Base64::of($font['src']);
+            $encoded[] = $font;
+        }
+
+        return ['fonts' => $encoded];
+    }
+
+    /**
+     * The body of an HTML request, for printing or checking.
+     *
+     * @param HtmlSettings|HtmlCheckSettings $settings
+     *
+     * @return array<string, mixed>
+     */
+    private static function htmlPayload(string $html, array $settings): array
+    {
+        $payload = ['html' => $html] + $settings;
+
+        if (isset($settings['images'])) {
+            $payload['images'] = (object) array_map([Base64::class, 'of'], $settings['images']);
+        }
+
+        if (isset($settings['fonts'])) {
+            $payload = array_replace($payload, self::fonts($settings['fonts']));
+        }
+
+        if (isset($settings['created']) && $settings['created'] instanceof \DateTimeInterface) {
+            $payload['created'] = Time::rfc3339($settings['created']);
+        }
+
+        return $payload;
     }
 
     /**
@@ -580,6 +660,62 @@ class Client
     private static function optionalNumber(mixed $value): ?float
     {
         return is_int($value) || is_float($value) ? (float) $value : null;
+    }
+
+    /**
+     * Reads a layout report.
+     */
+    private function report(Response $response): Check
+    {
+        $answer = $this->json($response);
+        $ok = $answer['ok'] ?? null;
+
+        if (!is_bool($ok)) {
+            throw new UnexpectedResponseException('The answer is not a layout report');
+        }
+
+        $pages = [];
+
+        foreach (self::list($answer, 'pages') as $page) {
+            if (!is_array($page)) {
+                throw new UnexpectedResponseException('The answer has a page that is not an object');
+            }
+
+            $pages[] = new CheckedPage(
+                self::int($page, 'number'),
+                self::number($page, 'width'),
+                self::number($page, 'height'),
+                self::number($page, 'filled'),
+            );
+        }
+
+        $diagnostics = array_map(self::diagnostic(...), self::list($answer, 'diagnostics'));
+        $dropped = $answer['dropped'] ?? 0;
+        $anchors = [];
+
+        foreach (isset($answer['anchors']) ? self::list($answer, 'anchors') : [] as $anchor) {
+            if (!is_array($anchor)) {
+                throw new UnexpectedResponseException('The answer has an anchor that is not an object');
+            }
+
+            $anchors[] = new Anchor(
+                self::string($anchor, 'id'),
+                self::int($anchor, 'page'),
+                self::number($anchor, 'x'),
+                self::number($anchor, 'y'),
+                self::number($anchor, 'width'),
+                self::number($anchor, 'height'),
+            );
+        }
+
+        return new Check(
+            $ok,
+            self::int($answer, 'pageCount'),
+            $pages,
+            $diagnostics,
+            is_int($dropped) ? $dropped : 0,
+            $anchors,
+        );
     }
 
     private static function diagnostic(mixed $value): Diagnostic

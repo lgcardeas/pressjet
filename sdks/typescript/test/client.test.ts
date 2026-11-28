@@ -9,6 +9,7 @@ import {
   PressjetResponseTooLargeError,
   PressjetTimeoutError,
   VERSION,
+  type FontFile,
 } from "pressjet";
 import { afterEach, describe, expect, it } from "vitest";
 import { backoffDelayMs, parseRetryAfter } from "../src/http.js";
@@ -90,6 +91,119 @@ describe("requests", () => {
       html: "<p>Hi</p>",
       images: { logo: "YWJj" },
     });
+  });
+
+  it("sends request fonts with generate, preview and check, encoding their bytes", async () => {
+    const fake = await serve(
+      ok(PDF_BYTES),
+      ok({ totalPages: 1, pdfBase64: "JVBERi0=", pages: [] }),
+      ok({ ok: true, pageCount: 1, pages: [], diagnostics: [] }),
+    );
+    const pressjet = client(fake.url);
+    const fonts: FontFile[] = [
+      { family: "Brand", weight: 700, style: "italic", src: new Uint8Array([1, 2, 3]) },
+      { src: "AAEAAAAB", family: undefined },
+    ];
+    await pressjet.generate(buildInvoice(), { fonts, headers: { "x-extra": "1" } });
+    await pressjet.preview(buildInvoice(), { scale: 1 }, { fonts });
+    await pressjet.check(buildInvoice(), { fonts });
+    const sent = [{ family: "Brand", weight: 700, style: "italic", src: "AQID" }, { src: "AAEAAAAB" }];
+    expect(fake.requests.map((request) => request.url)).toEqual(["/v1/generate", "/v1/preview", "/v1/check"]);
+    expect(parseBody(fake.requests[0]?.body ?? "{}")).toEqual({
+      version: 1,
+      layout: buildInvoice(),
+      fonts: sent,
+    });
+    expect(fake.requests[0]?.headers["x-extra"]).toBe("1");
+    expect(parseBody(fake.requests[1]?.body ?? "{}")).toEqual({
+      version: 1,
+      layout: buildInvoice(),
+      fonts: sent,
+      options: { scale: 1 },
+    });
+    expect(parseBody(fake.requests[2]?.body ?? "{}")).toEqual({
+      version: 1,
+      layout: buildInvoice(),
+      fonts: sent,
+    });
+  });
+
+  it("sends the HTML print settings with fonts and a UTC creation date", async () => {
+    const fake = await serve(ok(PDF_BYTES));
+    await client(fake.url).html("<p>Lease</p>", {
+      engine: "reference",
+      profile: "pdf-a-2b",
+      conformance: ["pdf-a-2b", "pdf-ua-1"],
+      created: new Date(Date.UTC(2026, 10, 1, 9, 0, 0)),
+      lang: "en",
+      fontFamily: "Brand",
+      fonts: [{ family: "Brand", src: new Uint8Array([1, 2, 3]) }],
+    });
+    expect(parseBody(fake.requests[0]?.body ?? "{}")).toEqual({
+      version: 1,
+      html: "<p>Lease</p>",
+      engine: "reference",
+      profile: "pdf-a-2b",
+      conformance: ["pdf-a-2b", "pdf-ua-1"],
+      created: "2026-11-01T09:00:00.000Z",
+      lang: "en",
+      fontFamily: "Brand",
+      fonts: [{ family: "Brand", src: "AQID" }],
+    });
+  });
+
+  it("checks HTML and reads the anchors of the report", async () => {
+    const fake = await serve(
+      ok({
+        ok: false,
+        pageCount: 2,
+        pages: [{ number: 1, width: 612, height: 792, filled: 1 }],
+        diagnostics: [
+          {
+            code: "missing_resource",
+            severity: "error",
+            pointer: "",
+            message: "logo.png is not attached",
+            fix: "Attach it in images.",
+          },
+        ],
+        anchors: [{ id: "signatures", page: 2, x: 65, y: 120.5, width: 482, height: 90 }],
+      }),
+    );
+    const report = await client(fake.url).checkHtml('<img src="logo.png">', {
+      stylesheets: ["@page { size: LETTER }"],
+      images: { seal: new Uint8Array([97, 98, 99]) },
+      created: "2026-11-01T09:00:00Z",
+      fonts: [{ src: new Uint8Array([1]) }],
+    });
+    expect(fake.requests[0]?.url).toBe("/v1/check");
+    expect(parseBody(fake.requests[0]?.body ?? "{}")).toEqual({
+      version: 1,
+      html: '<img src="logo.png">',
+      stylesheets: ["@page { size: LETTER }"],
+      images: { seal: "YWJj" },
+      created: "2026-11-01T09:00:00Z",
+      fonts: [{ src: "AQ==" }],
+    });
+    expect(report.diagnostics[0]?.code).toBe(DiagnosticCode.MissingResource);
+    expect(report.anchors).toEqual([{ id: "signatures", page: 2, x: 65, y: 120.5, width: 482, height: 90 }]);
+  });
+
+  it("lists the HTML diagnostic codes", () => {
+    expect([
+      DiagnosticCode.FontSubstituted,
+      DiagnosticCode.InvalidRequest,
+      DiagnosticCode.IgnoredCss,
+      DiagnosticCode.IgnoredHtml,
+      DiagnosticCode.MissingResource,
+    ]).toEqual(["font_substituted", "invalid_request", "ignored_css", "ignored_html", "missing_resource"]);
+  });
+
+  it("refuses a report whose anchors are malformed", async () => {
+    const fake = await serve(
+      ok({ ok: true, pageCount: 1, pages: [], diagnostics: [], anchors: [{ id: 1 }] }),
+    );
+    await expect(client(fake.url).check(buildInvoice())).rejects.toThrow(/"id" is not a string/);
   });
 
   it("encodes binary inputs and sends signing time as UTC RFC 3339", async () => {
@@ -181,6 +295,7 @@ describe("requests", () => {
       count: 1,
     });
     expect(report.diagnostics[1]?.overflow).toEqual({ right: 12.5 });
+    expect(report).not.toHaveProperty("anchors");
     expect(fake.requests[0]?.url).toBe("/v1/check");
     expect(parseBody(fake.requests[0]?.body ?? "{}")).toEqual({ version: 1, layout: loose });
   });

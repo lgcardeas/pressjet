@@ -6,8 +6,48 @@ All notable changes are listed here. The format follows
 
 ## Unreleased
 
-- Straight, solid top and bottom rules paint only the requested edges, removing faint outlines
-  around signature lines.
+Documents such as leases render page for page as Chrome prints them, from JSON or from their
+original HTML. Measured on PitaRent's synthetic lease set in [bench/leases](bench/leases/README.md).
+
+### Added
+
+- **HTML on the native engine.** `/v1/html`, `pressjet render page.html` and the new
+  `pressjet compile` compile print HTML and CSS into the native format: the cascade, block flow,
+  flexbox, grids, lists, tables with repeated headers, `@page` with margin boxes and counters,
+  running elements, `::before`/`::after`, `@font-face`, `break-*`, `orphans`, `widows`. The
+  WeasyPrint service is used only with `engine: "reference"`. `/v1/check` accepts HTML.
+- **Pagination as in CSS:** `keepWithNext`, inherited `orphans` and `widows`, `display: "block"`
+  with collapsing margins, `keepTogether` on text.
+- **Fonts:** request `fonts`, `PRESSJET_FONTS_DIR`, CSS family lists, `fontStyle`, embedded
+  Archivo 700 and italics and Liberation italics, `textDecoration`, `font_substituted` in the report.
+- **Standards:** `conformance` (`pdf-a-2b`, `pdf-ua-1`), `lang`, `created`, `role`, `level`,
+  `alt`; bookmarks from headings in every document.
+- **Anchors:** `id` on a node; the report's `anchors` and the PDF's named destinations say where it
+  was placed.
+- **Styles:** each border side (`borderLeft`, `borderRightColor`, `borderTopStyle` …),
+  `transform` and `transformOrigin`, `boxSizing`, `marginVertical`, `marginHorizontal`; page sizes
+  with `landscape` or two lengths.
+- `x-pressjet-served` (`rendered`, `shared`, `cache`) on every response, and `x-pressjet-engine` on
+  HTML responses.
+- The reference HTML service lists every refusal at once, takes `pdf-a-2b`, refuses fonts it does
+  not have, and reads `PRESSJET_HTML_CONCURRENCY`; its source limit goes up to 4 MiB.
+
+### Changed
+
+- A margin that meets an unforced page break is dropped, and a node whose bottom margin alone
+  does not fit no longer moves to the next page. Some documents take fewer pages.
+- The leading of a line is shared above and below its glyphs, as in CSS, so text sits a little
+  lower in lines taller than the font.
+- Square-cornered borders paint each side on its own: a side without a border paints nothing.
+- `fontWeight: 700` in Archivo uses the new 700 face instead of 600.
+
+### Fixed
+
+- A `break` inside a container that fits on the page now starts a new page.
+- The licenses of `services/`, `experiments/` and every other folder are stated in one table.
+
+### Earlier in this cycle
+
 - A view can set `keepTogether: true` to keep a section on one page when it fits and allow a
   longer section to paginate. Nested groups can move past preceding content on the same page.
 - The Python signature example includes line, box and square fields and optional draft watermarks.

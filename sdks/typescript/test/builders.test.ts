@@ -38,6 +38,58 @@ describe("builders", () => {
     expect(image({ src: new Uint8Array([1, 2, 3]).buffer }).properties.src).toBe("AQID");
   });
 
+  it("sets document metadata and sends a creation Date as UTC RFC 3339", () => {
+    expect(
+      document({
+        lang: "es-MX",
+        created: new Date(Date.UTC(2026, 10, 1, 9, 0, 0)),
+        conformance: ["pdf-a-2b", "pdf-ua-1"],
+      }).properties,
+    ).toEqual({ lang: "es-MX", created: "2026-11-01T09:00:00.000Z", conformance: ["pdf-a-2b", "pdf-ua-1"] });
+    expect(document({ created: "2026-11-01T09:00:00Z", conformance: "pdf-a-2b" }).properties).toEqual({
+      created: "2026-11-01T09:00:00Z",
+      conformance: "pdf-a-2b",
+    });
+  });
+
+  it("sets pagination and structure properties on views, text and images", () => {
+    const structure = { keepWithNext: true, role: "heading", alt: "Title", id: "terms.title" } as const;
+    expect(view({ ...structure, keepTogether: true, level: 2 }).properties).toEqual({
+      ...structure,
+      keepTogether: true,
+      level: 2,
+    });
+    expect(text({ ...structure, keepTogether: true, level: 1 }, "Terms").properties).toEqual({
+      ...structure,
+      keepTogether: true,
+      level: 1,
+    });
+    expect(
+      image({ src: "AQID", keepWithNext: true, role: "figure", alt: "Logo", id: "logo" }).properties,
+    ).toEqual({ src: "AQID", keepWithNext: true, role: "figure", alt: "Logo", id: "logo" });
+    expect(
+      text({ keepTogether: undefined, level: undefined, role: undefined, id: undefined }, "x").properties,
+    ).toEqual({});
+  });
+
+  it("accepts open page sizes, font lists and the new style keys", () => {
+    const style = {
+      display: "block",
+      fontFamily: "Brand, Archivo, sans-serif",
+      fontStyle: "italic",
+      textDecoration: "underline line-through",
+      orphans: 3,
+      widows: 3,
+      marginVertical: "8 16",
+      borderLeft: "1 solid #ddd",
+      borderTopStyle: "hidden",
+      transform: "rotate(-30deg) scale(1.2)",
+    } as const;
+    for (const size of ["A4 landscape", "LETTER portrait", "210mm 297mm"]) {
+      expect(page({ size, style }).properties).toEqual({ size, style });
+    }
+  });
+
   it("makes page numbers fixed by default with the default template", () => {
     expect(pageNumber()).toEqual({
       type: "text",

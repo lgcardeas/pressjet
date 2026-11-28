@@ -19,7 +19,15 @@ namespace Pressjet;
 /**
  * The root of a document: one or more pages.
  *
- * @param array{title?: string|null, author?: string|null} $properties
+ * @param array{
+ *     title?: string|null,
+ *     author?: string|null,
+ *     lang?: string|null,
+ *     created?: string|\DateTimeInterface|null,
+ *     conformance?: 'pdf-a-2b'|'pdf-ua-1'|list<'pdf-a-2b'|'pdf-ua-1'>|null,
+ * } $properties `lang` is a language tag such as `en` or `es-MX` (needed for PDF/UA-1);
+ *              `created` is ISO 8601, or a date-time sent as RFC 3339 in UTC (needed for
+ *              PDF/A-2b); `conformance` names the standards the PDF is written to.
  * @param Page|iterable<mixed>|null|false ...$pages
  */
 function document(array $properties, mixed ...$pages): Document
@@ -32,8 +40,10 @@ function document(array $properties, mixed ...$pages): Document
  * style.
  *
  * @param array{
- *     size?: 'LETTER'|'A4'|'LEGAL'|'A5'|null,
+ *     size?: 'LETTER'|'A4'|'LEGAL'|'A5'|string|null,
  *     style?: array{
+ *         display?: 'flex'|'block',
+ *         boxSizing?: 'border-box'|'content-box',
  *         flex?: int|float|string,
  *         flexDirection?: 'column'|'row'|'column-reverse'|'row-reverse',
  *         flexWrap?: 'nowrap'|'wrap'|'wrap-reverse',
@@ -63,19 +73,29 @@ function document(array $properties, mixed ...$pages): Document
  *         marginBottom?: int|float|string,
  *         marginLeft?: int|float|string,
  *         marginRight?: int|float|string,
- *         fontFamily?: 'Helvetica'|'Times-Roman'|'Courier'|'Archivo',
+ *         marginVertical?: int|float|string,
+ *         marginHorizontal?: int|float|string,
+ *         fontFamily?: 'Helvetica'|'Times-Roman'|'Courier'|'Archivo'|string,
  *         fontSize?: int|float|string,
  *         fontWeight?: int|float|'thin'|'hairline'|'ultralight'|'extralight'|'light'|'normal'|'medium'|'semibold'|'demibold'|'bold'|'ultrabold'|'extrabold'|'heavy'|'black',
+ *         fontStyle?: 'normal'|'italic'|'oblique',
  *         letterSpacing?: int|float|string,
  *         lineHeight?: int|float|string,
  *         textAlign?: 'left'|'right'|'center'|'justify',
+ *         textDecoration?: string,
+ *         orphans?: int,
+ *         widows?: int,
  *         color?: string,
  *         backgroundColor?: string,
  *         position?: 'relative'|'absolute',
  *         borderRadius?: int|float|string,
  *         borderWidth?: int|float|string,
  *         borderColor?: string,
- *         borderStyle?: 'solid'|'dashed'|'dotted',
+ *         borderStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *         borderTop?: int|float|string,
+ *         borderRight?: int|float|string,
+ *         borderBottom?: int|float|string,
+ *         borderLeft?: int|float|string,
  *         borderTopWidth?: int|float|string,
  *         borderBottomWidth?: int|float|string,
  *         borderTopColor?: string,
@@ -83,8 +103,20 @@ function document(array $properties, mixed ...$pages): Document
  *         objectFit?: 'fill'|'contain'|'cover'|'none'|'scale-down',
  *         objectPosition?: string,
  *         opacity?: int|float,
+ *         transform?: string,
+ *         transformOrigin?: string,
+ *         borderTopStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *         borderRightWidth?: int|float|string,
+ *         borderRightColor?: string,
+ *         borderRightStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *         borderBottomStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *         borderLeftWidth?: int|float|string,
+ *         borderLeftColor?: string,
+ *         borderLeftStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
  *     }|null,
- * } $properties
+ * } $properties `size` is LETTER (the default), A4, LEGAL or A5, optionally followed by
+ *              `landscape` or `portrait` (`'A4 landscape'`), or a width and a height with
+ *              units (`'210mm 297mm'`).
  * @param View|Text|Image|iterable<mixed>|null|false ...$children
  */
 function page(array $properties, mixed ...$children): Page
@@ -97,6 +129,8 @@ function page(array $properties, mixed ...$children): Page
  *
  * @param array{
  *     style?: array{
+ *         display?: 'flex'|'block',
+ *         boxSizing?: 'border-box'|'content-box',
  *         flex?: int|float|string,
  *         flexDirection?: 'column'|'row'|'column-reverse'|'row-reverse',
  *         flexWrap?: 'nowrap'|'wrap'|'wrap-reverse',
@@ -126,19 +160,29 @@ function page(array $properties, mixed ...$children): Page
  *         marginBottom?: int|float|string,
  *         marginLeft?: int|float|string,
  *         marginRight?: int|float|string,
- *         fontFamily?: 'Helvetica'|'Times-Roman'|'Courier'|'Archivo',
+ *         marginVertical?: int|float|string,
+ *         marginHorizontal?: int|float|string,
+ *         fontFamily?: 'Helvetica'|'Times-Roman'|'Courier'|'Archivo'|string,
  *         fontSize?: int|float|string,
  *         fontWeight?: int|float|'thin'|'hairline'|'ultralight'|'extralight'|'light'|'normal'|'medium'|'semibold'|'demibold'|'bold'|'ultrabold'|'extrabold'|'heavy'|'black',
+ *         fontStyle?: 'normal'|'italic'|'oblique',
  *         letterSpacing?: int|float|string,
  *         lineHeight?: int|float|string,
  *         textAlign?: 'left'|'right'|'center'|'justify',
+ *         textDecoration?: string,
+ *         orphans?: int,
+ *         widows?: int,
  *         color?: string,
  *         backgroundColor?: string,
  *         position?: 'relative'|'absolute',
  *         borderRadius?: int|float|string,
  *         borderWidth?: int|float|string,
  *         borderColor?: string,
- *         borderStyle?: 'solid'|'dashed'|'dotted',
+ *         borderStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *         borderTop?: int|float|string,
+ *         borderRight?: int|float|string,
+ *         borderBottom?: int|float|string,
+ *         borderLeft?: int|float|string,
  *         borderTopWidth?: int|float|string,
  *         borderBottomWidth?: int|float|string,
  *         borderTopColor?: string,
@@ -146,13 +190,32 @@ function page(array $properties, mixed ...$children): Page
  *         objectFit?: 'fill'|'contain'|'cover'|'none'|'scale-down',
  *         objectPosition?: string,
  *         opacity?: int|float,
+ *         transform?: string,
+ *         transformOrigin?: string,
+ *         borderTopStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *         borderRightWidth?: int|float|string,
+ *         borderRightColor?: string,
+ *         borderRightStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *         borderBottomStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *         borderLeftWidth?: int|float|string,
+ *         borderLeftColor?: string,
+ *         borderLeftStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
  *     }|null,
  *     fixed?: bool|null,
  *     wrap?: bool|null,
  *     keepTogether?: bool|null,
  *     break?: bool|null,
+ *     keepWithNext?: bool|null,
+ *     role?: 'heading'|'paragraph'|'list'|'listItem'|'label'|'listBody'|'table'|'tableHead'|'tableBody'|'row'|'headerCell'|'cell'|'figure'|'caption'|'section'|'quote'|'artifact'|null,
+ *     level?: int|null,
+ *     alt?: string|null,
+ *     id?: string|null,
  * } $properties `fixed` repeats the node on every page its parent spans, `wrap: false` keeps
- *              it on one page, `break` starts it on a new page.
+ *              it on one page, `break` starts it on a new page, `keepWithNext` allows no
+ *              page break before the next node. `role` places it in the structure of a
+ *              tagged (PDF/UA) document (`artifact` leaves decoration out), with `level` (1 to
+ *              6) for a heading and `alt` for a figure. `id` (`^[A-Za-z0-9_.:-]{1,64}$`) is a
+ *              unique name the layout report lists in its anchors.
  * @param View|Text|Image|iterable<mixed>|null|false ...$children
  */
 function view(array $properties, mixed ...$children): View
@@ -166,6 +229,8 @@ function view(array $properties, mixed ...$children): View
  *
  * @param array{
  *     style?: array{
+ *         display?: 'flex'|'block',
+ *         boxSizing?: 'border-box'|'content-box',
  *         flex?: int|float|string,
  *         flexDirection?: 'column'|'row'|'column-reverse'|'row-reverse',
  *         flexWrap?: 'nowrap'|'wrap'|'wrap-reverse',
@@ -195,19 +260,29 @@ function view(array $properties, mixed ...$children): View
  *         marginBottom?: int|float|string,
  *         marginLeft?: int|float|string,
  *         marginRight?: int|float|string,
- *         fontFamily?: 'Helvetica'|'Times-Roman'|'Courier'|'Archivo',
+ *         marginVertical?: int|float|string,
+ *         marginHorizontal?: int|float|string,
+ *         fontFamily?: 'Helvetica'|'Times-Roman'|'Courier'|'Archivo'|string,
  *         fontSize?: int|float|string,
  *         fontWeight?: int|float|'thin'|'hairline'|'ultralight'|'extralight'|'light'|'normal'|'medium'|'semibold'|'demibold'|'bold'|'ultrabold'|'extrabold'|'heavy'|'black',
+ *         fontStyle?: 'normal'|'italic'|'oblique',
  *         letterSpacing?: int|float|string,
  *         lineHeight?: int|float|string,
  *         textAlign?: 'left'|'right'|'center'|'justify',
+ *         textDecoration?: string,
+ *         orphans?: int,
+ *         widows?: int,
  *         color?: string,
  *         backgroundColor?: string,
  *         position?: 'relative'|'absolute',
  *         borderRadius?: int|float|string,
  *         borderWidth?: int|float|string,
  *         borderColor?: string,
- *         borderStyle?: 'solid'|'dashed'|'dotted',
+ *         borderStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *         borderTop?: int|float|string,
+ *         borderRight?: int|float|string,
+ *         borderBottom?: int|float|string,
+ *         borderLeft?: int|float|string,
  *         borderTopWidth?: int|float|string,
  *         borderBottomWidth?: int|float|string,
  *         borderTopColor?: string,
@@ -215,12 +290,30 @@ function view(array $properties, mixed ...$children): View
  *         objectFit?: 'fill'|'contain'|'cover'|'none'|'scale-down',
  *         objectPosition?: string,
  *         opacity?: int|float,
+ *         transform?: string,
+ *         transformOrigin?: string,
+ *         borderTopStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *         borderRightWidth?: int|float|string,
+ *         borderRightColor?: string,
+ *         borderRightStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *         borderBottomStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *         borderLeftWidth?: int|float|string,
+ *         borderLeftColor?: string,
+ *         borderLeftStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
  *     }|null,
  *     fixed?: bool|null,
  *     wrap?: bool|null,
  *     break?: bool|null,
  *     pageNumberText?: string|null,
- * } $properties
+ *     keepWithNext?: bool|null,
+ *     keepTogether?: bool|null,
+ *     role?: 'heading'|'paragraph'|'list'|'listItem'|'label'|'listBody'|'table'|'tableHead'|'tableBody'|'row'|'headerCell'|'cell'|'figure'|'caption'|'section'|'quote'|'artifact'|null,
+ *     level?: int|null,
+ *     alt?: string|null,
+ *     id?: string|null,
+ * } $properties `keepWithNext` allows no page break before the next node, `keepTogether`
+ *              keeps a paragraph that fits on one page. `role`, `level`, `alt` and `id` work
+ *              as on {@see view()}.
  * @param string|int|float|Text|Image|iterable<mixed>|null|false ...$children
  */
 function text(array $properties, mixed ...$children): Text
@@ -233,6 +326,8 @@ function text(array $properties, mixed ...$children): Text
  * the SDK base64-encodes; `src` holds base64 or a `data:` URL, sent unchanged.
  *
  * @param array{
+ *     display?: 'flex'|'block',
+ *     boxSizing?: 'border-box'|'content-box',
  *     flex?: int|float|string,
  *     flexDirection?: 'column'|'row'|'column-reverse'|'row-reverse',
  *     flexWrap?: 'nowrap'|'wrap'|'wrap-reverse',
@@ -262,19 +357,29 @@ function text(array $properties, mixed ...$children): Text
  *     marginBottom?: int|float|string,
  *     marginLeft?: int|float|string,
  *     marginRight?: int|float|string,
- *     fontFamily?: 'Helvetica'|'Times-Roman'|'Courier'|'Archivo',
+ *     marginVertical?: int|float|string,
+ *     marginHorizontal?: int|float|string,
+ *     fontFamily?: 'Helvetica'|'Times-Roman'|'Courier'|'Archivo'|string,
  *     fontSize?: int|float|string,
  *     fontWeight?: int|float|'thin'|'hairline'|'ultralight'|'extralight'|'light'|'normal'|'medium'|'semibold'|'demibold'|'bold'|'ultrabold'|'extrabold'|'heavy'|'black',
+ *     fontStyle?: 'normal'|'italic'|'oblique',
  *     letterSpacing?: int|float|string,
  *     lineHeight?: int|float|string,
  *     textAlign?: 'left'|'right'|'center'|'justify',
+ *     textDecoration?: string,
+ *     orphans?: int,
+ *     widows?: int,
  *     color?: string,
  *     backgroundColor?: string,
  *     position?: 'relative'|'absolute',
  *     borderRadius?: int|float|string,
  *     borderWidth?: int|float|string,
  *     borderColor?: string,
- *     borderStyle?: 'solid'|'dashed'|'dotted',
+ *     borderStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *     borderTop?: int|float|string,
+ *     borderRight?: int|float|string,
+ *     borderBottom?: int|float|string,
+ *     borderLeft?: int|float|string,
  *     borderTopWidth?: int|float|string,
  *     borderBottomWidth?: int|float|string,
  *     borderTopColor?: string,
@@ -282,7 +387,23 @@ function text(array $properties, mixed ...$children): Text
  *     objectFit?: 'fill'|'contain'|'cover'|'none'|'scale-down',
  *     objectPosition?: string,
  *     opacity?: int|float,
+ *     transform?: string,
+ *     transformOrigin?: string,
+ *     borderTopStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *     borderRightWidth?: int|float|string,
+ *     borderRightColor?: string,
+ *     borderRightStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *     borderBottomStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *     borderLeftWidth?: int|float|string,
+ *     borderLeftColor?: string,
+ *     borderLeftStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
  * }|null $style
+ * @param bool|null $keepWithNext No page break between this image and the next node.
+ * @param 'heading'|'paragraph'|'list'|'listItem'|'label'|'listBody'|'table'|'tableHead'|'tableBody'|'row'|'headerCell'|'cell'|'figure'|'caption'|'section'|'quote'|'artifact'|null $role Its place in a tagged (PDF/UA) document; `artifact` leaves
+ *                          decoration out.
+ * @param string|null $alt Alternative text.
+ * @param string|null $id A unique name (`^[A-Za-z0-9_.:-]{1,64}$`) the layout report lists in
+ *                        its anchors.
  */
 function image(
     ?string $src = null,
@@ -291,8 +412,23 @@ function image(
     ?bool $fixed = null,
     ?bool $wrap = null,
     ?bool $break = null,
+    ?bool $keepWithNext = null,
+    ?string $role = null,
+    ?string $alt = null,
+    ?string $id = null,
 ): Image {
-    return new Image(src: $src, bytes: $bytes, style: $style, fixed: $fixed, wrap: $wrap, break: $break);
+    return new Image(
+        src: $src,
+        bytes: $bytes,
+        style: $style,
+        fixed: $fixed,
+        wrap: $wrap,
+        break: $break,
+        keepWithNext: $keepWithNext,
+        role: $role,
+        alt: $alt,
+        id: $id,
+    );
 }
 
 /**
@@ -300,6 +436,8 @@ function image(
  * It is fixed (repeated on every page) unless `fixed` is false.
  *
  * @param array{
+ *     display?: 'flex'|'block',
+ *     boxSizing?: 'border-box'|'content-box',
  *     flex?: int|float|string,
  *     flexDirection?: 'column'|'row'|'column-reverse'|'row-reverse',
  *     flexWrap?: 'nowrap'|'wrap'|'wrap-reverse',
@@ -329,19 +467,29 @@ function image(
  *     marginBottom?: int|float|string,
  *     marginLeft?: int|float|string,
  *     marginRight?: int|float|string,
- *     fontFamily?: 'Helvetica'|'Times-Roman'|'Courier'|'Archivo',
+ *     marginVertical?: int|float|string,
+ *     marginHorizontal?: int|float|string,
+ *     fontFamily?: 'Helvetica'|'Times-Roman'|'Courier'|'Archivo'|string,
  *     fontSize?: int|float|string,
  *     fontWeight?: int|float|'thin'|'hairline'|'ultralight'|'extralight'|'light'|'normal'|'medium'|'semibold'|'demibold'|'bold'|'ultrabold'|'extrabold'|'heavy'|'black',
+ *     fontStyle?: 'normal'|'italic'|'oblique',
  *     letterSpacing?: int|float|string,
  *     lineHeight?: int|float|string,
  *     textAlign?: 'left'|'right'|'center'|'justify',
+ *     textDecoration?: string,
+ *     orphans?: int,
+ *     widows?: int,
  *     color?: string,
  *     backgroundColor?: string,
  *     position?: 'relative'|'absolute',
  *     borderRadius?: int|float|string,
  *     borderWidth?: int|float|string,
  *     borderColor?: string,
- *     borderStyle?: 'solid'|'dashed'|'dotted',
+ *     borderStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *     borderTop?: int|float|string,
+ *     borderRight?: int|float|string,
+ *     borderBottom?: int|float|string,
+ *     borderLeft?: int|float|string,
  *     borderTopWidth?: int|float|string,
  *     borderBottomWidth?: int|float|string,
  *     borderTopColor?: string,
@@ -349,6 +497,16 @@ function image(
  *     objectFit?: 'fill'|'contain'|'cover'|'none'|'scale-down',
  *     objectPosition?: string,
  *     opacity?: int|float,
+ *     transform?: string,
+ *     transformOrigin?: string,
+ *     borderTopStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *     borderRightWidth?: int|float|string,
+ *     borderRightColor?: string,
+ *     borderRightStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *     borderBottomStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *     borderLeftWidth?: int|float|string,
+ *     borderLeftColor?: string,
+ *     borderLeftStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
  * }|null $style
  */
 function pageNumber(

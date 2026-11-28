@@ -5,8 +5,15 @@ declare(strict_types=1);
 namespace Pressjet\Tests\Unit;
 
 use PHPUnit\Framework\TestCase;
+use Pressjet\DiagnosticCode;
+use Pressjet\Document;
+use Pressjet\Image;
+use Pressjet\Node;
+use Pressjet\Page;
 use Pressjet\Style;
 use Pressjet\Tests\Support\Fixtures;
+use Pressjet\Text;
+use Pressjet\View;
 
 final class ConformanceTest extends TestCase
 {
@@ -22,6 +29,63 @@ final class ConformanceTest extends TestCase
         $built = json_decode(json_encode(Fixtures::terms(), JSON_THROW_ON_ERROR), false, 512, JSON_THROW_ON_ERROR);
 
         self::assertEquals(Fixtures::json('terms.flow.json'), $built);
+    }
+
+    /**
+     * The lease fixture uses the structure, pagination and conformance properties; every node
+     * of it builds with the SDK's node classes and serializes back to the same JSON.
+     */
+    public function testLeaseBuildsTheFixture(): void
+    {
+        $fixture = Fixtures::json('lease.document.json');
+
+        $built = json_decode(self::build($fixture)->toJson(), false, 512, JSON_THROW_ON_ERROR);
+
+        self::assertEquals($fixture, $built);
+    }
+
+    public function testNodePropertiesMatchTheSchema(): void
+    {
+        $classes = [
+            'document' => Document::PROPERTIES,
+            'page' => Page::PROPERTIES,
+            'view' => View::PROPERTIES,
+            'text' => Text::PROPERTIES,
+            'image' => Image::PROPERTIES,
+        ];
+
+        foreach ($classes as $type => $properties) {
+            $fields = self::definition($type)->properties;
+            self::assertInstanceOf(\stdClass::class, $fields);
+            $propertiesField = $fields->properties;
+            self::assertInstanceOf(\stdClass::class, $propertiesField);
+            $nodeProperties = $propertiesField->properties;
+            self::assertInstanceOf(\stdClass::class, $nodeProperties);
+            $keys = array_keys(get_object_vars($nodeProperties));
+
+            sort($keys);
+            sort($properties);
+
+            self::assertSame($keys, $properties, $type);
+        }
+    }
+
+    public function testDiagnosticCodesMatchTheSchema(): void
+    {
+        $schema = Fixtures::json('../check.schema.json');
+        self::assertInstanceOf(\stdClass::class, $schema);
+        $definitions = $schema->{'$defs'};
+        self::assertInstanceOf(\stdClass::class, $definitions);
+        $diagnostic = $definitions->diagnostic;
+        self::assertInstanceOf(\stdClass::class, $diagnostic);
+        $properties = $diagnostic->properties;
+        self::assertInstanceOf(\stdClass::class, $properties);
+        $code = $properties->code;
+        self::assertInstanceOf(\stdClass::class, $code);
+
+        $values = array_map(static fn (DiagnosticCode $case): string => $case->value, DiagnosticCode::cases());
+
+        self::assertSame($code->enum, $values);
     }
 
     public function testStyleKeysMatchTheSchema(): void
@@ -58,5 +122,65 @@ final class ConformanceTest extends TestCase
         foreach (Style::KEYS as $key) {
             self::assertStringContainsString(' ' . $key . '?:', $doc);
         }
+    }
+
+    private static function definition(string $name): \stdClass
+    {
+        $schema = Fixtures::json('../document.schema.json');
+        self::assertInstanceOf(\stdClass::class, $schema);
+        $definitions = $schema->{'$defs'};
+        self::assertInstanceOf(\stdClass::class, $definitions);
+        $definition = $definitions->{$name};
+        self::assertInstanceOf(\stdClass::class, $definition);
+
+        return $definition;
+    }
+
+    /**
+     * Builds a node of decoded document JSON with the SDK's node classes.
+     */
+    private static function build(mixed $node): Node
+    {
+        self::assertInstanceOf(\stdClass::class, $node);
+        self::assertIsString($node->type);
+        self::assertInstanceOf(\stdClass::class, $node->properties);
+        self::assertIsArray($node->children);
+
+        $properties = json_decode(json_encode($node->properties, JSON_THROW_ON_ERROR), true, 512, JSON_THROW_ON_ERROR);
+        self::assertIsArray($properties);
+        $children = array_map(
+            static fn (mixed $child): string|Node => is_string($child) ? $child : self::build($child),
+            $node->children,
+        );
+
+        return match ($node->type) {
+            'document' => new Document($properties, $children),
+            'page' => new Page($properties, $children),
+            'view' => new View($properties, $children),
+            'text' => new Text($properties, $children),
+            'image' => self::image($properties),
+            default => throw new \UnexpectedValueException('Unknown node type ' . $node->type),
+        };
+    }
+
+    /**
+     * @param array<mixed> $properties
+     */
+    private static function image(array $properties): Image
+    {
+        $string = static fn (string $key): ?string => is_string($properties[$key] ?? null) ? $properties[$key] : null;
+        $bool = static fn (string $key): ?bool => is_bool($properties[$key] ?? null) ? $properties[$key] : null;
+
+        return new Image(
+            src: $string('src'),
+            style: is_array($properties['style'] ?? null) ? $properties['style'] : null,
+            fixed: $bool('fixed'),
+            wrap: $bool('wrap'),
+            break: $bool('break'),
+            keepWithNext: $bool('keepWithNext'),
+            role: $string('role'),
+            alt: $string('alt'),
+            id: $string('id'),
+        );
     }
 }

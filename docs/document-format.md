@@ -28,14 +28,15 @@ names it and its place (`invalid_document`, see [errors](errors.md)). Nothing is
 
 | Node | Properties | Children |
 | --- | --- | --- |
-| `document` | `title`, `author` (PDF metadata) | one or more `page` |
+| `document` | `title`, `author`, `lang`, `created`, `conformance` | one or more `page` |
 | `page` | `size`, `style` | `view`, `text`, `image` |
-| `view` | `style`, `fixed`, `wrap`, `break`, `keepTogether` | `view`, `text`, `image` |
-| `text` | `style`, `fixed`, `wrap`, `break`, `pageNumberText` | strings, `text`, `image` |
-| `image` | `src` (required), `style`, `fixed`, `wrap`, `break` | none |
+| `view` | `style`, `fixed`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `role`, `level`, `alt`, `id` | `view`, `text`, `image` |
+| `text` | `style`, `fixed`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `pageNumberText`, `role`, `level`, `alt`, `id` | strings, `text`, `image` |
+| `image` | `src` (required), `style`, `fixed`, `wrap`, `break`, `keepWithNext`, `role`, `alt`, `id` | none |
 
 - **`page`** is a template, not a single sheet: its content flows onto as many pages of the same size
-  and style as it needs. `size` is `LETTER` (default, 612 × 792 pt), `A4`, `LEGAL` or `A5`.
+  and style as it needs. `size` is `LETTER` (default, 612 × 792 pt), `A4`, `LEGAL` or `A5`,
+  optionally followed by `landscape`, or a width and a height (`"210mm 297mm"`).
 - **`text`** children are strings, or nested `text` nodes that act as spans with their own style
   (bold words in a sentence). Text inherits `color`, `fontFamily`, `fontSize`, `fontWeight`,
   `letterSpacing`, `lineHeight`, `textAlign` and `opacity` from its ancestors. An `image` inside a
@@ -52,7 +53,14 @@ names it and its place (`invalid_document`, see [errors](errors.md)). Nothing is
 - **`keepTogether: true`** on a wrapping view moves it as a group when it fits on a fresh page.
   A taller group paginates through its children. Use it on a signature section and set
   `wrap: false` on each signer to keep the writing area with its label.
-- **`break: true`** starts the node on a new page.
+- **`keepWithNext: true`** forbids a page break between the node and the start of the next one
+  (its first `orphans` lines, or its first row), as CSS `break-after: avoid`: put it on headings.
+  Chains of them move together. A forced `break` wins, and a chain taller than a page is cut.
+- **`orphans`** and **`widows`** (styles, inherited, 2 by default) are the fewest lines of a
+  paragraph left at the foot of a page and carried to the next.
+- **`break: true`** starts the node on a new page, also inside a container that fits.
+- A margin that meets a page break is dropped on the next page (unless a `break` forced it) and
+  never pushes a node that fits onto the next page, as in CSS.
 - **`pageNumberText`** on a `text` node replaces its children with the template, filling in
   `{pageNumber}` and `{totalPages}`: `"Page {pageNumber} of {totalPages}"`.
 - A row whose cells would be torn apart by a page break moves whole to the next page when it fits
@@ -79,7 +87,9 @@ repeat on every sheet generated from that page template.
 Styles use CSS names in camelCase, applied in the order written (a longhand after a shorthand
 overrides it).
 
-**Layout (flexbox).** Every `view` is a flex container, column by default.
+**Layout.** A `view` is a flex container, column by default; `display: "block"` makes it CSS
+block flow instead, where children fill the width and adjoining vertical margins collapse into
+the larger (what an HTML document expects). For flexbox:
 `flexDirection` (`column`, `row`, `column-reverse`, `row-reverse`), `flexWrap` (`nowrap`, `wrap`,
 `wrap-reverse`), `justifyContent` (`flex-start`, `flex-end`, `center`, `space-between`,
 `space-around`, `space-evenly`), `alignItems` and `alignSelf` (`flex-start`, `flex-end`, `center`,
@@ -87,18 +97,25 @@ overrides it).
 `initial`, or `"grow shrink basis"`), `gap` (row, then optional column).
 
 **Box.** `width`, `height`, `minWidth`, `minHeight`, `maxWidth`, `maxHeight`, `padding*`,
-`margin*` (`padding: "8 16"` follows CSS: top/bottom then left/right; `paddingVertical` and
-`paddingHorizontal` too), `position` (`relative`, `absolute`) with `top`, `right`, `bottom`,
-`left`.
+`margin*` (`padding: "8 16"` follows CSS: top/bottom then left/right; `paddingVertical`,
+`paddingHorizontal`, `marginVertical` and `marginHorizontal` too), `boxSizing` (`border-box`, the
+default, or `content-box`), `position` (`relative`, `absolute`) with `top`, `right`, `bottom`,
+`left`. `transform` (`rotate()`, `scale()`, `translate()`, `skew()`) and `transformOrigin` change
+only how a node is painted, as in CSS: a fixed, absolute, semi-transparent text rotated `-35deg`
+is a draft watermark on every page.
 
 **Borders and background.** `borderWidth`, `borderColor`, `borderStyle` (`solid`, `dashed`,
-`dotted`), or the shorthand `borderWidth: "1 solid #ddd"`; `borderTopWidth`, `borderBottomWidth`,
-`borderTopColor`, `borderBottomColor`; `borderRadius`; `backgroundColor`; `opacity` (0–1).
+`dotted`, `none`), or the shorthand `borderWidth: "1 solid #ddd"`; each side on its own with
+`borderTop`, `borderRight`, `borderBottom`, `borderLeft` (the same shorthand) or their `Width`,
+`Color` and `Style` longhands; `borderRadius`; `backgroundColor`; `opacity` (0–1). A side
+without a border paints nothing.
 
 **Text.** `fontFamily`, `fontSize`, `fontWeight` (100–900 or `normal`, `bold`, `semibold` …),
-`color`, `letterSpacing`, `lineHeight` (a bare number or a percentage is a multiple of the font
-size and is inherited as a multiple, as in CSS; a length such as `14pt` is absolute), `textAlign`
-(`left`, `right`, `center`, `justify`).
+`fontStyle` (`normal`, `italic`), `textDecoration` (`underline`, `line-through`), `color`,
+`letterSpacing`, `lineHeight` (a bare number or a percentage is a multiple of the font size and is
+inherited as a multiple, as in CSS; a length such as `14pt` is absolute; the extra height is
+shared above and below the glyphs), `textAlign` (`left`, `right`, `center`, `justify`),
+`orphans`, `widows`.
 
 **Images.** `objectFit` (`fill`, `contain`, `cover`, `none`, `scale-down`), `objectPosition`
 (`"left top"`, `"center"`, lengths).
@@ -110,19 +127,56 @@ size and is inherited as a multiple, as in CSS; a length such as `14pt` is absol
 
 ## Fonts
 
-| `fontFamily` | Regular | Bold |
-| --- | --- | --- |
-| `Helvetica` (default) | Liberation Sans | Liberation Sans Bold |
-| `Times-Roman` | Liberation Serif | Liberation Serif Bold |
-| `Courier` | Liberation Mono | Liberation Mono Bold |
-| `Archivo` | Archivo 400 | Archivo 600 |
+| `fontFamily` | Faces embedded in the engine |
+| --- | --- |
+| `Helvetica` (default, also `sans-serif`) | Liberation Sans regular, bold, italic, bold italic |
+| `Times-Roman` (also `serif`) | Liberation Serif regular, bold, italic, bold italic |
+| `Courier` (also `monospace`) | Liberation Mono regular, bold, italic, bold italic |
+| `Archivo` | Archivo 400, 600 and 700, upright and italic |
 
-The Liberation faces have the metrics of the PDF standard fonts and are embedded in every PDF, so
-documents look the same in every reader. `fontWeight` 600 and above selects the bold face. Text
-covers Latin, Greek and Cyrillic; characters a face lacks fall back to Liberation Sans, and then
-to DejaVu Sans for arrows, mathematical and technical symbols, check marks and box drawing.
-Characters no embedded face has are reported by the [layout report](layout-report.md). Custom
-fonts, CJK, right-to-left scripts and emoji are on the [roadmap](roadmap.md).
+`fontFamily` may be a CSS list, `"Brand, Archivo, sans-serif"`: the first family the document has
+wins. A face is chosen as CSS chooses it: the style, then the closest weight by the CSS rule. A
+family without an italic is slanted; a weight or style the family lacks is reported by the layout
+report as `font_substituted`.
+
+Your own fonts, in two ways:
+
+- **Per server:** every `.ttf` and `.otf` in the folder `PRESSJET_FONTS_DIR` names is installed at
+  startup (the server, its workers and the CLI); `/v1/info` lists the families.
+- **Per request:** `fonts: [{ "family": "Brand", "weight": 700, "style": "normal", "src": "<base64>" }]`
+  beside `layout` (family, weight and style default to what the file says). Faces are cached by
+  digest, so a font sent with every request is read once. The CLI also accepts a file path as
+  `src`.
+
+Fonts whose license forbids embedding are refused. The Liberation faces have the metrics of the
+PDF standard fonts. Text covers Latin, Greek and Cyrillic; characters a face lacks fall back to
+Liberation Sans of the same weight and style, and then to DejaVu Sans for arrows, mathematical and
+technical symbols, check marks and box drawing. Characters no face has are reported by the
+[layout report](layout-report.md). CJK, right-to-left scripts and emoji are on the
+[roadmap](roadmap.md).
+
+## Structure, standards and anchors
+
+- **`role`** places a node in the logical structure of a tagged PDF: `heading` (with `level` 1–6),
+  `paragraph`, `list`, `listItem`, `label`, `listBody`, `table`, `tableHead`, `tableBody`, `row`,
+  `headerCell`, `cell`, `figure`, `caption`, `section`, `quote`, or `artifact` for decoration. A
+  text without a role is a paragraph, an image a figure (with `alt`), and a view without a role is
+  transparent. Headings also become the PDF's bookmarks, tagged or not.
+- **`conformance`** on the document asks for `pdf-a-2b` (archiving: embedded output intent, XMP
+  and identification), `pdf-ua-1` (accessibility: a tag tree in reading order, with repeated
+  headers, footers and watermarks as artifacts) or both. PDF/UA needs `title` and `lang`, PDF/A
+  needs `created` (the engine reads no clock; the CLI fills in today). A part of a paragraph or
+  table on each page stays one element. The [layout report](layout-report.md) lists what is
+  missing before rendering. Merged PDFs carry no conformance claim; signing keeps it.
+- **`id`** names a node: the layout report's `anchors` say on which page and where it was placed,
+  and the PDF carries it as a named destination. Name a signature line `sig:tenant` to place a
+  signature box there without hidden text markers.
+
+## HTML
+
+`/v1/html`, `pressjet render page.html` and `pressjet compile page.html` (which prints the
+native document) read print HTML and CSS and compile it into this format, then render with the
+same engine. See [HTML](html.md) for what the compiler reads.
 
 ## Text layout
 
@@ -147,4 +201,5 @@ one to one. Differences:
 - Standard fonts are embedded (with the same metrics), so PDFs are slightly larger and look the
   same everywhere.
 - `Link`, `Svg`, `Canvas`, `Note` and form fields are not supported yet.
-- Rendering is deterministic: the same document gives the same bytes (no creation date is written).
+- Rendering is deterministic: the same document gives the same bytes (no creation date is written
+  unless the document states `created`).

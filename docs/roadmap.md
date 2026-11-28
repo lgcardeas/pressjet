@@ -29,10 +29,9 @@ The full plan, with the decisions behind it, is [agents/plan.md](agents/plan.md)
 
 ## Next
 
-- **Custom fonts for native JSON.** Register fonts per request (`fonts: [{ family, weight, style, src }]`) or per
-  server (a fonts directory), with subsetting and caching by digest. The most requested feature for
-  branded documents.
-- **Links and outlines.** `link` nodes (URLs and internal anchors) and PDF bookmarks from headings.
+- **Links.** `link` nodes to URLs and to named nodes (`id`).
+- **Floats and inline boxes.** CSS `float` in the HTML compiler, and images drawn inside a line of
+  native text.
 - **SVG and vector graphics.** An `svg` node for logos, charts and barcodes without rasterizing.
 - **react-pdf adapter.** `pressjet/react-pdf`: render an existing `@react-pdf/renderer` element tree
   through Pressjet, so teams can switch without rewriting templates.
@@ -50,11 +49,17 @@ The full plan, with the decisions behind it, is [agents/plan.md](agents/plan.md)
 - **Native JSON tables** as a first-class node with header rows that repeat on every page.
 - **Right-to-left text and complex scripts** (Arabic, Hebrew, Indic) with bidi and shaping.
 - **Emoji and color fonts.**
-- **PDF/A-2b** output for archiving, and **PDF/UA** tagging for native JSON documents.
 - **Long-term signatures** (PAdES B-T and B-LT with timestamping and revocation data) and signing
   with keys held in a KMS or HSM.
 - **Templates stored on the server**, rendered with data by id.
 - **More SDKs:** Java/Kotlin, C#/.NET, Ruby, Rust client.
+
+## Done in this release
+
+- Custom fonts per request and per server, italics, decorations, CSS font matching.
+- CSS pagination: `keepWithNext`, `orphans`, `widows`, margins dropped at breaks, block flow.
+- PDF/A-2b and PDF/UA-1 for native documents, bookmarks from headings, named anchors.
+- HTML compiled to the native engine, with the WeasyPrint service kept as a reference.
 
 ## Hosted Pressjet
 

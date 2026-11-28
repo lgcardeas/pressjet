@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -71,6 +72,48 @@ func TestIntegration(t *testing.T) {
 		}
 		if !reflect.DeepEqual(*report, want) {
 			t.Fatalf("report\n%+v\nwant\n%+v", *report, want)
+		}
+	})
+
+	t.Run("fonts and anchors", func(t *testing.T) {
+		face, err := os.ReadFile(filepath.Join("..", "..", "crates", "pressjet-engine", "fonts",
+			"Archivo_700Bold.ttf"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc := pressjet.Document(pressjet.DocumentProps{Title: "Lease", Lang: "en"},
+			pressjet.Page(pressjet.PageProps{Size: "A4 landscape"},
+				pressjet.Text(pressjet.TextProps{
+					ID: "title", Role: pressjet.RoleHeading, Level: 1, KeepWithNext: new(true),
+					Style: &pressjet.Style{FontFamily: "Brand, Archivo", FontWeight: pressjet.FontWeightBold},
+				}, "Pet Addendum"),
+				pressjet.Text(pressjet.TextProps{KeepTogether: new(true)}, "Terms")))
+		brand := pressjet.WithFonts(pressjet.Font{Family: "Brand", Weight: 700, Src: face})
+		pdf, err := client.Generate(ctx, doc, brand)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertPDF(t, pdf)
+		report, err := client.Check(ctx, doc, brand)
+		if err != nil || !report.OK || len(report.Anchors) != 1 || report.Anchors[0].ID != "title" ||
+			report.Anchors[0].Page != 1 || report.Pages[0].Width <= report.Pages[0].Height {
+			t.Fatalf("report %+v, %v", report, err)
+		}
+	})
+
+	t.Run("check HTML", func(t *testing.T) {
+		report, err := client.CheckHTML(ctx, `<p>Lease</p><script>x()</script><img src="logo.png">`,
+			&pressjet.HTMLOptions{Lang: "en"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		codes := map[string]bool{}
+		for _, diagnostic := range report.Diagnostics {
+			codes[diagnostic.Code] = true
+		}
+		if report.OK || !codes[pressjet.DiagnosticIgnoredHTML] ||
+			!codes[pressjet.DiagnosticMissingResource] {
+			t.Fatalf("unexpected report %+v", report)
 		}
 	})
 

@@ -19,15 +19,21 @@ const CHILDREN: Record<Kind, readonly Kind[]> = {
   text: ["text", "image"],
   image: [],
 };
-const BOX_KEYS = ["style", "wrap", "break", "fixed"];
+const BOX_KEYS = ["style", "wrap", "break", "fixed", "keepWithNext", "role", "alt", "id"];
 const PROPERTIES: Record<Kind, readonly string[]> = {
-  document: ["title", "author"],
+  document: ["title", "author", "lang", "created", "conformance"],
   page: ["size", "style"],
-  view: [...BOX_KEYS, "keepTogether"],
-  text: [...BOX_KEYS, "pageNumberText"],
+  view: [...BOX_KEYS, "keepTogether", "level"],
+  text: [...BOX_KEYS, "keepTogether", "level", "pageNumberText"],
   image: [...BOX_KEYS, "src"],
 };
+const BOOLEAN_KEYS: ReadonlySet<string> = new Set(["fixed", "wrap", "break", "keepTogether", "keepWithNext"]);
+// The page size pattern of `spec/document.schema.json`.
+const PAGE_SIZE =
+  /^\s*((LETTER|A4|LEGAL|A5)(\s+(landscape|portrait))?|[0-9.]+(pt|px|in|cm|mm)?\s+[0-9.]+(pt|px|in|cm|mm)?)\s*$/;
 const STYLE_KEYS: ReadonlySet<string> = new Set<keyof Style>([
+  "display",
+  "boxSizing",
   "flex",
   "flexDirection",
   "flexWrap",
@@ -53,12 +59,18 @@ const STYLE_KEYS: ReadonlySet<string> = new Set<keyof Style>([
   "marginBottom",
   "marginLeft",
   "marginRight",
+  "marginVertical",
+  "marginHorizontal",
   "fontFamily",
   "fontSize",
   "fontWeight",
+  "fontStyle",
   "letterSpacing",
   "lineHeight",
   "textAlign",
+  "textDecoration",
+  "orphans",
+  "widows",
   "color",
   "backgroundColor",
   "position",
@@ -70,13 +82,27 @@ const STYLE_KEYS: ReadonlySet<string> = new Set<keyof Style>([
   "borderWidth",
   "borderColor",
   "borderStyle",
+  "borderTop",
+  "borderRight",
+  "borderBottom",
+  "borderLeft",
   "borderTopWidth",
+  "borderRightWidth",
   "borderBottomWidth",
+  "borderLeftWidth",
   "borderTopColor",
+  "borderRightColor",
   "borderBottomColor",
+  "borderLeftColor",
+  "borderTopStyle",
+  "borderRightStyle",
+  "borderBottomStyle",
+  "borderLeftStyle",
   "objectFit",
   "objectPosition",
   "opacity",
+  "transform",
+  "transformOrigin",
 ]);
 
 function fail(path: string, reason: string): never {
@@ -171,9 +197,27 @@ function readProperties(
         units += name.length + String(scalar).length;
       }
       props.style = style;
-    } else if (key === "fixed" || key === "wrap" || key === "break" || key === "keepTogether") {
+    } else if (BOOLEAN_KEYS.has(key)) {
       if (typeof value !== "boolean") fail(path, `${key} must be a boolean`);
       props[key] = value;
+    } else if (key === "level") {
+      if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 6) {
+        fail(path, "level must be an integer from 1 to 6");
+      }
+      units += 1;
+      props[key] = value;
+    } else if (key === "conformance" && Array.isArray(value)) {
+      if (value.length > 2) fail(path, "conformance lists at most 2 standards");
+      const standards: string[] = [];
+      for (let index = 0; index < value.length; index++) {
+        const standard = own(value, index, path);
+        if (typeof standard !== "string" || standard.length > 160) {
+          fail(path, "conformance must be a standard or a list of them");
+        }
+        standards.push(standard);
+        units += standard.length;
+      }
+      props[key] = standards;
     } else if (key === "src" && Array.isArray(value)) {
       const at = `${path}/1/src`;
       if (value.length !== 2 || own(value, 0, at) !== "field") fail(at, 'expected ["field","key"]');
@@ -183,7 +227,7 @@ function readProperties(
     } else {
       if (typeof value !== "string" || value.length > MAX_UNITS)
         fail(path, `${key} must be a bounded string`);
-      if (key === "size" && !["A4", "A5", "LEGAL", "LETTER"].includes(value)) fail(path, "unknown page size");
+      if (key === "size" && (value.length > 64 || !PAGE_SIZE.test(value))) fail(path, "unknown page size");
       if (key === "src" && !embeddedImage(value)) fail(path, "image src must be embedded base64");
       units += value.length;
       props[key] = value;

@@ -1,4 +1,4 @@
-import { Document, Page, Text, View, type JsxChildren, type PressjetElement } from "pressjet";
+import { Document, Image, Page, Text, View, type JsxChildren, type PressjetElement } from "pressjet";
 import { describe, expect, it } from "vitest";
 import { readFixtureJson } from "./fixtures.js";
 import { InvoiceJsx } from "./invoice-jsx.js";
@@ -19,8 +19,14 @@ function Section(props: { children?: JsxChildren }): PressjetElement {
 /** Never called: the compiler checks that wrong props are refused. */
 export function propsAreTypeChecked(): PressjetElement[] {
   return [
-    // @ts-expect-error A9 is not a page size.
-    <Page size="A9" />,
+    // @ts-expect-error a page size is a string.
+    <Page size={9} />,
+    // @ts-expect-error heading levels go from 1 to 6.
+    <Text level={7} />,
+    // @ts-expect-error images have no heading level.
+    <Image src="AQID" level={1} />,
+    // @ts-expect-error role is a structure role.
+    <View role="banner" />,
     // @ts-expect-error fontWeight takes known names or numbers.
     <Text style={{ fontWeight: "fat" }} />,
     // @ts-expect-error unknown style keys are refused.
@@ -87,6 +93,18 @@ describe("jsx", () => {
           ],
         },
       ],
+    });
+  });
+
+  it("passes structure properties through as props", () => {
+    expect(
+      <Text role="heading" level={1} keepWithNext keepTogether id="title">
+        Pet Addendum
+      </Text>,
+    ).toStrictEqual({
+      type: "text",
+      properties: { keepWithNext: true, role: "heading", id: "title", keepTogether: true, level: 1 },
+      children: ["Pet Addendum"],
     });
   });
 

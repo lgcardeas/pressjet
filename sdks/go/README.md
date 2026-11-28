@@ -44,9 +44,11 @@ Every method takes a `context.Context` first.
 
 | Method | Returns |
 | --- | --- |
-| `Generate(ctx, doc)` | PDF bytes |
-| `Preview(ctx, doc, *RasterOptions)` | `*PreviewResult{PDF, TotalPages, Pages}` with decoded PNG bytes per page |
-| `Check(ctx, doc)` | `*CheckResult{OK, PageCount, Pages, Diagnostics, Dropped}`, the layout report; `doc` may be a `*Node` or any JSON value such as a `json.RawMessage` |
+| `Generate(ctx, doc, ...CallOption)` | PDF bytes |
+| `HTML(ctx, html, *HTMLOptions)` | PDF bytes |
+| `Preview(ctx, doc, *RasterOptions, ...CallOption)` | `*PreviewResult{PDF, TotalPages, Pages}` with decoded PNG bytes per page |
+| `Check(ctx, doc, ...CallOption)` | `*CheckResult{OK, PageCount, Pages, Diagnostics, Anchors, Dropped}`, the layout report; `doc` may be a `*Node` or any JSON value such as a `json.RawMessage` |
+| `CheckHTML(ctx, html, *HTMLOptions)` | `*CheckResult` for HTML, as `HTML` would print it with the native engine; the HTML compiler's findings come first |
 | `Draw(ctx, flow, appendPDFs...)` | PDF bytes |
 | `Merge(ctx, pdfs...)` | PDF bytes |
 | `Rasterize(ctx, data, *RasterOptions)` | `*RasterResult{TotalPages, Pages}` |
@@ -54,28 +56,57 @@ Every method takes a `context.Context` first.
 | `Info(ctx)` | `*ServerInfo` (operations, fonts, page sizes, limits) |
 | `Health(ctx)` | `*HealthStatus{Status, Version}` |
 
-Byte inputs are base64-encoded for you. `RasterOptions` may be `nil` to use the server defaults.
-`SigningTime` is sent as RFC 3339 in UTC; a zero time means now.
+Byte inputs are base64-encoded for you. `RasterOptions` and `HTMLOptions` may be `nil` to use the
+server defaults. `SigningTime` is sent as RFC 3339 in UTC; a zero time means now.
+
+`pressjet.WithFonts(fonts...)` sends TrueType or OpenType faces with `Generate`, `Preview` or
+`Check` (at most 32 per request), so `FontFamily` can name them:
+
+```go
+brand := pressjet.Font{Family: "Brand", Weight: 700, Style: pressjet.FontStyleNormal, Src: ttf}
+pdf, err := client.Generate(ctx, doc, pressjet.WithFonts(brand))
+```
+
+`Family`, `Weight` and `Style` default to what the file says. `CheckResult.Anchors` lists where
+each node with an `ID` was placed: `{ID, Page, X, Y, Width, Height}` in points from the page's top
+left corner. Diagnostic codes are constants such as `pressjet.DiagnosticMissingGlyph` and
+`pressjet.DiagnosticFontSubstituted`; `Diagnostic.Code` stays a plain string.
 
 ## Builders
 
 ```text
-Document(DocumentProps{Title, Author}, pages...)
+Document(DocumentProps{Title, Author, Lang, Created, Conformance}, pages...)
 Page(PageProps{Size, Style}, children...)
-View(ViewProps{Style, Fixed, Wrap, Break, KeepTogether}, children...)
-Text(TextProps{Style, Fixed, Wrap, Break}, children...)   strings, numbers, text and image nodes
-Image(ImageProps{Src, Style, Fixed, Wrap, Break})         Src: []byte, base64 string or data: URL
-PageNumber(template, PageNumberProps{Style, Fixed})        "" means "{pageNumber} / {totalPages}"; fixed by default
+View(ViewProps{Style, Fixed, Wrap, Break, KeepTogether, KeepWithNext, Role, Level, Alt, ID}, children...)
+Text(TextProps{Style, Fixed, Wrap, Break, KeepTogether, KeepWithNext, Role, Level, Alt, ID}, children...)
+                                                  strings, numbers, text and image nodes
+Image(ImageProps{Src, Style, Fixed, Wrap, Break, KeepWithNext, Role, Alt, ID})
+                                                  Src: []byte, base64 string or data: URL
+PageNumber(template, PageNumberProps{Style, Fixed})  "" means "{pageNumber} / {totalPages}"; fixed by default
 ```
 
 - `nil` children and `false` are dropped, and slices are flattened, so conditional content reads
   naturally. Numbers become strings.
 - Every builder returns a `*Node`, a plain struct that marshals to `{type, properties, children}`.
   Unset properties are omitted.
-- `Fixed`, `Wrap` and `Break` are `*bool`, so `pressjet.Bool(false)` is sent while an unset value
-  is omitted.
+- `Fixed`, `Wrap`, `Break`, `KeepTogether` and `KeepWithNext` are `*bool`, so
+  `pressjet.Bool(false)` is sent while an unset value is omitted. `KeepWithNext` allows no page
+  break before the next node; `KeepTogether` moves a view or text whole when it fits on a page.
+- `Role` (`pressjet.RoleHeading`, `pressjet.RoleFigure`, ...), `Level` (1 to 6) and `Alt` build
+  the logical structure of a tagged PDF. `ID` (`^[A-Za-z0-9_.:-]{1,64}$`, unique) names the node:
+  the layout report lists where it was placed and the PDF carries it as a named destination.
+- `DocumentProps.Lang` is a language tag such as `es-MX`; PDF/UA-1 needs it. `Created` is an
+  ISO 8601 date-time; PDF/A-2b needs it. `Conformance` lists the standards the PDF is written to:
+  `pressjet.Conformance{pressjet.StandardPDFA2B, pressjet.StandardPDFUA1}`.
+- `PageProps.Size` is a `PageSize` string: `pressjet.A4`, `pressjet.Letter`, `pressjet.Legal`,
+  `pressjet.A5`, optionally followed by `landscape` or `portrait` (`"A4 landscape"`), or a width
+  and height with units (`"210mm 297mm"`).
 - `Style` has one field per style property. Enumerated values have typed constants
-  (`pressjet.FlexDirectionRow`, `pressjet.JustifySpaceBetween`, `pressjet.FontHelvetica`, ...).
+  (`pressjet.FlexDirectionRow`, `pressjet.DisplayBlock`, `pressjet.FontStyleItalic`,
+  `pressjet.BorderDashed`, ...). `FontFamily` is any family or a CSS-style list such as
+  `"Brand, Archivo, sans-serif"`; `pressjet.FontHelvetica`, `FontTimesRoman`, `FontCourier` and
+  `FontArchivo` are the families every server embeds. One-side borders (`BorderTop`, ...) take a
+  width or the shorthand `pressjet.Len("1 solid #ddd")`; `Orphans` and `Widows` are line counts.
   Lengths use `*Length`: `pressjet.Pt(10)`, `pressjet.Num(1)` (bare numbers such as flex),
   `pressjet.Pct(50)`, `pressjet.Len("2cm")` or `pressjet.Auto`. Numeric font weights use
   `pressjet.Weight(600)`; opacity uses `pressjet.Float(0.5)`.
@@ -164,4 +195,14 @@ Apache-2.0. See [LICENSE](LICENSE).
 
 ## HTML invoices
 
-With HTML enabled on the server, `client.HTML(ctx, "<p>Invoice 42</p>", nil)` returns PDF bytes. Pass print stylesheets, image attachments and the optional PDF/UA-1 profile in the HTML settings. [Deployment and limits](../../docs/self-hosting.md#print-existing-html-invoices)
+`client.HTML(ctx, "<p>Invoice 42</p>", nil)` returns PDF bytes. `HTMLOptions` carries print
+`Stylesheets`, `Images` (raw PNG or JPEG bytes; no URL is fetched), `OmitImages`, `FontFamily`,
+`Fonts`, `Lang`, `Created`, `Conformance`, `Profile` (`pressjet.ProfileStandard`,
+`ProfilePDFUA1` or `ProfilePDFA2B`) and `Engine`: `pressjet.EngineNative` (the default) renders
+with the same engine as `Generate`, and `pressjet.EngineReference` uses the server's optional
+reference service, refused with `CodeHtmlNotConfigured` without one.
+
+`client.CheckHTML(ctx, html, opts)` takes the same options and returns the layout report, with
+codes such as `pressjet.DiagnosticIgnoredCSS`, `DiagnosticIgnoredHTML` and
+`DiagnosticMissingResource` first; it does not send `Engine`.
+[Deployment and limits](../../docs/self-hosting.md#print-existing-html-invoices)

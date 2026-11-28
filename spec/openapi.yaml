@@ -113,6 +113,7 @@ paths:
                 version: { $ref: "#/components/schemas/Version" }
                 layout: { $ref: "./document.schema.json" }
                 options: { $ref: "#/components/schemas/RasterOptions" }
+                fonts: { $ref: "#/components/schemas/Fonts" }
       responses:
         "200":
           description: The PDF as base64 and one PNG per page.

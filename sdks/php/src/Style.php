@@ -10,8 +10,13 @@ namespace Pressjet;
  * Styles are plain associative arrays. Import the shape in your own docblocks with
  * `@phpstan-import-type StyleArray from \Pressjet\Style` so PHPStan and editors check keys and
  * values. Lengths are points as numbers, or strings such as `"12mm"`, `"50%"` or `"auto"`.
+ * `fontFamily` is any family or a CSS-style list (`"Brand, Archivo, sans-serif"`): the built-in
+ * Helvetica, Times-Roman, Courier and Archivo, a family installed on the server, or one sent in
+ * a request's `fonts`. The side borders (`borderTop`, ...) take a width or `"1 solid #ddd"`.
  *
  * @phpstan-type StyleArray array{
+ *     display?: 'flex'|'block',
+ *     boxSizing?: 'border-box'|'content-box',
  *     flex?: int|float|string,
  *     flexDirection?: 'column'|'row'|'column-reverse'|'row-reverse',
  *     flexWrap?: 'nowrap'|'wrap'|'wrap-reverse',
@@ -41,19 +46,29 @@ namespace Pressjet;
  *     marginBottom?: int|float|string,
  *     marginLeft?: int|float|string,
  *     marginRight?: int|float|string,
- *     fontFamily?: 'Helvetica'|'Times-Roman'|'Courier'|'Archivo',
+ *     marginVertical?: int|float|string,
+ *     marginHorizontal?: int|float|string,
+ *     fontFamily?: 'Helvetica'|'Times-Roman'|'Courier'|'Archivo'|string,
  *     fontSize?: int|float|string,
  *     fontWeight?: int|float|'thin'|'hairline'|'ultralight'|'extralight'|'light'|'normal'|'medium'|'semibold'|'demibold'|'bold'|'ultrabold'|'extrabold'|'heavy'|'black',
+ *     fontStyle?: 'normal'|'italic'|'oblique',
  *     letterSpacing?: int|float|string,
  *     lineHeight?: int|float|string,
  *     textAlign?: 'left'|'right'|'center'|'justify',
+ *     textDecoration?: string,
+ *     orphans?: int,
+ *     widows?: int,
  *     color?: string,
  *     backgroundColor?: string,
  *     position?: 'relative'|'absolute',
  *     borderRadius?: int|float|string,
  *     borderWidth?: int|float|string,
  *     borderColor?: string,
- *     borderStyle?: 'solid'|'dashed'|'dotted',
+ *     borderStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *     borderTop?: int|float|string,
+ *     borderRight?: int|float|string,
+ *     borderBottom?: int|float|string,
+ *     borderLeft?: int|float|string,
  *     borderTopWidth?: int|float|string,
  *     borderBottomWidth?: int|float|string,
  *     borderTopColor?: string,
@@ -61,6 +76,16 @@ namespace Pressjet;
  *     objectFit?: 'fill'|'contain'|'cover'|'none'|'scale-down',
  *     objectPosition?: string,
  *     opacity?: int|float,
+ *     transform?: string,
+ *     transformOrigin?: string,
+ *     borderTopStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *     borderRightWidth?: int|float|string,
+ *     borderRightColor?: string,
+ *     borderRightStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *     borderBottomStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *     borderLeftWidth?: int|float|string,
+ *     borderLeftColor?: string,
+ *     borderLeftStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
  * }
  */
 final class Style
@@ -69,6 +94,8 @@ final class Style
      * Every style key the document format allows, in schema order.
      */
     public const KEYS = [
+        'display',
+        'boxSizing',
         'flex',
         'flexDirection',
         'flexWrap',
@@ -98,12 +125,18 @@ final class Style
         'marginBottom',
         'marginLeft',
         'marginRight',
+        'marginVertical',
+        'marginHorizontal',
         'fontFamily',
         'fontSize',
         'fontWeight',
+        'fontStyle',
         'letterSpacing',
         'lineHeight',
         'textAlign',
+        'textDecoration',
+        'orphans',
+        'widows',
         'color',
         'backgroundColor',
         'position',
@@ -111,6 +144,10 @@ final class Style
         'borderWidth',
         'borderColor',
         'borderStyle',
+        'borderTop',
+        'borderRight',
+        'borderBottom',
+        'borderLeft',
         'borderTopWidth',
         'borderBottomWidth',
         'borderTopColor',
@@ -118,6 +155,16 @@ final class Style
         'objectFit',
         'objectPosition',
         'opacity',
+        'transform',
+        'transformOrigin',
+        'borderTopStyle',
+        'borderRightWidth',
+        'borderRightColor',
+        'borderRightStyle',
+        'borderBottomStyle',
+        'borderLeftWidth',
+        'borderLeftColor',
+        'borderLeftStyle',
     ];
 
     private function __construct()

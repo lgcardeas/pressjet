@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Pressjet\Tests\Unit;
 
 use PHPUnit\Framework\TestCase;
+use Pressjet\Anchor;
 use Pressjet\Base64;
 use Pressjet\CheckedPage;
 use Pressjet\Client;
@@ -61,6 +62,113 @@ final class ClientTest extends TestCase
         self::assertSame('http://pressjet.test/v1/html', $request->url);
         $body = json_decode((string) $request->body, true, 512, JSON_THROW_ON_ERROR);
         self::assertEquals(['version' => 1, 'html' => '<p>Hi</p>', 'images' => ['logo' => 'YWJj']], $body);
+    }
+
+    public function testHtmlSendsPrintSettingsWithFontsAndDate(): void
+    {
+        $transport = new FakeTransport(self::pdf());
+
+        self::client($transport)->html('<p>Hi</p>', [
+            'engine' => 'native',
+            'profile' => 'pdf-a-2b',
+            'conformance' => ['pdf-a-2b', 'pdf-ua-1'],
+            'created' => new \DateTimeImmutable('2026-11-01T10:00:00+01:00'),
+            'lang' => 'en',
+            'fontFamily' => 'Brand',
+            'fonts' => [['family' => 'Brand', 'weight' => 700, 'style' => 'italic', 'src' => 'font bytes']],
+        ]);
+
+        self::assertSame([
+            'version' => 1,
+            'html' => '<p>Hi</p>',
+            'engine' => 'native',
+            'profile' => 'pdf-a-2b',
+            'conformance' => ['pdf-a-2b', 'pdf-ua-1'],
+            'created' => '2026-11-01T09:00:00Z',
+            'lang' => 'en',
+            'fontFamily' => 'Brand',
+            'fonts' => [['family' => 'Brand', 'weight' => 700, 'style' => 'italic', 'src' => base64_encode('font bytes')]],
+        ], $transport->body());
+    }
+
+    public function testFontsAreSentWithGeneratePreviewAndCheck(): void
+    {
+        $transport = new FakeTransport(
+            self::pdf(),
+            self::json(['pdfBase64' => '', 'totalPages' => 1, 'pages' => []]),
+            self::json(['ok' => true, 'pageCount' => 1, 'pages' => [], 'diagnostics' => []]),
+            self::pdf(),
+        );
+        $client = self::client($transport);
+        $fonts = [['src' => 'regular bytes'], ['family' => 'Brand', 'src' => new Base64('AAEAAA==')]];
+        $encoded = [['src' => base64_encode('regular bytes')], ['family' => 'Brand', 'src' => 'AAEAAA==']];
+
+        $client->generate(Fixtures::invoice(), fonts: $fonts);
+        $client->preview(Fixtures::invoice(), ['scale' => 1], fonts: $fonts);
+        $client->check(Fixtures::invoice(), fonts: $fonts);
+        $client->generate(Fixtures::invoice());
+
+        self::assertSame($encoded, $transport->body(0)['fonts']);
+        self::assertSame($encoded, $transport->body(1)['fonts']);
+        self::assertSame(['scale' => 1], $transport->body(1)['options']);
+        self::assertSame($encoded, $transport->body(2)['fonts']);
+        self::assertArrayNotHasKey('fonts', $transport->body(3));
+    }
+
+    public function testCheckHtmlPostsTheHtmlAndReadsAnchors(): void
+    {
+        $transport = new FakeTransport(self::json([
+            'ok' => true,
+            'pageCount' => 1,
+            'pages' => [['number' => 1, 'width' => 612, 'height' => 792, 'filled' => 0.5]],
+            'diagnostics' => [
+                ['code' => 'ignored_css', 'severity' => 'warning', 'pointer' => '', 'message' => 'float is ignored',
+                    'fix' => 'Use flexbox.'],
+            ],
+            'anchors' => [['id' => 'rent', 'page' => 1, 'x' => 72, 'y' => 96.5, 'width' => 468, 'height' => 14]],
+        ]));
+
+        $report = self::client($transport)->checkHtml('<h1 id="rent">Rent</h1>', [
+            'stylesheets' => ['h1 { float: left }'],
+            'images' => ['logo' => 'abc'],
+            'lang' => 'en',
+        ]);
+
+        self::assertSame('http://pressjet.test/v1/check', $transport->requests[0]->url);
+        self::assertSame([
+            'version' => 1,
+            'html' => '<h1 id="rent">Rent</h1>',
+            'stylesheets' => ['h1 { float: left }'],
+            'images' => ['logo' => 'YWJj'],
+            'lang' => 'en',
+        ], $transport->body());
+        self::assertTrue($report->ok);
+        self::assertTrue($report->diagnostics[0]->is(DiagnosticCode::IgnoredCss));
+        self::assertEquals([new Anchor('rent', 1, 72.0, 96.5, 468.0, 14.0)], $report->anchors);
+    }
+
+    public function testCheckWithoutAnchorsHasNone(): void
+    {
+        $transport = new FakeTransport(self::json(['ok' => true, 'pageCount' => 1, 'pages' => [], 'diagnostics' => []]));
+
+        self::assertSame([], self::client($transport)->check(Fixtures::invoice())->anchors);
+        self::assertSame(['version', 'layout'], array_keys($transport->body()));
+    }
+
+    public function testCheckRefusesAMalformedAnchor(): void
+    {
+        $transport = new FakeTransport(self::json([
+            'ok' => true,
+            'pageCount' => 1,
+            'pages' => [],
+            'diagnostics' => [],
+            'anchors' => [['id' => 'rent', 'page' => '1', 'x' => 0, 'y' => 0, 'width' => 0, 'height' => 0]],
+        ]));
+
+        $this->expectException(UnexpectedResponseException::class);
+        $this->expectExceptionMessage('The answer has no valid "page"');
+
+        self::client($transport)->check(Fixtures::invoice());
     }
 
     public function testGenerateSendsTheDocumentAndReturnsBytes(): void

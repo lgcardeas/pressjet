@@ -208,6 +208,17 @@ const (
 	DiagnosticStrandedHeading = "stranded_heading"
 	// DiagnosticLowResolutionImage is an image drawn larger than its pixels allow.
 	DiagnosticLowResolutionImage = "low_resolution_image"
+	// DiagnosticFontSubstituted is a font family that lacks the weight or style asked for, or a
+	// family that is not available.
+	DiagnosticFontSubstituted = "font_substituted"
+	// DiagnosticInvalidRequest is an HTML request field that is unknown or malformed.
+	DiagnosticInvalidRequest = "invalid_request"
+	// DiagnosticIgnoredCSS is CSS the print profile cannot honour; it is left out.
+	DiagnosticIgnoredCSS = "ignored_css"
+	// DiagnosticIgnoredHTML is HTML that is not rendered, such as scripts.
+	DiagnosticIgnoredHTML = "ignored_html"
+	// DiagnosticMissingResource is an image, style sheet or font file that is not attached.
+	DiagnosticMissingResource = "missing_resource"
 )
 
 // Severities of a [Diagnostic].
@@ -257,7 +268,20 @@ type CheckedPage struct {
 	Filled float64 `json:"filled"`
 }
 
-// CheckResult is the answer of [Client.Check]: what is wrong with a document's layout.
+// Anchor is where a node with an [Properties].ID was placed: the first page it appears on and
+// its box there, in points from the page's top left corner.
+type Anchor struct {
+	ID string `json:"id"`
+	// Page counts from 1.
+	Page   int     `json:"page"`
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Width  float64 `json:"width"`
+	Height float64 `json:"height"`
+}
+
+// CheckResult is the answer of [Client.Check] and [Client.CheckHTML]: what is wrong with a
+// document's layout.
 type CheckResult struct {
 	// OK is true when no diagnostic is an error.
 	OK bool `json:"ok"`
@@ -265,6 +289,8 @@ type CheckResult struct {
 	PageCount   int           `json:"pageCount"`
 	Pages       []CheckedPage `json:"pages"`
 	Diagnostics []Diagnostic  `json:"diagnostics"`
+	// Anchors are where the nodes with an id were placed; empty when no node has one.
+	Anchors []Anchor `json:"anchors,omitempty"`
 	// Dropped counts the problems found beyond the 50 listed.
 	Dropped int `json:"dropped,omitempty"`
 }
@@ -314,41 +340,120 @@ type HealthStatus struct {
 	Version string `json:"version"`
 }
 
-// Generate renders a document to PDF.
-func (c *Client) Generate(ctx context.Context, doc *Node) ([]byte, error) {
-	return c.send(ctx, http.MethodPost, "/v1/generate", map[string]any{
-		"version": protocolVersion, "layout": doc,
-	})
+// Font is a TrueType or OpenType face sent with a request, through [WithFonts] or
+// [HTMLOptions].Fonts. Faces whose license forbids embedding are refused.
+type Font struct {
+	// Family is the name fontFamily uses; empty means the family the file names.
+	Family string `json:"family,omitempty"`
+	// Weight is from 1 to 1000; 0 means the weight the file names.
+	Weight int `json:"weight,omitempty"`
+	// Style is normal, italic or oblique; empty means the style the file names.
+	Style FontStyle `json:"style,omitempty"`
+	// Src is the font file's bytes, base64-encoded for you.
+	Src []byte `json:"src"`
 }
 
-// HTMLOptions configures the isolated HTML renderer. Images contain raw PNG or JPEG bytes.
+// CallOption adds an optional field to the request of [Client.Generate], [Client.Preview] or
+// [Client.Check].
+type CallOption func(*callOptions)
+
+type callOptions struct {
+	fonts []Font
+}
+
+// WithFonts sends faces the document may name in fontFamily, besides the fonts the server
+// embeds and installs. A request takes at most 32.
+func WithFonts(fonts ...Font) CallOption {
+	return func(o *callOptions) { o.fonts = append(o.fonts, fonts...) }
+}
+
+// documentBody is the body of a request that sends a document as its layout.
+func documentBody(doc any, opts []CallOption) map[string]any {
+	body := map[string]any{"version": protocolVersion, "layout": doc}
+	var call callOptions
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&call)
+		}
+	}
+	if len(call.fonts) > 0 {
+		body["fonts"] = call.fonts
+	}
+	return body
+}
+
+// Generate renders a document to PDF.
+func (c *Client) Generate(ctx context.Context, doc *Node, opts ...CallOption) ([]byte, error) {
+	return c.send(ctx, http.MethodPost, "/v1/generate", documentBody(doc, opts))
+}
+
+// HTML engines for [HTMLOptions].Engine.
+const (
+	// EngineNative compiles the HTML and CSS into a document and renders it like
+	// [Client.Generate]. It is the default.
+	EngineNative = "native"
+	// EngineReference uses the server's optional reference service, which answers
+	// [CodeHtmlNotConfigured] when the server has none.
+	EngineReference = "reference"
+)
+
+// Print profiles for [HTMLOptions].Profile.
+const (
+	ProfileStandard = "standard"
+	// ProfilePDFUA1 needs semantic HTML, a title and a language.
+	ProfilePDFUA1 = "pdf-ua-1"
+	// ProfilePDFA2B needs a creation date.
+	ProfilePDFA2B = "pdf-a-2b"
+)
+
+// HTMLOptions configures the HTML printer. Images contain raw PNG or JPEG bytes; no URL is
+// fetched.
 type HTMLOptions struct {
 	Stylesheets []string          `json:"stylesheets,omitempty"`
 	Images      map[string][]byte `json:"images,omitempty"`
 	OmitImages  []string          `json:"omitImages,omitempty"`
-	Profile     string            `json:"profile,omitempty"`
-	FontFamily  string            `json:"fontFamily,omitempty"`
+	// Profile is one of the Profile constants; the server default is [ProfileStandard].
+	Profile string `json:"profile,omitempty"`
+	// Conformance lists the standards the PDF is written to and validated against.
+	Conformance Conformance `json:"conformance,omitempty"`
+	// Created is when the document was made, ISO 8601; PDF/A-2b needs it.
+	Created string `json:"created,omitempty"`
+	// Lang is the document's language when the HTML has no lang attribute.
+	Lang string `json:"lang,omitempty"`
+	// FontFamily is the default family when the CSS names none.
+	FontFamily string `json:"fontFamily,omitempty"`
+	// Fonts are faces the CSS may name, besides the fonts the server embeds and installs.
+	Fonts []Font `json:"fonts,omitempty"`
+	// Engine is [EngineNative] (the server default) or [EngineReference]. [Client.CheckHTML]
+	// does not send it: the report always describes the native engine.
+	Engine string `json:"engine,omitempty"`
 }
 
-// HTML prints populated HTML. opts may be nil.
-func (c *Client) HTML(ctx context.Context, html string, opts *HTMLOptions) ([]byte, error) {
-	body := struct {
+// htmlBody is the body of a request that sends HTML.
+func htmlBody(html string, opts *HTMLOptions) any {
+	return struct {
 		*HTMLOptions
 		Version int    `json:"version"`
 		HTML    string `json:"html"`
 	}{opts, protocolVersion, html}
-	return c.send(ctx, http.MethodPost, "/v1/html", body)
 }
 
-// Preview renders a document and returns the PDF with one PNG per page. opts may be nil.
-func (c *Client) Preview(ctx context.Context, doc *Node, opts *RasterOptions) (*PreviewResult, error) {
+// HTML prints populated HTML. opts may be nil.
+func (c *Client) HTML(ctx context.Context, html string, opts *HTMLOptions) ([]byte, error) {
+	return c.send(ctx, http.MethodPost, "/v1/html", htmlBody(html, opts))
+}
+
+// Preview renders a document and returns the PDF with one PNG per page. raster may be nil.
+func (c *Client) Preview(ctx context.Context, doc *Node, raster *RasterOptions,
+	opts ...CallOption,
+) (*PreviewResult, error) {
 	var answer struct {
 		rasterAnswer
 		PDFBase64 string `json:"pdfBase64"`
 	}
-	err := c.sendJSON(ctx, http.MethodPost, "/v1/preview", map[string]any{
-		"version": protocolVersion, "layout": doc, "options": rasterOptions(opts),
-	}, &answer)
+	body := documentBody(doc, opts)
+	body["options"] = rasterOptions(raster)
+	err := c.sendJSON(ctx, http.MethodPost, "/v1/preview", body, &answer)
 	if err != nil {
 		return nil, err
 	}
@@ -367,16 +472,32 @@ func (c *Client) Preview(ctx context.Context, doc *Node, opts *RasterOptions) (*
 // its place as a JSON Pointer and a stated fix. A document that cannot be rendered is a report
 // whose OK is false, not an error, so doc may be any JSON value: a [*Node], a map, or the
 // [json.RawMessage] a model wrote.
-func (c *Client) Check(ctx context.Context, doc any) (*CheckResult, error) {
+func (c *Client) Check(ctx context.Context, doc any, opts ...CallOption) (*CheckResult, error) {
+	return c.check(ctx, documentBody(doc, opts))
+}
+
+// CheckHTML reports what is wrong with the layout of populated HTML, as [Client.HTML] would
+// print it with the native engine: the HTML compiler's findings (CSS left out, HTML not
+// rendered, missing resources, unknown request fields) come first, then the layout's. opts may
+// be nil; its Engine is not sent.
+func (c *Client) CheckHTML(ctx context.Context, html string, opts *HTMLOptions) (*CheckResult, error) {
+	if opts != nil && opts.Engine != "" {
+		native := *opts
+		native.Engine = ""
+		opts = &native
+	}
+	return c.check(ctx, htmlBody(html, opts))
+}
+
+// check posts a body to /v1/check and reads the layout report.
+func (c *Client) check(ctx context.Context, body any) (*CheckResult, error) {
 	var answer struct {
 		CheckResult
 		OK          *bool         `json:"ok"`
 		Pages       []CheckedPage `json:"pages"`
 		Diagnostics []Diagnostic  `json:"diagnostics"`
 	}
-	err := c.sendJSON(ctx, http.MethodPost, "/v1/check", map[string]any{
-		"version": protocolVersion, "layout": doc,
-	}, &answer)
+	err := c.sendJSON(ctx, http.MethodPost, "/v1/check", body, &answer)
 	if err != nil {
 		return nil, err
 	}

@@ -17,6 +17,7 @@ from typing import TypeAlias, cast
 from ._types import (
     BlockNode,
     BlockProperties,
+    Conformance,
     DocumentNode,
     DocumentProperties,
     ImageNode,
@@ -24,6 +25,7 @@ from ._types import (
     PageNode,
     PageProperties,
     PageSize,
+    Role,
     Style,
     TextContent,
     TextNode,
@@ -57,13 +59,29 @@ def document(
     *pages: PageChild,
     title: str | None = None,
     author: str | None = None,
+    lang: str | None = None,
+    created: str | None = None,
+    conformance: Conformance | Sequence[Conformance] | None = None,
 ) -> DocumentNode:
-    """The root node. Holds one or more pages; each page may flow onto several."""
+    """The root node. Holds one or more pages; each page may flow onto several.
+
+    ``lang`` is a language tag such as ``"en"`` or ``"es-MX"`` (needed for PDF/UA-1),
+    ``created`` an ISO 8601 date-time (needed for PDF/A-2b), and ``conformance`` one standard or
+    a sequence of them, sent as a list.
+    """
     properties: DocumentProperties = {}
     if title is not None:
         properties["title"] = title
     if author is not None:
         properties["author"] = author
+    if lang is not None:
+        properties["lang"] = lang
+    if created is not None:
+        properties["created"] = created
+    if conformance is not None:
+        properties["conformance"] = (
+            conformance if isinstance(conformance, str) else list(conformance)
+        )
     children = [cast(PageNode, node) for node in _nodes(pages, frozenset({"page"}), "document")]
     return {"type": "document", "properties": properties, "children": children}
 
@@ -73,7 +91,11 @@ def page(
     size: PageSize | None = None,
     style: Style | None = None,
 ) -> PageNode:
-    """A page template. Content that does not fit continues on new pages of the same size."""
+    """A page template. Content that does not fit continues on new pages of the same size.
+
+    ``size`` is ``"LETTER"`` (the default), ``"A4"``, ``"LEGAL"`` or ``"A5"``, optionally followed
+    by ``landscape`` or ``portrait``, or a width and a height such as ``"210mm 297mm"``.
+    """
     properties: PageProperties = {}
     if size is not None:
         properties["size"] = size
@@ -89,16 +111,26 @@ def view(
     wrap: bool | None = None,
     break_: bool | None = None,
     keep_together: bool | None = None,
+    keep_with_next: bool | None = None,
+    role: Role | None = None,
+    level: int | None = None,
+    alt: str | None = None,
+    id: str | None = None,
 ) -> ViewNode:
     """A flexbox container, like a ``div``.
 
     ``fixed`` repeats it on every page the parent spans, ``wrap=False`` keeps it on one page and
     ``break_=True`` starts it on a new page (``break`` is a Python keyword).
+    ``keep_with_next=True`` allows no page break before the next node. ``role``, ``level`` (of a
+    heading, 1 to 6) and ``alt`` tag it for PDF/UA; ``id`` names it in the layout report's
+    anchors and as a named destination in the PDF.
     """
     properties: ViewProperties = {}
     if keep_together is not None:
         properties["keepTogether"] = keep_together
-    _set_block_properties(properties, style, fixed, wrap, break_)
+    if level is not None:
+        properties["level"] = level
+    _set_block_properties(properties, style, fixed, wrap, break_, keep_with_next, role, alt, id)
     return {"type": "view", "properties": properties, "children": _blocks(children, "view")}
 
 
@@ -108,10 +140,24 @@ def text(
     fixed: bool | None = None,
     wrap: bool | None = None,
     break_: bool | None = None,
+    keep_together: bool | None = None,
+    keep_with_next: bool | None = None,
+    role: Role | None = None,
+    level: int | None = None,
+    alt: str | None = None,
+    id: str | None = None,
 ) -> TextNode:
-    """A paragraph. Strings are its text; nested text nodes are spans with their own style."""
+    """A paragraph. Strings are its text; nested text nodes are spans with their own style.
+
+    ``keep_together=True`` keeps it on one page when it fits; the other properties are as for
+    ``view``.
+    """
     properties: TextProperties = {}
-    _set_block_properties(properties, style, fixed, wrap, break_)
+    if keep_together is not None:
+        properties["keepTogether"] = keep_together
+    if level is not None:
+        properties["level"] = level
+    _set_block_properties(properties, style, fixed, wrap, break_, keep_with_next, role, alt, id)
     return {"type": "text", "properties": properties, "children": list(_text_content(children))}
 
 
@@ -122,14 +168,19 @@ def image(
     fixed: bool | None = None,
     wrap: bool | None = None,
     break_: bool | None = None,
+    keep_with_next: bool | None = None,
+    role: Role | None = None,
+    alt: str | None = None,
+    id: str | None = None,
 ) -> ImageNode:
     """A PNG or JPEG image, never split across pages.
 
     ``src`` is the image's bytes (encoded as base64 here), or a string that is already base64
     or a ``data:`` URL and is passed through unchanged. Images are never fetched from a network.
+    ``alt`` is its alternative text; the other properties are as for ``view``.
     """
     properties: ImageProperties = {"src": encode_binary(src)}
-    _set_block_properties(properties, style, fixed, wrap, break_)
+    _set_block_properties(properties, style, fixed, wrap, break_, keep_with_next, role, alt, id)
     return {"type": "image", "properties": properties, "children": []}
 
 
@@ -164,6 +215,10 @@ def _set_block_properties(
     fixed: bool | None,
     wrap: bool | None,
     break_: bool | None,
+    keep_with_next: bool | None,
+    role: Role | None,
+    alt: str | None,
+    id: str | None,
 ) -> None:
     if fixed is not None:
         properties["fixed"] = fixed
@@ -171,6 +226,14 @@ def _set_block_properties(
         properties["wrap"] = wrap
     if break_ is not None:
         properties["break"] = break_
+    if keep_with_next is not None:
+        properties["keepWithNext"] = keep_with_next
+    if role is not None:
+        properties["role"] = role
+    if alt is not None:
+        properties["alt"] = alt
+    if id is not None:
+        properties["id"] = id
     if style is not None:
         properties["style"] = style
 

@@ -9,6 +9,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -461,5 +463,134 @@ func TestHTMLImageAttachment(t *testing.T) {
 	pdf, err := client.HTML(context.Background(), "<p>Hi</p>", &HTMLOptions{Images: map[string][]byte{"logo": []byte("abc")}})
 	if err != nil || string(pdf) != "pdf" {
 		t.Fatalf("HTML returned %q, %v", pdf, err)
+	}
+}
+
+// sameJSON reports whether value marshals to the JSON want, ignoring key order and escaping.
+func sameJSON(t *testing.T, value any, want string) bool {
+	t.Helper()
+	data, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got, expected any
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(want), &expected); err != nil {
+		t.Fatalf("bad expectation %s: %v", want, err)
+	}
+	return reflect.DeepEqual(got, expected)
+}
+
+// recordBodies answers every request with answer and keeps each request's path and body.
+func recordBodies(t *testing.T, answer string) (*Client, map[string]map[string]any) {
+	t.Helper()
+	bodies := map[string]map[string]any{}
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("%s: %v", r.URL.Path, err)
+		}
+		bodies[r.URL.Path] = body
+		_, _ = io.WriteString(w, answer)
+	})
+	return client, bodies
+}
+
+func TestFontsAreSentWithDocuments(t *testing.T) {
+	client, bodies := recordBodies(t, `{"ok":true,"pageCount":1,"pages":[],"diagnostics":[],`+
+		`"pdfBase64":"JVBERg==","totalPages":0}`)
+	ctx := context.Background()
+	doc := Document(DocumentProps{})
+	brand := WithFonts(
+		Font{Family: "Brand", Weight: 700, Style: FontStyleItalic, Src: []byte("abc")},
+		Font{Src: []byte{1, 2, 3}},
+	)
+	if _, err := client.Generate(ctx, doc, brand); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Preview(ctx, doc, &RasterOptions{Scale: 2}, brand); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Check(ctx, doc, brand, nil); err != nil {
+		t.Fatal(err)
+	}
+	want := `[{"family":"Brand","weight":700,"style":"italic","src":"YWJj"},{"src":"AQID"}]`
+	for _, path := range []string{"/v1/generate", "/v1/preview", "/v1/check"} {
+		if !sameJSON(t, bodies[path]["fonts"], want) || bodies[path]["layout"] == nil {
+			t.Errorf("%s sent %v", path, bodies[path])
+		}
+	}
+	if options := bodies["/v1/preview"]["options"].(map[string]any); options["scale"] != float64(2) {
+		t.Errorf("preview options %v", options)
+	}
+
+	if _, err := client.Generate(ctx, doc); err != nil {
+		t.Fatal(err)
+	}
+	if _, sent := bodies["/v1/generate"]["fonts"]; sent {
+		t.Errorf("fonts sent without WithFonts: %v", bodies["/v1/generate"])
+	}
+}
+
+func TestHTMLSendsPrintSettings(t *testing.T) {
+	client, bodies := recordBodies(t, "%PDF")
+	_, err := client.HTML(context.Background(), "<p>Lease</p>", &HTMLOptions{
+		Profile: ProfilePDFA2B, Conformance: Conformance{StandardPDFA2B, StandardPDFUA1},
+		Created: "2026-11-01T09:00:00Z", Lang: "en", FontFamily: "Brand",
+		Fonts: []Font{{Family: "Brand", Src: []byte("abc")}}, Engine: EngineReference,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"version":1,"html":"<p>Lease</p>","profile":"pdf-a-2b",` +
+		`"conformance":["pdf-a-2b","pdf-ua-1"],"created":"2026-11-01T09:00:00Z","lang":"en",` +
+		`"fontFamily":"Brand","fonts":[{"family":"Brand","src":"YWJj"}],"engine":"reference"}`
+	if !sameJSON(t, bodies["/v1/html"], want) {
+		t.Fatalf("sent %v\nwant %s", bodies["/v1/html"], want)
+	}
+}
+
+func TestCheckHTMLReadsAReportWithAnchors(t *testing.T) {
+	client, bodies := recordBodies(t, `{"ok":false,"pageCount":1,
+		"pages":[{"number":1,"width":612,"height":792,"filled":0.5}],
+		"diagnostics":[
+		 {"code":"missing_resource","severity":"error","pointer":"","message":"no logo",
+		  "fix":"Attach it."},
+		 {"code":"ignored_css","severity":"warning","pointer":"","message":"float",
+		  "fix":"Use flexbox."}],
+		"anchors":[{"id":"terms","page":1,"x":72,"y":90.5,"width":468,"height":14}]}`)
+	options := &HTMLOptions{
+		Stylesheets: []string{"p { color: red }"}, Profile: ProfilePDFUA1, Lang: "en",
+		Engine: EngineReference,
+	}
+	report, err := client.CheckHTML(context.Background(), "<p id=terms>Terms</p>", options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := bodies["/v1/check"]
+	if body["version"] != float64(1) || body["html"] != "<p id=terms>Terms</p>" ||
+		body["profile"] != "pdf-ua-1" || body["lang"] != "en" || body["layout"] != nil {
+		t.Fatalf("sent %v", body)
+	}
+	if _, sent := body["engine"]; sent || options.Engine != EngineReference {
+		t.Fatalf("engine sent %v, caller's options now %+v", body["engine"], options)
+	}
+	if report.OK || len(report.Diagnostics) != 2 ||
+		report.Diagnostics[0].Code != DiagnosticMissingResource ||
+		report.Diagnostics[1].Code != DiagnosticIgnoredCSS || len(report.Errors()) != 1 {
+		t.Fatalf("unexpected report %+v", report)
+	}
+	want := []Anchor{{ID: "terms", Page: 1, X: 72, Y: 90.5, Width: 468, Height: 14}}
+	if !slices.Equal(report.Anchors, want) {
+		t.Fatalf("anchors %+v, want %+v", report.Anchors, want)
+	}
+
+	if _, err := client.CheckHTML(context.Background(), "<p>Hi</p>", nil); err != nil {
+		t.Fatal(err)
+	}
+	if !sameJSON(t, bodies["/v1/check"], `{"version":1,"html":"<p>Hi</p>"}`) {
+		t.Fatalf("sent %v", bodies["/v1/check"])
 	}
 }

@@ -5,7 +5,8 @@ declare(strict_types=1);
 namespace Pressjet;
 
 /**
- * The answer of {@see Client::check()}: what is wrong with a document's layout.
+ * The answer of {@see Client::check()} and {@see Client::checkHtml()}: what is wrong with a
+ * document's layout.
  */
 final class Check
 {
@@ -15,6 +16,7 @@ final class Check
      * @param list<CheckedPage> $pages
      * @param list<Diagnostic> $diagnostics At most 50.
      * @param int $dropped Problems found beyond the 50 listed.
+     * @param list<Anchor> $anchors Where each node with an `id` was placed.
      */
     public function __construct(
         public readonly bool $ok,
@@ -22,6 +24,7 @@ final class Check
         public readonly array $pages,
         public readonly array $diagnostics,
         public readonly int $dropped = 0,
+        public readonly array $anchors = [],
     ) {
     }
 

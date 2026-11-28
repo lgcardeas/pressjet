@@ -7,6 +7,7 @@ No browser, no network, no PDF library.
 pressjet render doc.json -o out.pdf        # writes the PDF, prints the layout report
 pressjet render doc.json -o out.pdf --png page --scale 0.6 --pages 1,3   # also page-1.png, page-3.png
 pressjet check doc.json                    # the report only; exit 1 when it has errors
+pressjet render page.html -o out.pdf       # print HTML and CSS with the same engine
 ```
 
 The report is one line when all is well (`out.pdf: 4 pages, no layout problems`). Otherwise each
@@ -45,11 +46,11 @@ empty. Unknown keys are refused, never ignored.
 
 | Node | Properties | Children |
 | --- | --- | --- |
-| `document` | `title`, `author` | `page` |
-| `page` | `size` (`LETTER` default, `A4`, `LEGAL`, `A5`; portrait only), `style` | `view`, `text`, `image` |
-| `view` | `style`, `fixed`, `wrap`, `break`, `keepTogether` | `view`, `text`, `image` |
-| `text` | `style`, `fixed`, `wrap`, `break`, `pageNumberText` | strings and nested `text` (spans) |
-| `image` | `src` (a PNG or JPEG file path, or base64), `style`, `fixed`, `break` | none |
+| `document` | `title`, `author`, `lang`, `created`, `conformance` | `page` |
+| `page` | `size` (`LETTER` default, `A4`, `LEGAL`, `A5`, `A4 landscape`, `"210mm 297mm"`), `style` | `view`, `text`, `image` |
+| `view` | `style`, `fixed`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `role`, `id` | `view`, `text`, `image` |
+| `text` | `style`, `fixed`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `pageNumberText`, `role`, `level`, `id` | strings and nested `text` (spans) |
+| `image` | `src` (a PNG or JPEG file path, or base64), `style`, `fixed`, `break`, `alt`, `id` | none |
 
 A `page` is a template: content that does not fit flows onto more pages of the same size and
 padding. Use the page's `padding` as the margins.
@@ -57,7 +58,10 @@ padding. Use the page's `padding` as the margins.
 ## Rules that prevent most mistakes
 
 - **Set `fontSize` on the page** (10 or 11). The default is 18. Text inherits `fontSize`,
-  `fontFamily`, `fontWeight`, `color`, `lineHeight`, `textAlign` from its ancestors.
+  `fontFamily`, `fontWeight`, `fontStyle`, `color`, `lineHeight`, `textAlign`, `orphans` and
+  `widows` from its ancestors.
+- For flowing documents (letters, contracts, reports) set `"display": "block"` on the page:
+  children stack and fill the width and vertical margins collapse, as in HTML.
 - `lineHeight` is a multiple of the font size (`1.4`) and is inherited as a multiple, so one
   value on the page suits headings and body text alike.
 - A `view` is a flex container, **column by default**. Use `flexDirection: "row"` for columns
@@ -67,17 +71,21 @@ padding. Use the page's `padding` as the margins.
 - Strings go only inside `text`. Use `"\n"` for a line break.
 - Numbers are points (72 per inch). Strings may use `mm`, `cm`, `in`, `%`.
 - Colors are CSS colors: `"#1a1a1a"`, `"rgb(0,0,0)"`, names.
-- Fonts: `Helvetica` (default), `Times-Roman`, `Courier`, `Archivo`. Regular and bold only
-  (`fontWeight: "bold"`); no italic, underline, links or vector drawing. Latin, Greek,
-  Cyrillic, arrows, math and technical symbols and check marks are covered; emoji, CJK, Arabic
-  and Hebrew are not.
+- Fonts: `Helvetica` (default), `Times-Roman`, `Courier`, `Archivo`, or a list such as
+  `"Brand, Archivo, sans-serif"`; regular, bold and `fontStyle: "italic"`, `textDecoration:
+  "underline"`. Your own faces go in the request's `fonts` (`[{ "family", "src" }]`, `src` a
+  .ttf path or base64). No links or vector drawing. Latin, Greek, Cyrillic, arrows, math and
+  technical symbols and check marks are covered; emoji, CJK, Arabic and Hebrew are not.
 - Draw a rule as a view: `{ "height": 1, "backgroundColor": "#cccccc" }`.
 
 ## Pagination
 
 - `"break": true` starts the node on a new page.
-- `"wrap": false` keeps a node whole: it moves to the next page instead of splitting. Put a
-  heading and the block it introduces in one `view` with `wrap: false`.
+- `"wrap": false` keeps a node whole: it moves to the next page instead of splitting.
+- **`"keepWithNext": true` on every heading** keeps it with the first lines of what follows.
+  Do not wrap a heading and its whole paragraph in a `wrap: false` view: that wastes pages.
+- `orphans` and `widows` (styles, default 2) set the fewest lines of a paragraph on each side
+  of a page break; 3 suits contracts.
 - Set `"keepTogether": true` on a signature section to move it whole when it fits on a fresh
   page. Taller sections flow across pages. Use `"wrap": false` on each signer. An empty view
   with `height: 52` and `borderBottomWidth: 0.75` draws a signature line. Use `borderWidth`
@@ -96,21 +104,32 @@ Footer on every page (leave room for it with the page's `paddingBottom`):
 ## Styles
 
 ```text
-Layout   flexDirection flexWrap justifyContent alignItems alignSelf flex gap
+Layout   display (flex, block) flexDirection flexWrap justifyContent alignItems alignSelf flex gap
 Box      width height minWidth minHeight maxWidth maxHeight
          padding paddingTop paddingRight paddingBottom paddingLeft paddingVertical paddingHorizontal
-         margin marginTop marginRight marginBottom marginLeft        (margin: "8 16" is vertical, horizontal)
-         position (relative, absolute) top right bottom left
-Border   borderWidth ("1 solid #dddddd") borderColor borderStyle (solid, dashed, dotted)
-         borderTopWidth borderTopColor borderBottomWidth borderBottomColor borderRadius
+         margin marginTop marginRight marginBottom marginLeft marginVertical marginHorizontal
+         boxSizing position (relative, absolute) top right bottom left transform transformOrigin
+Border   borderWidth ("1 solid #dddddd") borderColor borderStyle (solid, dashed, dotted, none)
+         borderTop borderRight borderBottom borderLeft (same shorthand), their Width/Color/Style
+         borderRadius
 Paint    backgroundColor opacity
-Text     fontFamily fontSize fontWeight color letterSpacing lineHeight textAlign (left, right, center, justify)
+Text     fontFamily fontSize fontWeight fontStyle textDecoration color letterSpacing lineHeight
+         textAlign (left, right, center, justify) orphans widows
 Image    objectFit (fill, contain, cover, none, scale-down) objectPosition
 ```
 
 `justifyContent`: flex-start, flex-end, center, space-between, space-around, space-evenly.
-`alignItems`: flex-start, flex-end, center, stretch, baseline. There are no left or right borders,
-no `marginVertical`, no `flexGrow`; the report names the replacement when you use one.
+`alignItems`: flex-start, flex-end, center, stretch, baseline. There is no `flexGrow`; the report names the replacement when you use one.
+
+## Structure, standards, anchors
+
+- `role: "heading"` with `level` on headings (they also become PDF bookmarks); `list`, `listItem`,
+  `table`, `row`, `headerCell`, `cell` where they apply; `alt` on images.
+- `"conformance": ["pdf-a-2b", "pdf-ua-1"]` on the document, with `title`, `lang` and `created`,
+  writes an archival, tagged PDF; the report says what is missing.
+- `"id": "sig:tenant"` on a signature line: the report's `anchors` give its page and box.
+- A draft watermark: a `fixed` text with `position: "absolute"`, `opacity: 0.15` and
+  `transform: "rotate(-35deg)"`, first among the page's children.
 
 ## Documents built from data
 
@@ -163,3 +182,4 @@ and the `fixed` header repeats on each page the table reaches.
 | `stranded_heading` | A heading sits at the bottom of a page, apart from its content. |
 | `low_resolution_image` | An image is drawn larger than its pixels allow. |
 | `ignored_value` | A style value that is not one of the allowed keywords or a color. |
+| `font_substituted` | A weight or style the font family lacks; it is approximated. |

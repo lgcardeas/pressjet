@@ -6,6 +6,7 @@
 
 import { decodeBase64 } from "./base64.js";
 import type {
+  Anchor,
   CheckedPage,
   CheckResult,
   Diagnostic,
@@ -131,6 +132,20 @@ function readDiagnostic(value: unknown, requestId: string): Diagnostic {
   return diagnostic;
 }
 
+function readAnchor(value: unknown, requestId: string): Anchor {
+  if (!isRecord(value)) {
+    throw unexpected("an anchor is not an object", requestId);
+  }
+  return {
+    id: stringField(value, "id", requestId),
+    page: numberField(value, "page", requestId),
+    x: numberField(value, "x", requestId),
+    y: numberField(value, "y", requestId),
+    width: numberField(value, "width", requestId),
+    height: numberField(value, "height", requestId),
+  };
+}
+
 /** Reads a layout report. */
 export function readCheck(value: unknown, requestId: string): CheckResult {
   if (!isRecord(value) || !Array.isArray(value.pages) || !Array.isArray(value.diagnostics)) {
@@ -150,13 +165,17 @@ export function readCheck(value: unknown, requestId: string): CheckResult {
       filled: numberField(item, "filled", requestId),
     };
   });
-  return {
+  const report: CheckResult = {
     ok: value.ok,
     pageCount: numberField(value, "pageCount", requestId),
     pages,
     diagnostics: value.diagnostics.map((item: unknown) => readDiagnostic(item, requestId)),
     dropped: optionalNumber(value.dropped) ?? 0,
   };
+  if (Array.isArray(value.anchors)) {
+    report.anchors = value.anchors.map((item: unknown) => readAnchor(item, requestId));
+  }
+  return report;
 }
 
 function readLimits(value: unknown): ServerLimits | undefined {

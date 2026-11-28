@@ -2,6 +2,7 @@ package pressjet_test
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
@@ -39,6 +40,74 @@ func TestStyleValues(t *testing.T) {
 	}
 	assertJSONString(t, style, `{"width":"50%","height":"2cm","margin":"auto","padding":"4 8",`+
 		`"fontWeight":600,"lineHeight":1.4,"opacity":0}`)
+}
+
+func TestNewStyleValues(t *testing.T) {
+	style := &pressjet.Style{
+		Display: pressjet.DisplayBlock, BoxSizing: pressjet.BoxSizingContentBox,
+		MarginVertical: pressjet.Len("4 8"), MarginHorizontal: pressjet.Pt(6),
+		FontFamily: "Brand, Archivo, sans-serif", FontStyle: pressjet.FontStyleItalic,
+		TextDecoration: "underline line-through", Orphans: 3, Widows: 2,
+		BorderTop: pressjet.Len("1 solid #ddd"), BorderLeft: pressjet.Pt(0.5),
+		BorderRightWidth: pressjet.Pt(2), BorderLeftWidth: pressjet.Len("1mm"),
+		BorderRightColor: "#111", BorderLeftColor: "red",
+		BorderStyle: pressjet.BorderHidden, BorderTopStyle: pressjet.BorderNone,
+		BorderRightStyle: pressjet.BorderDashed, BorderBottomStyle: pressjet.BorderDotted,
+		BorderLeftStyle: pressjet.BorderSolid,
+		Transform:       "rotate(-30deg) scale(1.2)", TransformOrigin: "left top",
+	}
+	assertJSONString(t, style, `{"display":"block","boxSizing":"content-box",`+
+		`"marginVertical":"4 8","marginHorizontal":6,`+
+		`"fontFamily":"Brand, Archivo, sans-serif","fontStyle":"italic",`+
+		`"textDecoration":"underline line-through","orphans":3,"widows":2,`+
+		`"borderTop":"1 solid #ddd","borderLeft":0.5,"borderRightWidth":2,"borderLeftWidth":"1mm",`+
+		`"borderRightColor":"#111","borderLeftColor":"red","borderStyle":"hidden",`+
+		`"borderTopStyle":"none","borderRightStyle":"dashed","borderBottomStyle":"dotted",`+
+		`"borderLeftStyle":"solid","transform":"rotate(-30deg) scale(1.2)","transformOrigin":"left top"}`)
+}
+
+func TestDocumentAndStructureProperties(t *testing.T) {
+	doc := pressjet.Document(pressjet.DocumentProps{
+		Title: "Lease", Lang: "es-MX", Created: "2026-11-01T09:00:00Z",
+		Conformance: pressjet.Conformance{pressjet.StandardPDFA2B, pressjet.StandardPDFUA1},
+	}, pressjet.Page(pressjet.PageProps{Size: "A4 landscape"}))
+	assertJSONString(t, doc, `{"type":"document","properties":{"title":"Lease","lang":"es-MX",`+
+		`"created":"2026-11-01T09:00:00Z","conformance":["pdf-a-2b","pdf-ua-1"]},`+
+		`"children":[{"type":"page","properties":{"size":"A4 landscape"},"children":[]}]}`)
+
+	assertJSONString(t, pressjet.View(pressjet.ViewProps{
+		KeepWithNext: new(true), Role: pressjet.RoleFigure, Alt: "Floor plan", ID: "plan",
+	}), `{"type":"view","properties":{"keepWithNext":true,"role":"figure","alt":"Floor plan",`+
+		`"id":"plan"},"children":[]}`)
+	assertJSONString(t, pressjet.Text(pressjet.TextProps{
+		KeepWithNext: new(true), KeepTogether: new(false), Role: pressjet.RoleHeading, Level: 2,
+		ID: "terms",
+	}, "Terms"), `{"type":"text","properties":{"keepTogether":false,"keepWithNext":true,`+
+		`"role":"heading","level":2,"id":"terms"},"children":["Terms"]}`)
+	assertJSONString(t, pressjet.Image(pressjet.ImageProps{
+		Src: "AQID", KeepWithNext: new(false), Role: pressjet.RoleArtifact, ID: "logo",
+	}), `{"type":"image","properties":{"src":"AQID","keepWithNext":false,"role":"artifact",`+
+		`"id":"logo"},"children":[]}`)
+}
+
+func TestConformanceReadsOneStandardOrAList(t *testing.T) {
+	for input, want := range map[string]pressjet.Conformance{
+		`"pdf-a-2b"`:              {pressjet.StandardPDFA2B},
+		`["pdf-a-2b","pdf-ua-1"]`: {pressjet.StandardPDFA2B, pressjet.StandardPDFUA1},
+		`null`:                    nil,
+	} {
+		var got pressjet.Conformance
+		if err := json.Unmarshal([]byte(input), &got); err != nil {
+			t.Fatalf("%s: %v", input, err)
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("%s: got %v, want %v", input, got, want)
+		}
+	}
+	var wrong pressjet.Conformance
+	if err := json.Unmarshal([]byte(`7`), &wrong); err == nil {
+		t.Fatal("a number was read as conformance")
+	}
 }
 
 func TestImageSourceAndPageNumberDefaults(t *testing.T) {

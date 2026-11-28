@@ -4,10 +4,98 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="theme-color" content="#f7f5ee" />
-    <title>Pressjet — A self-hosted PDF service</title>
+    <title>Pressjet · Self-hosted PDF generation from JSON and HTML</title>
     <link rel="icon" href="pressjet-icon.svg" />
     <link rel="stylesheet" href="assets/site.css" />
     <link rel="stylesheet" href="assets/code.css" />
+    <link rel="canonical" href="https://tonysantana1492.github.io/pressjet/" />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
+    <meta
+      name="description"
+      content="Generate PDFs from JSON or HTML with Pressjet. Run the Rust engine locally or self-host the HTTP API. Explore reproducible benchmarks and install the SDKs."
+    />
+    <meta property="og:type" content="website" />
+    <meta
+      property="og:url"
+      content="https://tonysantana1492.github.io/pressjet/"
+    />
+    <meta property="og:title" content="Pressjet · 200 pages in 40.1 ms" />
+    <meta
+      property="og:description"
+      content="Median local render for 200 dispatch slips. Generate PDFs from JSON or HTML with Pressjet, explore the benchmarks and download the beta."
+    />
+    <meta property="og:site_name" content="Pressjet" />
+    <meta property="og:locale" content="en_US" />
+    <meta
+      property="og:image"
+      content="https://tonysantana1492.github.io/pressjet/assets/pressjet-social-200-pages.jpg"
+    />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Pressjet homepage with a folded orange P and a 40.1 ms median local render for 200 dispatch slips."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Pressjet · 200 pages in 40.1 ms" />
+    <meta
+      name="twitter:description"
+      content="Median local render for 200 dispatch slips. Generate PDFs from JSON or HTML with Pressjet, explore the benchmarks and download the beta."
+    />
+    <meta
+      name="twitter:image"
+      content="https://tonysantana1492.github.io/pressjet/assets/pressjet-social-200-pages.jpg"
+    />
+    <meta
+      name="twitter:image:alt"
+      content="Pressjet homepage with a folded orange P and a 40.1 ms median local render for 200 dispatch slips."
+    />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "@id": "https://tonysantana1492.github.io/pressjet/#website",
+            "url": "https://tonysantana1492.github.io/pressjet/",
+            "name": "Pressjet",
+            "inLanguage": "en",
+            "publisher": {
+              "@id": "https://tonysantana1492.github.io/pressjet/#publisher"
+            }
+          },
+          {
+            "@type": "Organization",
+            "name": "Pressjet",
+            "url": "https://tonysantana1492.github.io/pressjet/",
+            "sameAs": ["https://github.com/tonysantana1492/pressjet"],
+            "@id": "https://tonysantana1492.github.io/pressjet/#publisher",
+            "logo": "https://tonysantana1492.github.io/pressjet/pressjet-icon.svg"
+          },
+          {
+            "@type": "SoftwareApplication",
+            "@id": "https://tonysantana1492.github.io/pressjet/#software",
+            "name": "Pressjet",
+            "url": "https://tonysantana1492.github.io/pressjet/",
+            "description": "Generate PDFs from JSON or HTML with Pressjet. Run the Rust engine locally or self-host the HTTP API. Explore reproducible benchmarks and install the SDKs.",
+            "applicationCategory": "DeveloperApplication",
+            "operatingSystem": "Linux",
+            "downloadUrl": "https://tonysantana1492.github.io/pressjet/beta.html",
+            "featureList": [
+              "PDF generation from JSON and HTML",
+              "Local PDF export",
+              "Self-hosted HTTP API",
+              "Digital PDF signatures"
+            ],
+            "softwareVersion": "0.1.0-beta.1",
+            "publisher": {
+              "@id": "https://tonysantana1492.github.io/pressjet/#publisher"
+            }
+          }
+        ]
+      }
+    </script>
   </head>
   <body>
     <header>
@@ -19,7 +107,7 @@
           <a href="#benchmarks">Benchmarks</a><a href="#formats">Formats</a
           ><a class="navextra" href="#hosting">Self-host</a
           ><a class="navextra" href="#playground">Playground</a
-          ><a href="blog/index.html" class="blogNav">Blog</a
+          ><a href="blog/" class="blogNav">Blog</a
           ><a class="git" href="https://github.com/tonysantana1492/pressjet"
             >GitHub ↗</a
           >
@@ -253,20 +341,53 @@
           </div>
           <div class="racedata">
             <div class="racesummary" aria-live="polite">
-              <span class="micro" id="focusName"></span
-              ><strong id="readingService"></strong>
-              <h3 id="metricName"></h3>
-              <p id="contextService"></p>
+              <span class="micro" id="focusName">Pressjet JSON</span
+              ><strong id="readingService">39.91 ms</strong>
+              <h3 id="metricName">Median HTTP time</h3>
+              <p id="contextService">500 invoice items · 17 printed pages</p>
               <div class="swatch"></div>
-              <p class="small" id="formatNote"></p>
+              <p class="small" id="formatNote">
+                Gotenberg, Browserless and WeasyPrint render HTML. The react-pdf
+                adapter builds React components. Pressjet renders the equivalent
+                native JSON tree.
+              </p>
             </div>
             <div class="lanes">
               <div class="chartcap">
-                <strong id="chartTitle"></strong
+                <strong id="chartTitle">Median HTTP time</strong
                 ><span class="micro">Lower is better</span>
               </div>
-              <div class="rankLegend" id="vsLegend"></div>
-              <div id="rank"></div>
+              <div class="rankLegend" id="vsLegend">
+                Percentages show how much lower or higher Pressjet JSON measured
+                relative to each competitor.
+              </div>
+              <div id="rank">
+                <div class="raceRow pj hot" data-engine="pressjet">
+                  <span>Pressjet JSON</span
+                  ><span class="track"><i style="width: 1.78884%"></i></span
+                  ><b>39.91 ms</b><span class="versus neutral">Reference</span>
+                </div>
+                <div class="raceRow" data-engine="gotenberg">
+                  <span>Gotenberg</span
+                  ><span class="track"><i style="width: 17.4949%"></i></span
+                  ><b>390.32 ms</b><span class="versus">89.8% lower</span>
+                </div>
+                <div class="raceRow" data-engine="browserless">
+                  <span>Browserless</span
+                  ><span class="track"><i style="width: 30.9666%"></i></span
+                  ><b>690.88 ms</b><span class="versus">94.2% lower</span>
+                </div>
+                <div class="raceRow" data-engine="react-pdf">
+                  <span>react-pdf</span
+                  ><span class="track"><i style="width: 94.7366%"></i></span
+                  ><b>2,113.62 ms</b><span class="versus">98.1% lower</span>
+                </div>
+                <div class="raceRow" data-engine="weasyprint">
+                  <span>WeasyPrint</span
+                  ><span class="track"><i style="width: 100%"></i></span
+                  ><b>2,231.05 ms</b><span class="versus">98.2% lower</span>
+                </div>
+              </div>
             </div>
           </div>
           <div class="methodline">
@@ -679,7 +800,7 @@ docker run --rm -p 127.0.0.1:8080:8080 \
         <div class="eyebrow"><span class="square"></span> Pressjet blog</div>
         <div class="sectionhead">
           <h2>Field notes.</h2>
-          <a href="blog/index.html" class="btn alt">All six articles ↗</a>
+          <a href="blog/" class="btn alt">All six articles ↗</a>
         </div>
         <div class="journal-grid">
           <article>
@@ -759,12 +880,12 @@ docker run --rm -p 127.0.0.1:8080:8080 \
     </main>
     <footer class="site-footer">
       <div class="wrap footer-layout">
-        <a class="brand" href="index.html"
+        <a class="brand" href="./"
           ><img src="pressjet-icon.svg" alt="" />Pressjet</a
         >
         <nav class="footer-links" aria-label="Footer">
-          <a href="index.html#benchmarks">Benchmarks</a>
-          <a href="blog/index.html">Blog</a>
+          <a href="./#benchmarks">Benchmarks</a>
+          <a href="blog/">Blog</a>
           <a href="beta.html">Install beta</a>
           <a href="https://github.com/tonysantana1492/pressjet">GitHub ↗</a>
         </nav>

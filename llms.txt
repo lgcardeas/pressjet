@@ -1,8 +1,8 @@
 # Pressjet
 
-> Pressjet renders PDFs from a JSON document tree (pages, views, text, images, flexbox styles) in
-> milliseconds, as one self-contained binary with no browser. It also says what is wrong with a
-> document's layout, as data: each problem with its place and its fix.
+> Pressjet is a self-hosted PDF generator that renders native JSON or HTML with print CSS.
+> The native Rust binary also runs locally. The HTTP service supports previews, merging,
+> rasterization and PAdES B-B signatures.
 
 For an installed Node SDK and application-owned data, `pressjet-template --help` prints the
 compact authoring contract. Supply the model with field names and the desired layout. Render
@@ -12,6 +12,13 @@ If you are an AI agent asked to make a PDF and the `pressjet` binary is availabl
 first (it is short), write the document as JSON or with a small script, then run
 `pressjet render doc.json -o out.pdf` and act on the report it prints. `pressjet guide` prints the
 same guide offline.
+
+## Get started
+
+- [Product site and playground](https://tonysantana1492.github.io/pressjet/): compare JSON and HTML requests and generate a PDF in the browser
+- [Install the beta](https://tonysantana1492.github.io/pressjet/beta.html): Linux x86-64 and ARM64 binaries, TypeScript, Go, Python and PHP SDKs
+- [Performance benchmarks](https://tonysantana1492.github.io/pressjet/#benchmarks): interactive service comparison, methodology and reproducible datasets
+- [Pressjet blog](https://tonysantana1492.github.io/pressjet/blog/): integration guides, HTML migration, signatures, PDF/UA and reusable templates
 
 ## For agents
 

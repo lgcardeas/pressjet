@@ -65,6 +65,7 @@ Usage:
       --quiet                       Do not print the layout report
       --embedded-images-only        Read image data from the document only
   pressjet check <file> [--json]    Report layout problems without writing a PDF
+  pressjet compile <file.html>      Print the native document an HTML file compiles to
   pressjet guide                    Print the document format guide for people and AI agents
   pressjet keys new [options]       Make an API key and the line for the key file
       --id <name>                   The key's name in logs and limits (default: key)
@@ -110,6 +111,7 @@ fn main() {
                 2
             }
         },
+        ["compile", input] => report(read_request(input, false).map(|body| println!("{body}"))),
         ["guide"] => {
             println!("{}", GUIDE.trim_end());
             0
@@ -273,6 +275,64 @@ fn date_archival_document(body: &mut Value) {
     }
 }
 
+thread_local! {
+    /// What the HTML compiler reported for the document being read, for its layout report.
+    static COMPILED: std::cell::RefCell<Vec<Value>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Compiles an HTML request into a native one; its diagnostics join the layout report.
+fn compile_html(request: Value) -> Result<Value, String> {
+    let fields = request.as_object().ok_or("the request must be an object")?;
+    let families = pressjet_engine::font_families();
+
+    match pressjet_html::compile(fields, &families) {
+        Ok(compiled) => {
+            let mut body = compiled.body;
+
+            COMPILED.with(|found| *found.borrow_mut() = compiled.diagnostics.to_json());
+            date_archival_document(&mut body);
+
+            Ok(body)
+        }
+        Err(diagnostics) => {
+            let report = serde_json::json!({ "ok": false, "pageCount": 0, "pages": [], "diagnostics": diagnostics.to_json() });
+
+            Err(format!("the HTML cannot be rendered\n{}", report::text(&report, "html")))
+        }
+    }
+}
+
+/// The images and font files an HTML file names by a relative path, read from beside it.
+fn local_resources(html: &str, base: &Path) -> serde_json::Map<String, Value> {
+    let mut found = serde_json::Map::new();
+
+    for marker in ["src=\"", "src='", "url(\"", "url('", "url("] {
+        for (start, _) in html.match_indices(marker) {
+            let rest = &html[start + marker.len()..];
+            let end = rest.find(['"', '\'', ')']).unwrap_or(rest.len());
+            let name = rest[..end].trim();
+            let lowered = name.to_ascii_lowercase();
+            let local = !name.is_empty()
+                && !lowered.starts_with("data:")
+                && !lowered.contains("://")
+                && name.len() < 1024;
+            let wanted = IMAGE_EXTENSIONS.iter().any(|extension| lowered.ends_with(extension))
+                || lowered.ends_with(".ttf")
+                || lowered.ends_with(".otf");
+
+            if local
+                && wanted
+                && !found.contains_key(name)
+                && let Ok(bytes) = std::fs::read(base.join(name))
+            {
+                found.insert(name.to_owned(), Value::String(STANDARD.encode(bytes)));
+            }
+        }
+    }
+
+    found
+}
+
 /// Replaces the `src` of each request font that names a .ttf or .otf file with its bytes.
 fn attach_fonts(body: &mut Value, base: &Path) -> Result<(), String> {
     let Some(fonts) = body.get_mut("fonts").and_then(Value::as_array_mut) else { return Ok(()) };
@@ -305,8 +365,20 @@ fn read_request(input: &str, embedded_images_only: bool) -> Result<Value, String
         text = std::fs::read(input).map_err(|error| format!("cannot read {input}: {error}"))?;
     }
 
-    let value: Value =
-        serde_json::from_slice(&text).map_err(|error| format!("{input} is not JSON: {error}"))?;
+    let base = Path::new(input).parent().unwrap_or(Path::new(""));
+    let lowered = input.to_ascii_lowercase();
+    let value: Value = if lowered.ends_with(".html") || lowered.ends_with(".htm") {
+        let html = String::from_utf8(text).map_err(|_| format!("{input} is not UTF-8"))?;
+        let images = local_resources(&html, base);
+
+        serde_json::json!({ "version": 1, "html": html, "images": images })
+    } else {
+        serde_json::from_slice(&text).map_err(|error| format!("{input} is not JSON: {error}"))?
+    };
+
+    if value.get("html").is_some() {
+        return compile_html(value);
+    }
 
     // A bare document becomes the layout of a request body.
     let mut body = if value.get("version").is_some() {
@@ -314,8 +386,6 @@ fn read_request(input: &str, embedded_images_only: bool) -> Result<Value, String
     } else {
         serde_json::json!({ "version": 1, "layout": value })
     };
-
-    let base = Path::new(input).parent().unwrap_or(Path::new(""));
 
     if !embedded_images_only && let Some(layout) = body.get_mut("layout") {
         attach_images(layout, base)?;
@@ -336,8 +406,14 @@ fn layout_report(body: &Value) -> Result<Value, String> {
     let bytes =
         pressjet_engine::run(Operation::Check, request.to_string().as_bytes(), &LOCAL_LIMITS, None)
             .map_err(|error| error.message)?;
+    let mut report: Value = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
+    let compiled = COMPILED.with(|found| found.borrow().clone());
 
-    serde_json::from_slice(&bytes).map_err(|error| error.to_string())
+    if let Some(diagnostics) = report["diagnostics"].as_array_mut() {
+        diagnostics.splice(0..0, compiled);
+    }
+
+    Ok(report)
 }
 
 /// Reads a page list such as `1,3-5` into page numbers.

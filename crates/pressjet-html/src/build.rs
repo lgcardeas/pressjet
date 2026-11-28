@@ -1,0 +1,1608 @@
+//! From styled elements to Pressjet's native tree: blocks become views in block flow, runs of
+//! inline content become text with nested spans, and lists, tables, grids and page margin boxes
+//! become the views that lay them out the way a browser prints them.
+
+use std::collections::HashMap;
+
+use serde_json::{Map, Value, json};
+
+use crate::css::{self, Declared, Length, list_marker, tokens};
+use crate::diagnostics::Diagnostics;
+use crate::dom::{Child, Element};
+
+/// Properties every element takes from its parent unless it sets its own.
+const INHERITED: [&str; 16] = [
+    "color",
+    "font-family",
+    "font-size",
+    "font-style",
+    "font-weight",
+    "line-height",
+    "text-align",
+    "letter-spacing",
+    "text-transform",
+    "white-space",
+    "list-style-type",
+    "list-style-position",
+    "orphans",
+    "widows",
+    "visibility",
+    "direction",
+];
+
+/// Properties the compiler reads; any other is reported once as ignored.
+const KNOWN: [&str; 75] = [
+    "display",
+    "position",
+    "top",
+    "right",
+    "bottom",
+    "left",
+    "width",
+    "height",
+    "min-width",
+    "min-height",
+    "max-width",
+    "max-height",
+    "margin-top",
+    "margin-right",
+    "margin-bottom",
+    "margin-left",
+    "padding-top",
+    "padding-right",
+    "padding-bottom",
+    "padding-left",
+    "border-top-width",
+    "border-right-width",
+    "border-bottom-width",
+    "border-left-width",
+    "border-top-style",
+    "border-right-style",
+    "border-bottom-style",
+    "border-left-style",
+    "border-top-color",
+    "border-right-color",
+    "border-bottom-color",
+    "border-left-color",
+    "border-radius",
+    "background-color",
+    "color",
+    "opacity",
+    "font-family",
+    "font-size",
+    "font-style",
+    "font-weight",
+    "line-height",
+    "text-align",
+    "letter-spacing",
+    "text-transform",
+    "white-space",
+    "text-decoration-line",
+    "list-style-type",
+    "list-style-position",
+    "orphans",
+    "widows",
+    "visibility",
+    "break-before",
+    "break-after",
+    "break-inside",
+    "flex-direction",
+    "flex-wrap",
+    "justify-content",
+    "align-items",
+    "align-self",
+    "flex-grow",
+    "flex-shrink",
+    "flex-basis",
+    "row-gap",
+    "column-gap",
+    "grid-template-columns",
+    "border-collapse",
+    "border-spacing",
+    "box-sizing",
+    "transform",
+    "transform-origin",
+    "object-fit",
+    "object-position",
+    "direction",
+    "content",
+    "vertical-align",
+];
+
+/// Properties browsers apply that change nothing on a printed page.
+const HARMLESS: [&str; 21] = [
+    "cursor",
+    "outline",
+    "outline-color",
+    "outline-style",
+    "outline-width",
+    "user-select",
+    "pointer-events",
+    "transition",
+    "animation",
+    "-webkit-print-color-adjust",
+    "print-color-adjust",
+    "color-adjust",
+    "font-variant",
+    "font-kerning",
+    "text-rendering",
+    "-webkit-font-smoothing",
+    "-moz-osx-font-smoothing",
+    "table-layout",
+    "caption-side",
+    "empty-cells",
+    "word-wrap",
+];
+
+/// The cascaded and inherited style of one element.
+#[derive(Clone, Debug, Default)]
+pub struct Computed {
+    pub values: HashMap<String, String>,
+    /// Font size in points.
+    pub font_size: f32,
+}
+
+impl Computed {
+    pub fn get(&self, name: &str) -> Option<&str> {
+        self.values.get(name).map(String::as_str)
+    }
+
+    fn display(&self) -> &str {
+        self.get("display").unwrap_or("inline")
+    }
+}
+
+/// Font sizes of the CSS keywords, in points (`medium` is 16px).
+fn keyword_size(keyword: &str) -> Option<f32> {
+    Some(match keyword {
+        "xx-small" => 7.0,
+        "x-small" => 7.5,
+        "small" => 9.75,
+        "medium" => 12.0,
+        "large" => 13.5,
+        "x-large" => 18.0,
+        "xx-large" => 24.0,
+        "xxx-large" => 36.0,
+        _ => return None,
+    })
+}
+
+/// Resolves inheritance and font sizes, parents first (elements are in document order).
+pub fn compute(
+    elements: &[Element],
+    declared: &[HashMap<String, Declared>],
+    diagnostics: &mut Diagnostics,
+) -> Vec<Computed> {
+    let mut computed: Vec<Computed> = Vec::with_capacity(elements.len());
+    let mut ignored: Vec<String> = Vec::new();
+
+    for (index, element) in elements.iter().enumerate() {
+        let parent = element.parent.map(|parent| computed[parent].clone());
+        let parent_size = parent.as_ref().map_or(12.0, |parent| parent.font_size);
+        let root_size = computed.get(1).map_or(12.0, |root| root.font_size);
+        let mut values: HashMap<String, String> = HashMap::new();
+
+        if let Some(parent) = &parent {
+            for name in INHERITED {
+                if let Some(value) = parent.values.get(name) {
+                    values.insert(name.to_owned(), value.clone());
+                }
+            }
+        }
+
+        for (name, declaration) in &declared[index] {
+            let value = declaration.value.trim();
+
+            if value == "inherit" {
+                if let Some(value) = parent.as_ref().and_then(|parent| parent.values.get(name)) {
+                    values.insert(name.clone(), value.clone());
+                }
+
+                continue;
+            }
+
+            if matches!(value, "initial" | "unset" | "revert") {
+                values.remove(name);
+                continue;
+            }
+
+            if !KNOWN.contains(&name.as_str())
+                && !HARMLESS.contains(&name.as_str())
+                && !name.starts_with("--")
+            {
+                if !ignored.contains(name) {
+                    ignored.push(name.clone());
+                }
+
+                continue;
+            }
+
+            values.insert(name.clone(), value.to_owned());
+        }
+
+        let font_size = match declared[index].get("font-size").map(|declared| declared.value.trim())
+        {
+            Some("smaller") => parent_size / 1.2,
+            Some("larger") => parent_size * 1.2,
+            Some(size) => keyword_size(size).unwrap_or_else(|| {
+                match css::length(size, parent_size, root_size) {
+                    Some(Length::Points(points)) => points,
+                    Some(Length::Percent(percent)) => parent_size * percent / 100.0,
+                    _ => parent_size,
+                }
+            }),
+            None => parent_size,
+        };
+
+        values.insert("font-size".to_owned(), format!("{font_size}pt"));
+        computed.push(Computed { values, font_size });
+    }
+
+    for name in ignored {
+        diagnostics.warn(
+            "ignored_css",
+            format!("the property {name} has no effect in print and is ignored"),
+            "Remove it, or use a property the print profile reads.",
+        );
+    }
+
+    computed
+}
+
+/// Writes CSS values as native styles.
+struct Native<'a> {
+    style: Map<String, Value>,
+    computed: &'a Computed,
+    root_size: f32,
+}
+
+impl Native<'_> {
+    fn length(&self, value: &str) -> Option<Value> {
+        match css::length(value, self.computed.font_size, self.root_size)? {
+            Length::Points(points) => Some(json!(round(points))),
+            Length::Percent(percent) => Some(json!(format!("{}%", round(percent)))),
+            Length::Auto => Some(json!("auto")),
+        }
+    }
+
+    fn set_length(&mut self, css: &str, native: &str) {
+        if let Some(value) = self.computed.get(css).and_then(|value| self.length(value)) {
+            self.style.insert(native.to_owned(), value);
+        }
+    }
+
+    fn set(&mut self, native: &str, value: Value) {
+        self.style.insert(native.to_owned(), value);
+    }
+}
+
+fn round(value: f32) -> f32 {
+    (value * 1000.0).round() / 1000.0
+}
+
+fn border_width(value: &str, computed: &Computed, root: f32) -> f32 {
+    match value {
+        "thin" => 0.75,
+        "medium" => 2.25,
+        "thick" => 3.75,
+        other => match css::length(other, computed.font_size, root) {
+            Some(Length::Points(points)) => points,
+            _ => 0.0,
+        },
+    }
+}
+
+/// The color a `currentcolor` border or background means.
+fn color_of(value: &str, computed: &Computed) -> String {
+    if value.eq_ignore_ascii_case("currentcolor") {
+        computed.get("color").unwrap_or("#000000").to_owned()
+    } else {
+        value.to_owned()
+    }
+}
+
+/// The box and paint properties of an element as native styles, for a view or a text.
+fn box_style(computed: &Computed, root: f32, parent: Option<&Computed>) -> Map<String, Value> {
+    let mut native = Native { style: Map::new(), computed, root_size: root };
+
+    for side in ["top", "right", "bottom", "left"] {
+        let title = capitalize(side);
+
+        native.set_length(&format!("margin-{side}"), &format!("margin{title}"));
+        native.set_length(&format!("padding-{side}"), &format!("padding{title}"));
+
+        let style = computed.get(&format!("border-{side}-style")).unwrap_or("none");
+
+        if !matches!(style, "none" | "hidden") {
+            let width = computed.get(&format!("border-{side}-width")).unwrap_or("medium");
+            let width = border_width(width, computed, root);
+
+            if width > 0.0 {
+                let color = color_of(
+                    computed.get(&format!("border-{side}-color")).unwrap_or("currentcolor"),
+                    computed,
+                );
+                let style = match style {
+                    "dashed" => "dashed",
+                    "dotted" => "dotted",
+                    _ => "solid",
+                };
+
+                native.set(
+                    &format!("border{title}"),
+                    json!(format!("{} {style} {color}", round(width))),
+                );
+            }
+        }
+    }
+
+    for (css, key) in [
+        ("width", "width"),
+        ("height", "height"),
+        ("min-width", "minWidth"),
+        ("min-height", "minHeight"),
+        ("max-width", "maxWidth"),
+        ("max-height", "maxHeight"),
+        ("top", "top"),
+        ("right", "right"),
+        ("bottom", "bottom"),
+        ("left", "left"),
+        ("border-radius", "borderRadius"),
+    ] {
+        native.set_length(css, key);
+    }
+
+    if let Some(color) = computed.get("background-color").filter(|color| *color != "transparent") {
+        native.set("backgroundColor", json!(color_of(color, computed)));
+    }
+
+    if let Some(opacity) = computed.get("opacity").and_then(|value| value.parse::<f32>().ok()) {
+        native.set("opacity", json!(opacity));
+    }
+
+    if computed.get("visibility") == Some("hidden") {
+        native.set("opacity", json!(0));
+    }
+
+    if computed.get("box-sizing") != Some("border-box")
+        && (computed.get("width").is_some() || computed.get("height").is_some())
+    {
+        native.set("boxSizing", json!("content-box"));
+    }
+
+    if matches!(computed.get("position"), Some("absolute" | "fixed")) {
+        native.set("position", json!("absolute"));
+    }
+
+    for (css, key) in [("transform", "transform"), ("transform-origin", "transformOrigin")] {
+        if let Some(value) = computed.get(css).filter(|value| *value != "none") {
+            native.set(key, json!(value));
+        }
+    }
+
+    for (css, key) in [("object-fit", "objectFit"), ("object-position", "objectPosition")] {
+        if let Some(value) = computed.get(css) {
+            native.set(key, json!(value));
+        }
+    }
+
+    text_style(computed, parent, &mut native);
+    native.style
+}
+
+/// The inherited text properties an element sets differently from its parent.
+fn text_style(computed: &Computed, parent: Option<&Computed>, native: &mut Native<'_>) {
+    let changed = |name: &str| {
+        let own = computed.get(name);
+
+        own.is_some() && parent.is_none_or(|parent| parent.get(name) != own)
+    };
+
+    if changed("color") {
+        native.set("color", json!(computed.get("color")));
+    }
+
+    if changed("font-family") {
+        native
+            .set("fontFamily", json!(family_list(computed.get("font-family").unwrap_or_default())));
+    }
+
+    if parent.is_none_or(|parent| (parent.font_size - computed.font_size).abs() > 0.001) {
+        native.set("fontSize", json!(round(computed.font_size)));
+    }
+
+    if changed("font-weight") {
+        let weight = match computed.get("font-weight").unwrap_or("normal") {
+            "bold" | "bolder" => json!(700),
+            "normal" | "lighter" => json!(400),
+            number => number.parse::<u16>().map_or(json!(400), |weight| json!(weight)),
+        };
+
+        native.set("fontWeight", weight);
+    }
+
+    if changed("font-style") {
+        let italic = matches!(computed.get("font-style"), Some("italic" | "oblique"));
+
+        native.set("fontStyle", json!(if italic { "italic" } else { "normal" }));
+    }
+
+    if changed("line-height") {
+        let value = computed.get("line-height").unwrap_or("normal");
+        let height = if value == "normal" {
+            None
+        } else if let Ok(multiple) = value.parse::<f32>() {
+            Some(json!(multiple))
+        } else {
+            match css::length(value, computed.font_size, native.root_size) {
+                Some(Length::Percent(percent)) => Some(json!(percent / 100.0)),
+                Some(Length::Points(points)) => Some(json!(format!("{}pt", round(points)))),
+                _ => None,
+            }
+        };
+
+        if let Some(height) = height {
+            native.set("lineHeight", height);
+        }
+    }
+
+    if changed("text-align") {
+        let align = match computed.get("text-align").unwrap_or("left") {
+            "right" | "end" => "right",
+            "center" | "-webkit-center" => "center",
+            "justify" => "justify",
+            _ => "left",
+        };
+
+        native.set("textAlign", json!(align));
+    }
+
+    if changed("letter-spacing") {
+        native.set_length("letter-spacing", "letterSpacing");
+    }
+
+    for name in ["orphans", "widows"] {
+        if changed(name)
+            && let Some(count) = computed.get(name).and_then(|value| value.parse::<u16>().ok())
+        {
+            native.set(name, json!(count.clamp(1, 1000)));
+        }
+    }
+
+    if let Some(lines) = computed.get("text-decoration-line") {
+        let parts: Vec<&str> = lines
+            .split_whitespace()
+            .filter(|part| matches!(*part, "underline" | "line-through" | "none"))
+            .collect();
+
+        if !parts.is_empty() {
+            native.set("textDecoration", json!(parts.join(" ")));
+        }
+    }
+}
+
+fn capitalize(word: &str) -> String {
+    let mut characters = word.chars();
+
+    characters.next().map_or_else(String::new, |first| {
+        first.to_ascii_uppercase().to_string() + characters.as_str()
+    })
+}
+
+/// A CSS font-family list as the native list, quotes removed.
+fn family_list(value: &str) -> String {
+    value
+        .split(',')
+        .map(|name| name.trim().trim_matches(['"', '\'']))
+        .filter(|name| !name.is_empty())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn node(kind: &str, properties: Map<String, Value>, children: Vec<Value>) -> Value {
+    json!({ "type": kind, "properties": properties, "children": children })
+}
+
+fn with_style(style: Map<String, Value>) -> Map<String, Value> {
+    let mut properties = Map::new();
+
+    if !style.is_empty() {
+        properties.insert("style".into(), Value::Object(style));
+    }
+
+    properties
+}
+
+/// Everything conversion needs besides the element being converted.
+pub struct Context<'a> {
+    pub elements: &'a [Element],
+    pub computed: &'a [Computed],
+    pub images: &'a HashMap<String, String>,
+    pub diagnostics: &'a mut Diagnostics,
+    pub root_size: f32,
+    /// Families the renderer has, in lower case, to report a family that is not there.
+    pub families: &'a [String],
+}
+
+/// A piece of inline content while a run is collected.
+enum Inline {
+    Text(String),
+    Span(Map<String, Value>, Vec<Inline>),
+    Break,
+}
+
+fn is_block(display: &str) -> bool {
+    !matches!(display, "inline" | "contents" | "none")
+}
+
+impl Context<'_> {
+    fn style_of(&self, index: usize) -> &Computed {
+        &self.computed[index]
+    }
+
+    fn check_family(&mut self, index: usize) {
+        let Some(list) = self.computed[index].get("font-family") else { return };
+        let names: Vec<String> = list
+            .split(',')
+            .map(|name| name.trim().trim_matches(['"', '\'']).to_ascii_lowercase())
+            .collect();
+        let generic = |name: &str| {
+            matches!(
+                name,
+                "sans-serif" | "serif" | "monospace" | "system-ui" | "cursive" | "fantasy"
+            )
+        };
+        let Some(first) = names.first() else { return };
+
+        if !generic(first) && !self.families.contains(first) {
+            let fallback = names.iter().find(|name| generic(name) || self.families.contains(name));
+            let message = match fallback {
+                Some(fallback) => format!("the font {first} is not available; {fallback} is used"),
+                None => format!("the font {first} is not available and the list has no fallback"),
+            };
+
+            if fallback.is_some() {
+                self.diagnostics.warn(
+                    "font_substituted",
+                    message,
+                    "Install the font on the server (PRESSJET_FONTS_DIR), send it in the request's fonts, or add it with @font-face.",
+                );
+            } else {
+                self.diagnostics.error(
+                    "font_substituted",
+                    message,
+                    "Install the font on the server, send it in the request's fonts, or end the list with sans-serif, serif or monospace.",
+                );
+            }
+        }
+    }
+
+    /// The children of a block as native nodes: blocks in order, with runs of inline content
+    /// between them as text.
+    fn block_children(&mut self, index: usize) -> Vec<Value> {
+        let mut output = Vec::new();
+        let mut run: Vec<Inline> = Vec::new();
+        let mut pending_break = false;
+        let children = self.elements[index].children.clone();
+
+        for child in children {
+            match child {
+                Child::Text(text) => run.push(Inline::Text(text)),
+                Child::Element(child) => {
+                    let display = self.style_of(child).display().to_owned();
+
+                    if display == "none" || self.elements[child].name == "head" {
+                        continue;
+                    }
+
+                    if self.elements[child].name == "br" {
+                        run.push(Inline::Break);
+                    } else if self.elements[child].name == "img" && !is_block(&display) {
+                        self.flush(index, &mut run, &mut output);
+
+                        if let Some(image) = self.image(child) {
+                            output.push(image);
+                        }
+                    } else if is_block(&display) && display != "inline-block"
+                        || self.has_block_child(child)
+                    {
+                        self.flush(index, &mut run, &mut output);
+
+                        if let Some(mut block) = self.block(child) {
+                            if pending_break {
+                                set_property(&mut block, "break", json!(true));
+                                pending_break = false;
+                            }
+
+                            if matches!(
+                                self.style_of(child).get("break-after"),
+                                Some("page" | "always" | "left" | "right")
+                            ) {
+                                pending_break = true;
+                            }
+
+                            output.push(block);
+                        }
+                    } else {
+                        run.push(self.inline(child));
+                    }
+                }
+            }
+        }
+
+        self.flush(index, &mut run, &mut output);
+        output
+    }
+
+    fn has_block_child(&self, index: usize) -> bool {
+        self.elements[index].children.iter().any(|child| match child {
+            Child::Element(child) => {
+                let display = self.style_of(*child).display();
+
+                (is_block(display) && display != "inline-block") || self.has_block_child(*child)
+            }
+            Child::Text(_) => false,
+        })
+    }
+
+    fn inline(&mut self, index: usize) -> Inline {
+        let computed = &self.computed[index];
+        let parent = self.elements[index].parent.map(|parent| &self.computed[parent]);
+        let mut native = Native { style: Map::new(), computed, root_size: self.root_size };
+
+        text_style(computed, parent, &mut native);
+
+        if let Some(color) =
+            computed.get("background-color").filter(|color| *color != "transparent")
+        {
+            native.set("backgroundColor", json!(color_of(color, computed)));
+        }
+
+        let mut style = native.style;
+
+        if computed.get("visibility") == Some("hidden") {
+            style.insert("opacity".into(), json!(0));
+        }
+
+        self.check_family(index);
+
+        let mut children = Vec::new();
+
+        for child in self.elements[index].children.clone() {
+            match child {
+                Child::Text(text) => children.push(Inline::Text(self.transform(index, &text))),
+                Child::Element(child) if self.elements[child].name == "br" => {
+                    children.push(Inline::Break)
+                }
+                Child::Element(child) if self.style_of(child).display() != "none" => {
+                    children.push(self.inline(child))
+                }
+                Child::Element(_) => {}
+            }
+        }
+
+        Inline::Span(style, children)
+    }
+
+    fn transform(&self, index: usize, text: &str) -> String {
+        match self.computed[index].get("text-transform") {
+            Some("uppercase") => text.to_uppercase(),
+            Some("lowercase") => text.to_lowercase(),
+            Some("capitalize") => text.split(' ').map(capitalize).collect::<Vec<_>>().join(" "),
+            _ => text.to_owned(),
+        }
+    }
+
+    /// Turns a collected run into one text node, collapsing white space as CSS does.
+    fn flush(&mut self, parent: usize, run: &mut Vec<Inline>, output: &mut Vec<Value>) {
+        if run.is_empty() {
+            return;
+        }
+
+        let preserve = matches!(
+            self.computed[parent].get("white-space"),
+            Some("pre" | "pre-wrap" | "break-spaces")
+        );
+        let mut children = Vec::new();
+        let mut last_space = true;
+        let items = std::mem::take(run);
+
+        for item in items {
+            if let Some(value) = self.inline_value(item, preserve, &mut last_space, parent) {
+                children.push(value);
+            }
+        }
+
+        trim_end(&mut children);
+
+        let has_text = children.iter().any(has_visible_text);
+
+        if has_text {
+            output.push(node("text", Map::new(), children));
+        }
+    }
+
+    fn inline_value(
+        &mut self,
+        item: Inline,
+        preserve: bool,
+        last_space: &mut bool,
+        parent: usize,
+    ) -> Option<Value> {
+        match item {
+            Inline::Break => {
+                *last_space = true;
+
+                Some(json!("\n"))
+            }
+            Inline::Text(text) => {
+                let text = if preserve {
+                    text
+                } else {
+                    collapse(&self.transform(parent, &text), last_space)
+                };
+
+                (!text.is_empty()).then(|| json!(text))
+            }
+            Inline::Span(style, items) => {
+                let children: Vec<Value> = items
+                    .into_iter()
+                    .filter_map(|item| self.inline_value(item, preserve, last_space, parent))
+                    .collect();
+
+                if children.is_empty() {
+                    return None;
+                }
+
+                if style.is_empty() {
+                    // A span without styles of its own adds nothing: keep its text flat.
+                    return Some(json!({ "type": "text", "properties": {}, "children": children }));
+                }
+
+                Some(node("text", with_style(style), children))
+            }
+        }
+    }
+
+    fn image(&mut self, index: usize) -> Option<Value> {
+        let element = &self.elements[index];
+        let source = element.attribute("src").unwrap_or_default().to_owned();
+        let data = if let Some((_, data)) = source.split_once(";base64,") {
+            Some(data.to_owned())
+        } else {
+            self.images.get(&source).cloned()
+        };
+        let Some(data) = data else {
+            self.diagnostics.error(
+                "missing_resource",
+                format!("the image {} is not attached", shorten(&source)),
+                "Attach it under images with the same name, or use a data: URL.",
+            );
+
+            return None;
+        };
+        let computed = &self.computed[index];
+        let parent = element.parent.map(|parent| &self.computed[parent]);
+        let mut style = box_style(computed, self.root_size, parent);
+
+        for (attribute, key) in [("width", "width"), ("height", "height")] {
+            if !style.contains_key(key)
+                && let Some(pixels) = element
+                    .attribute(attribute)
+                    .and_then(|value| value.trim_end_matches("px").parse::<f32>().ok())
+            {
+                style.insert(key.into(), json!(round(pixels * 0.75)));
+            }
+        }
+
+        style.remove("boxSizing");
+
+        let mut properties = with_style(style);
+
+        properties.insert("src".into(), json!(data));
+
+        match element.attribute("alt") {
+            Some("") => {
+                properties.insert("role".into(), json!("artifact"));
+            }
+            Some(alt) => {
+                properties.insert("alt".into(), json!(alt));
+            }
+            None => {}
+        }
+
+        Some(node("image", properties, Vec::new()))
+    }
+
+    /// One block-level element as a native node, or `None` when it shows nothing.
+    pub fn block(&mut self, index: usize) -> Option<Value> {
+        let name = self.elements[index].name.clone();
+        let display = self.style_of(index).display().to_owned();
+
+        if name == "img" {
+            return self.image(index);
+        }
+
+        self.check_family(index);
+
+        let mut value = match display.as_str() {
+            "table" | "inline-table" => self.table(index),
+            "grid" | "inline-grid" => self.grid(index),
+            "list-item" => self.list_item(index),
+            _ => self.plain_block(index, &display),
+        }?;
+
+        self.flags(index, &mut value, &name);
+
+        Some(value)
+    }
+
+    fn plain_block(&mut self, index: usize, display: &str) -> Option<Value> {
+        let computed = &self.computed[index];
+        let parent = self.elements[index].parent.map(|parent| &self.computed[parent]);
+        let mut style = box_style(computed, self.root_size, parent);
+        let flex = matches!(display, "flex" | "inline-flex");
+
+        if flex {
+            let direction = computed.get("flex-direction").unwrap_or("row");
+
+            style.insert("flexDirection".into(), json!(direction));
+
+            for (css, key) in [
+                ("flex-wrap", "flexWrap"),
+                ("justify-content", "justifyContent"),
+                ("align-items", "alignItems"),
+            ] {
+                if let Some(value) = computed.get(css) {
+                    style.insert(key.into(), json!(flex_keyword(value)));
+                }
+            }
+
+            let gap = |name: &str| {
+                computed
+                    .get(name)
+                    .and_then(|value| css::length(value, computed.font_size, self.root_size))
+            };
+
+            if let (row, column) = (gap("row-gap"), gap("column-gap"))
+                && (row.is_some() || column.is_some())
+            {
+                let points = |length: Option<Length>| match length {
+                    Some(Length::Points(points)) => round(points),
+                    _ => 0.0,
+                };
+
+                style.insert("gap".into(), json!(format!("{} {}", points(row), points(column))));
+            }
+        } else {
+            style.insert("display".into(), json!("block"));
+        }
+
+        self.flex_item(index, &mut style);
+
+        let children = self.block_children(index);
+        let only_text = children.len() == 1 && children[0]["type"] == "text" && !flex;
+
+        if only_text {
+            // A block that holds only inline content is one text node with the block's box.
+            let mut text = children.into_iter().next()?;
+
+            style.remove("display");
+
+            if let Some(object) = text["properties"].as_object_mut() {
+                object.insert("style".into(), Value::Object(style));
+            }
+
+            return Some(text);
+        }
+
+        if children.is_empty() && !has_paint(&style) {
+            return None;
+        }
+
+        Some(node("view", with_style(style), children))
+    }
+
+    /// The flex item properties of a child of a flex container.
+    fn flex_item(&self, index: usize, style: &mut Map<String, Value>) {
+        let Some(parent) = self.elements[index].parent else { return };
+
+        if !matches!(self.style_of(parent).display(), "flex" | "inline-flex") {
+            return;
+        }
+
+        let computed = &self.computed[index];
+        let grow = computed.get("flex-grow").unwrap_or("0");
+        let shrink = computed.get("flex-shrink").unwrap_or("1");
+        let basis = computed.get("flex-basis").unwrap_or("auto");
+        let basis = match css::length(basis, computed.font_size, self.root_size) {
+            Some(Length::Points(points)) => format!("{}pt", round(points)).replace(".0pt", "pt"),
+            Some(Length::Percent(percent)) => format!("{percent}%"),
+            _ => "auto".to_owned(),
+        };
+        let basis = if basis == "0pt" { "0".to_owned() } else { basis };
+
+        if (grow, shrink, basis.as_str()) != ("0", "1", "auto") {
+            style.insert("flex".into(), json!(format!("{grow} {shrink} {basis}")));
+        }
+
+        if let Some(value) = computed.get("align-self") {
+            style.insert("alignSelf".into(), json!(flex_keyword(value)));
+        }
+    }
+
+    /// Page-break and structure properties from the element's CSS and tag.
+    fn flags(&self, index: usize, value: &mut Value, name: &str) {
+        let computed = &self.computed[index];
+
+        if matches!(computed.get("break-before"), Some("page" | "always" | "left" | "right")) {
+            set_property(value, "break", json!(true));
+        }
+
+        if computed.get("break-after") == Some("avoid")
+            || computed.get("break-after") == Some("avoid-page")
+        {
+            set_property(value, "keepWithNext", json!(true));
+        }
+
+        if matches!(computed.get("break-inside"), Some("avoid" | "avoid-page")) {
+            set_property(value, "keepTogether", json!(true));
+        }
+
+        if computed.get("position") == Some("fixed") {
+            set_property(value, "fixed", json!(true));
+        }
+
+        let role = match name {
+            "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
+                set_property(value, "level", json!(name[1..].parse::<u8>().unwrap_or(1)));
+                Some("heading")
+            }
+            "p" if value["type"] == "text" => Some("paragraph"),
+            "blockquote" => Some("quote"),
+            "section" | "article" => Some("section"),
+            "figcaption" | "caption" => Some("caption"),
+            _ => None,
+        };
+
+        if let Some(role) = role {
+            set_property(value, "role", json!(role));
+        }
+
+        if let Some(id) = self.elements[index].attribute("id").filter(|id| valid_id(id)) {
+            set_property(value, "id", json!(id));
+        }
+    }
+
+    fn list_item(&mut self, index: usize) -> Option<Value> {
+        let computed = self.computed[index].clone();
+        let parent = self.elements[index].parent.map(|parent| self.computed[parent].clone());
+        let mut style = box_style(&computed, self.root_size, parent.as_ref());
+
+        style.insert("display".into(), json!("block"));
+
+        let mut body = self.block_children(index);
+        let kind = computed.get("list-style-type").unwrap_or("disc").to_owned();
+        let number = self.item_number(index);
+        let marker = list_marker(&kind).map(|marker| marker(number));
+        let mut children = Vec::new();
+
+        if let Some(marker) = marker {
+            if computed.get("list-style-position") == Some("inside") {
+                body.insert(
+                    0,
+                    node("text", with_style(Map::new()), vec![json!(format!("{marker} "))]),
+                );
+            } else {
+                // The marker sits outside the item, right-aligned, a space before the content.
+                let indent = parent
+                    .as_ref()
+                    .and_then(|parent| parent.get("padding-left"))
+                    .and_then(|value| css::length(value, computed.font_size, self.root_size))
+                    .map_or(30.0, |length| match length {
+                        Length::Points(points) => points,
+                        _ => 30.0,
+                    });
+                let size = computed.font_size;
+                let shape = matches!(kind.as_str(), "disc" | "circle" | "square");
+                let mut label = Map::new();
+                let mut properties;
+
+                label.insert("position".into(), json!("absolute"));
+
+                if shape {
+                    // As browsers do, a bullet is a shape about a third of an em across, centred on
+                    // the x-height of the first line, seven tenths of an em before the content.
+                    let line = line_height(&computed);
+                    let diameter = round(size * 0.32);
+                    let color = computed.get("color").unwrap_or("#000000").to_owned();
+
+                    label.insert("left".into(), json!(round(-(size * 0.7) - diameter)));
+                    label.insert(
+                        "top".into(),
+                        json!(round(line / 2.0 + size * 0.09 - diameter / 2.0)),
+                    );
+                    label.insert("width".into(), json!(diameter));
+                    label.insert("height".into(), json!(diameter));
+
+                    match kind.as_str() {
+                        "circle" => {
+                            label.insert(
+                                "borderWidth".into(),
+                                json!(format!("{} solid {color}", round(size * 0.06))),
+                            );
+                            label.insert("borderRadius".into(), json!(diameter / 2.0));
+                        }
+                        "square" => {
+                            label.insert("backgroundColor".into(), json!(color));
+                        }
+                        _ => {
+                            label.insert("backgroundColor".into(), json!(color));
+                            label.insert("borderRadius".into(), json!(diameter / 2.0));
+                        }
+                    }
+
+                    properties = with_style(label);
+                    properties.insert("role".into(), json!("artifact"));
+                    children.push(node("view", properties, Vec::new()));
+                } else {
+                    // A numbered marker is text, right-aligned a space before the content.
+                    label.insert("left".into(), json!(round(-indent.max(size))));
+                    label.insert("top".into(), json!(0));
+                    label.insert("width".into(), json!(round(indent.max(size))));
+                    label.insert("paddingRight".into(), json!(round(size * 0.3)));
+                    label.insert("textAlign".into(), json!("right"));
+                    properties = with_style(label);
+                    properties.insert("role".into(), json!("label"));
+                    children.push(node("text", properties, vec![json!(marker)]));
+                }
+            }
+        }
+
+        let mut body_properties =
+            with_style([("display".to_owned(), json!("block"))].into_iter().collect());
+
+        body_properties.insert("role".into(), json!("listBody"));
+        children.push(node("view", body_properties, body));
+
+        let mut properties = with_style(style);
+
+        properties.insert("role".into(), json!("listItem"));
+
+        Some(node("view", properties, children))
+    }
+
+    /// The number of a list item: its place among its siblings, from the list's start.
+    fn item_number(&self, index: usize) -> usize {
+        if let Some(value) =
+            self.elements[index].attribute("value").and_then(|value| value.parse().ok())
+        {
+            return value;
+        }
+
+        let Some(parent) = self.elements[index].parent else { return 1 };
+        let start: usize = self.elements[parent]
+            .attribute("start")
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(1);
+        let before = self.elements[parent]
+            .children
+            .iter()
+            .filter_map(|child| match child {
+                Child::Element(child)
+                    if *child < index && self.style_of(*child).display() == "list-item" =>
+                {
+                    Some(())
+                }
+                _ => None,
+            })
+            .count();
+
+        start + before
+    }
+
+    /// A CSS grid with explicit columns, as rows of items in proportion to the column tracks.
+    fn grid(&mut self, index: usize) -> Option<Value> {
+        let computed = self.computed[index].clone();
+        let parent = self.elements[index].parent.map(|parent| self.computed[parent].clone());
+        let mut style = box_style(&computed, self.root_size, parent.as_ref());
+        let tracks = grid_tracks(computed.get("grid-template-columns").unwrap_or("none"));
+        let gap = |name: &str| match computed
+            .get(name)
+            .and_then(|value| css::length(value, computed.font_size, self.root_size))
+        {
+            Some(Length::Points(points)) => round(points),
+            _ => 0.0,
+        };
+        let (row_gap, column_gap) = (gap("row-gap"), gap("column-gap"));
+        let items: Vec<Value> = self.block_children(index);
+
+        style.insert("display".into(), json!("flex"));
+        style.insert("flexDirection".into(), json!("column"));
+
+        if row_gap > 0.0 {
+            style.insert("gap".into(), json!(row_gap));
+        }
+
+        let columns = tracks.len().max(1);
+        let rows: Vec<Value> = items
+            .chunks(columns)
+            .map(|items| {
+                let cells: Vec<Value> = items
+                    .iter()
+                    .zip(&tracks)
+                    .map(|(item, track)| {
+                        let mut item = item.clone();
+
+                        set_style(&mut item, track.clone());
+                        item
+                    })
+                    .collect();
+                let mut row = Map::new();
+
+                row.insert("flexDirection".into(), json!("row"));
+
+                if column_gap > 0.0 {
+                    row.insert("gap".into(), json!(format!("0 {column_gap}")));
+                }
+
+                node("view", with_style(row), cells)
+            })
+            .collect();
+
+        Some(node("view", with_style(style), rows))
+    }
+
+    /// A table as a column of rows: header rows repeat on each page, columns share the width in
+    /// proportion to their longest content, and collapsed borders are drawn once.
+    fn table(&mut self, index: usize) -> Option<Value> {
+        let computed = self.computed[index].clone();
+        let parent = self.elements[index].parent.map(|parent| self.computed[parent].clone());
+        let mut style = box_style(&computed, self.root_size, parent.as_ref());
+        let collapse = computed.get("border-collapse") == Some("collapse");
+        let mut rows: Vec<(usize, bool)> = Vec::new();
+        let mut caption = None;
+
+        for child in self.element_children(index) {
+            match self.style_of(child).display() {
+                "table-row" => rows.push((child, false)),
+                "table-header-group" | "table-row-group" | "table-footer-group" => {
+                    let header = self.style_of(child).display() == "table-header-group";
+
+                    for row in self.element_children(child) {
+                        if self.style_of(row).display() == "table-row" {
+                            rows.push((row, header));
+                        }
+                    }
+                }
+                "table-caption" | "block" if self.elements[child].name == "caption" => {
+                    caption = Some(child)
+                }
+                _ => {}
+            }
+        }
+
+        let cells: Vec<Vec<usize>> = rows
+            .iter()
+            .map(|(row, _)| {
+                self.element_children(*row)
+                    .into_iter()
+                    .filter(|cell| self.style_of(*cell).display() == "table-cell")
+                    .collect()
+            })
+            .collect();
+        let columns = cells
+            .iter()
+            .map(|row| row.iter().map(|cell| span(&self.elements[*cell])).sum::<usize>())
+            .max()
+            .unwrap_or(0);
+
+        if columns == 0 {
+            return None;
+        }
+
+        // Each column's share: a stated width, or its longest single-column content.
+        let mut weights = vec![1.0_f32; columns];
+        let mut fixed: Vec<Option<Value>> = vec![None; columns];
+
+        for row in &cells {
+            let mut column = 0;
+
+            for cell in row {
+                let spans = span(&self.elements[*cell]);
+
+                if spans == 1 && column < columns {
+                    let length = text_length(self.elements, *cell) as f32;
+
+                    weights[column] = weights[column].max(length);
+
+                    if let Some(width) = self.computed[*cell].get("width").and_then(|value| {
+                        css::length(value, self.computed[*cell].font_size, self.root_size)
+                    }) {
+                        fixed[column] = match width {
+                            Length::Points(points) => Some(json!(round(points))),
+                            Length::Percent(percent) => Some(json!(format!("{percent}%"))),
+                            Length::Auto => None,
+                        };
+                    }
+                }
+
+                column += spans;
+            }
+        }
+
+        let row_count = rows.len();
+        let mut native_rows = Vec::new();
+        // In the separated border model, cells are spaced apart by border-spacing (2px by default).
+        let spacing = if collapse {
+            0.0
+        } else {
+            let first = computed
+                .get("border-spacing")
+                .and_then(|value| value.split_whitespace().next())
+                .unwrap_or("2px");
+
+            match css::length(first, computed.font_size, self.root_size) {
+                Some(Length::Points(points)) => round(points),
+                _ => 1.5,
+            }
+        };
+
+        if let Some(caption) = caption
+            && let Some(mut value) = self.block(caption)
+        {
+            set_property(&mut value, "role", json!("caption"));
+            native_rows.push(value);
+        }
+
+        for (row_index, ((row, header), row_cells)) in rows.iter().zip(&cells).enumerate() {
+            let row_computed = self.computed[*row].clone();
+            let mut row_style = box_style(&row_computed, self.root_size, Some(&computed));
+
+            row_style.insert("flexDirection".into(), json!("row"));
+
+            if spacing > 0.0 {
+                row_style.insert("gap".into(), json!(format!("0 {spacing}")));
+                row_style.insert("paddingHorizontal".into(), json!(spacing));
+                row_style.insert("marginTop".into(), json!(spacing));
+            }
+
+            let mut column = 0;
+            let mut native_cells = Vec::new();
+
+            for cell in row_cells {
+                let spans = span(&self.elements[*cell]);
+                let mut value = self.cell(
+                    *cell,
+                    collapse,
+                    row_index == 0,
+                    column == 0,
+                    row_index + 1 == row_count,
+                )?;
+                let mut size = Map::new();
+
+                if spans == 1
+                    && let Some(width) = &fixed[column.min(columns - 1)]
+                {
+                    size.insert("width".into(), width.clone());
+                } else {
+                    let weight: f32 =
+                        (column..(column + spans).min(columns)).map(|column| weights[column]).sum();
+
+                    size.insert("flex".into(), json!(format!("{} 1 0", round(weight))));
+                }
+
+                set_style(&mut value, size);
+                native_cells.push(value);
+                column += spans;
+            }
+
+            let mut properties = with_style(row_style);
+
+            properties.insert("role".into(), json!("row"));
+
+            if *header {
+                properties.insert("fixed".into(), json!(true));
+            }
+
+            if matches!(row_computed.get("break-inside"), Some("avoid" | "avoid-page")) || *header {
+                properties.insert("wrap".into(), json!(false));
+            }
+
+            native_rows.push(node("view", properties, native_cells));
+        }
+
+        style.insert("display".into(), json!("block"));
+
+        if spacing > 0.0 {
+            style.insert("paddingBottom".into(), json!(spacing));
+        }
+
+        let mut properties = with_style(style);
+
+        properties.insert("role".into(), json!("table"));
+
+        Some(node("view", properties, native_rows))
+    }
+
+    fn cell(
+        &mut self,
+        cell: usize,
+        collapse: bool,
+        first_row: bool,
+        first_column: bool,
+        last_row: bool,
+    ) -> Option<Value> {
+        let header = self.elements[cell].name == "th";
+        let mut value = match self.plain_block(cell, "block") {
+            Some(value) => value,
+            None => node("view", Map::new(), Vec::new()),
+        };
+
+        if collapse && let Some(style) = value["properties"]["style"].as_object_mut() {
+            // Neighbouring cells share an edge: a cell draws its left and top edges only where
+            // no other cell draws them.
+            if !first_row {
+                style.remove("borderTop");
+            }
+
+            if !first_column {
+                style.remove("borderLeft");
+            }
+
+            let _ = last_row;
+        }
+
+        // A cell's content sits in the middle of its row unless it asks for the top or bottom.
+        let align = match self.computed[cell].get("vertical-align").unwrap_or("middle") {
+            "top" | "baseline" | "text-top" => None,
+            "bottom" | "text-bottom" => Some("flex-end"),
+            _ => Some("center"),
+        };
+
+        if let Some(align) = align {
+            value = middle(value, align);
+        }
+
+        set_property(&mut value, "role", json!(if header { "headerCell" } else { "cell" }));
+
+        Some(value)
+    }
+
+    fn element_children(&self, index: usize) -> Vec<usize> {
+        self.elements[index]
+            .children
+            .iter()
+            .filter_map(|child| match child {
+                Child::Element(child) => Some(*child),
+                Child::Text(_) => None,
+            })
+            .collect()
+    }
+}
+
+/// The height of one line of the element's text, in points.
+fn line_height(computed: &Computed) -> f32 {
+    let size = computed.font_size;
+
+    match computed.get("line-height").unwrap_or("normal") {
+        "normal" => size * 1.2,
+        value => value.parse::<f32>().map(|multiple| multiple * size).unwrap_or_else(|_| {
+            match css::length(value, size, size) {
+                Some(Length::Points(points)) => points,
+                Some(Length::Percent(percent)) => size * percent / 100.0,
+                _ => size * 1.2,
+            }
+        }),
+    }
+}
+
+/// A cell whose content is aligned in its height: a view with the cell's box around the content.
+fn middle(cell: Value, align: &str) -> Value {
+    let mut cell = cell;
+    let style =
+        cell["properties"].get("style").and_then(Value::as_object).cloned().unwrap_or_default();
+
+    if cell["type"] == "text" {
+        let (outer, inner): (Map<String, Value>, Map<String, Value>) =
+            style.into_iter().partition(|(key, _)| is_box_key(key));
+        let mut text = cell.clone();
+
+        text["properties"]["style"] = Value::Object(inner);
+
+        let mut view = Map::new();
+
+        view.insert("justifyContent".into(), json!(align));
+        view.extend(outer);
+
+        return node("view", with_style(view), vec![text]);
+    }
+
+    if let Some(style) = cell["properties"]["style"].as_object_mut() {
+        style.remove("display");
+        style.insert("justifyContent".into(), json!(align));
+    }
+
+    cell
+}
+
+/// Whether a native style key belongs to the box (and moves to a wrapping view).
+fn is_box_key(key: &str) -> bool {
+    key.starts_with("margin")
+        || key.starts_with("padding")
+        || key.starts_with("border")
+        || matches!(
+            key,
+            "backgroundColor"
+                | "width"
+                | "height"
+                | "minWidth"
+                | "minHeight"
+                | "maxWidth"
+                | "maxHeight"
+                | "flex"
+                | "boxSizing"
+                | "opacity"
+        )
+}
+
+fn span(element: &Element) -> usize {
+    element.attribute("colspan").and_then(|value| value.parse().ok()).unwrap_or(1).clamp(1, 64)
+}
+
+/// The characters of an element's text, a proxy for its widest content in table layout.
+fn text_length(elements: &[Element], index: usize) -> usize {
+    elements[index]
+        .children
+        .iter()
+        .map(|child| match child {
+            Child::Text(text) => {
+                text.split_whitespace().map(|word| word.chars().count() + 1).sum::<usize>()
+            }
+            Child::Element(child) => text_length(elements, *child),
+        })
+        .sum()
+}
+
+fn grid_tracks(value: &str) -> Vec<Map<String, Value>> {
+    let mut tracks = Vec::new();
+
+    for token in tokens(value) {
+        if let Some(inner) = token.strip_prefix("repeat(").and_then(|inner| inner.strip_suffix(')'))
+        {
+            let (count, track) = inner.split_once(',').unwrap_or(("1", inner));
+            let count: usize = count.trim().parse().unwrap_or(1).min(64);
+
+            for _ in 0..count {
+                tracks.extend(grid_tracks(track.trim()));
+            }
+
+            continue;
+        }
+
+        let mut style = Map::new();
+
+        if let Some(fraction) =
+            token.strip_suffix("fr").and_then(|number| number.parse::<f32>().ok())
+        {
+            style.insert("flex".into(), json!(format!("{fraction} 1 0")));
+        } else if let Some(Length::Points(points)) = css::length(&token, 12.0, 12.0) {
+            style.insert("width".into(), json!(round(points)));
+        } else if let Some(Length::Percent(percent)) = css::length(&token, 12.0, 12.0) {
+            style.insert("width".into(), json!(format!("{percent}%")));
+        } else {
+            style.insert("flex".into(), json!("1 1 0"));
+        }
+
+        tracks.push(style);
+    }
+
+    if tracks.is_empty() {
+        tracks.push([("flex".to_owned(), json!("1 1 0"))].into_iter().collect());
+    }
+
+    tracks
+}
+
+fn flex_keyword(value: &str) -> &str {
+    match value {
+        "start" | "left" | "normal" => "flex-start",
+        "end" | "right" => "flex-end",
+        other => other,
+    }
+}
+
+fn has_paint(style: &Map<String, Value>) -> bool {
+    style.keys().any(|key| {
+        key.starts_with("border")
+            || key == "backgroundColor"
+            || key == "height"
+            || key == "minHeight"
+    })
+}
+
+fn set_property(value: &mut Value, name: &str, property: Value) {
+    if let Some(properties) = value.get_mut("properties").and_then(Value::as_object_mut) {
+        properties.insert(name.into(), property);
+    }
+}
+
+fn set_style(value: &mut Value, extra: Map<String, Value>) {
+    if let Some(properties) = value.get_mut("properties").and_then(Value::as_object_mut) {
+        let style = properties.entry("style").or_insert_with(|| json!({}));
+
+        if let Some(style) = style.as_object_mut() {
+            style.extend(extra);
+        }
+    }
+}
+
+fn valid_id(id: &str) -> bool {
+    (1..=64).contains(&id.len())
+        && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | ':'))
+}
+
+fn shorten(text: &str) -> String {
+    text.chars().take(60).collect()
+}
+
+/// Collapses white space as `white-space: normal` does, across the pieces of a run.
+fn collapse(text: &str, last_space: &mut bool) -> String {
+    let mut out = String::with_capacity(text.len());
+
+    for character in text.chars() {
+        if matches!(character, ' ' | '\n' | '\t' | '\r' | '\u{c}') {
+            if !*last_space {
+                out.push(' ');
+                *last_space = true;
+            }
+        } else {
+            out.push(character);
+            *last_space = false;
+        }
+    }
+
+    out
+}
+
+/// Removes the space a run ends with.
+fn trim_end(children: &mut Vec<Value>) {
+    while let Some(last) = children.last_mut() {
+        match last {
+            Value::String(text) => {
+                let trimmed = text.trim_end_matches(' ').to_owned();
+
+                if trimmed.is_empty() {
+                    children.pop();
+                    continue;
+                }
+
+                *text = trimmed;
+            }
+            Value::Object(object) => {
+                if let Some(Value::Array(inner)) = object.get_mut("children") {
+                    trim_end(inner);
+
+                    if inner.is_empty() {
+                        children.pop();
+                        continue;
+                    }
+                }
+            }
+            _ => {}
+        }
+
+        break;
+    }
+}
+
+fn has_visible_text(value: &Value) -> bool {
+    match value {
+        Value::String(text) => !text.trim().is_empty() || text.contains('\n'),
+        Value::Object(object) => object
+            .get("children")
+            .and_then(Value::as_array)
+            .is_some_and(|children| children.iter().any(has_visible_text)),
+        _ => false,
+    }
+}

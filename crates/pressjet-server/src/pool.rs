@@ -46,6 +46,14 @@ impl Failure {
     }
 }
 
+/// Whether an HTML request asks for the reference layout service instead of the native
+/// compiler, which every worker runs.
+pub fn reference_engine(body: &[u8]) -> bool {
+    serde_json::from_slice::<serde_json::Value>(body).is_ok_and(|request| {
+        request.get("engine").and_then(serde_json::Value::as_str) == Some("reference")
+    })
+}
+
 const SHUTTING_DOWN: Failure = Failure::new(503, "shutting_down");
 const BUSY: Failure = Failure::new(503, "server_busy");
 const TIMEOUT: Failure = Failure::new(504, "render_timeout");
@@ -374,7 +382,7 @@ impl Pool {
 
         shared.active.fetch_add(1, Ordering::Relaxed);
 
-        let outcome = if operation == Operation::Html {
+        let outcome = if operation == Operation::Html && reference_engine(&body) {
             match crate::html::layout(config, &body, deadline).await {
                 Ok(crate::html::Output::Layout(layout)) => {
                     self.run_on_worker(Operation::Generate, &layout, deadline).await

@@ -65,8 +65,10 @@ def words(pages):
 
 def start(page):
     found = [line[3] for line in body(page) if not line[3].startswith("[[")]
+    # A list marker is drawn as text by some renderers and not by others.
+    words = [word for word in " ".join(found).split() if word not in ("•", "◦", "▪")]
 
-    return " ".join(" ".join(found).split()[:3])
+    return " ".join(words[:3])
 
 
 def justified(pages):

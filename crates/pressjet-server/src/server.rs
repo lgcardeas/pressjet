@@ -216,7 +216,6 @@ impl App {
         Operation::ALL
             .into_iter()
             .filter(|operation| *operation != Operation::Sign || self.config.signer.is_some())
-            .filter(|operation| *operation != Operation::Html || self.config.html_socket.is_some())
             .map(operation_name)
             .collect()
     }
@@ -353,10 +352,6 @@ impl App {
 
         self.rate_limit(&key, exchange)?;
 
-        if operation == Operation::Html && self.config.html_socket.is_none() {
-            return Err(Failure::new(501, "html_not_configured"));
-        }
-
         if operation == Operation::Sign && self.config.signer.is_none() {
             return Err(Failure::new(501, "signing_not_configured"));
         }
@@ -399,6 +394,13 @@ impl App {
         };
 
         exchange.bytes_in = body.len();
+
+        if operation == Operation::Html
+            && self.config.html_socket.is_none()
+            && crate::pool::reference_engine(&body)
+        {
+            return Err(Failure::new(501, "html_not_configured"));
+        }
 
         let bytes =
             self.pool.submit(operation, &key.cache_scope, body, (admission, key_admission)).await?;

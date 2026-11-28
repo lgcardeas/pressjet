@@ -28,6 +28,14 @@ never hide a server refusal.
 - The minimums are the oldest versions their projects still support. When one reaches its end
   of life, the next release raises the minimum and the CI matrix with it.
 
+## Local export in Node.js
+
+The `pressjet/local` entry point exports `renderLocal(document, options?)`. It sends the same
+versioned document as `generate` to a short-lived native process and returns the PDF as a
+`Uint8Array`. The executable receives embedded images only. Release packages use an exact-version
+optional dependency for the host CPU on Linux. Applications can also supply the executable.
+[Usage and configuration](../sdks/typescript/README.md#export-a-pdf-locally-in-nodejs)
+
 ## Client
 
 Configuration (names adapted to each language's style):

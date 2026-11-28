@@ -56,7 +56,17 @@
         "default": "./dist/cjs/jsx-dev-runtime.js"
       }
     },
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./local": {
+      "import": {
+        "types": "./dist/esm/local.d.ts",
+        "default": "./dist/esm/local.js"
+      },
+      "require": {
+        "types": "./dist/cjs/local.d.ts",
+        "default": "./dist/cjs/local.js"
+      }
+    }
   },
   "files": [
     "dist",

@@ -1,0 +1,37 @@
+[package]
+name = "pressjet-engine"
+description = "Pressjet's PDF engine: flexbox layout, pagination, flow drawing, rasterization, merging and PAdES signing."
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+keywords.workspace = true
+categories.workspace = true
+include = ["src/**/*.rs", "fonts/*", "README.md", "../../LICENSE.md"]
+
+[dependencies]
+base64.workspace = true
+csscolorparser = "0.7"
+hayro = "0.9"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+krilla = { version = "0.8", features = ["raster-images"] }
+lopdf = { version = "0.47", default-features = false }
+p12-keystore = "0.4"
+rsa = { version = "0.10", features = ["pkcs1v15"] }
+rustybuzz = "0.20"
+serde_json.workspace = true
+sha2.workspace = true
+taffy = "0.16"
+time = { version = "0.3", features = ["parsing", "formatting", "macros"] }
+unicode-linebreak = "0.1"
+
+[dev-dependencies]
+getrandom = { version = "0.4", features = ["sys_rng"] }
+
+[lints]
+workspace = true

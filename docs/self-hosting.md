@@ -1,0 +1,181 @@
+# Self-hosting
+
+Pressjet is one binary, `pressjet`, shipped as the image `ghcr.io/tonysantana1492/pressjet`
+(`linux/amd64` and `linux/arm64`) and as release binaries. The image has no shell and runs as a
+non-root user.
+
+## Run it
+
+```bash
+docker run -d --name pressjet -p 8080:8080 \
+  --read-only --memory 1g --cpus 2 \
+  -e PRESSJET_API_KEY=<at least 32 characters> \
+  ghcr.io/tonysantana1492/pressjet
+```
+
+`GET /health` answers `{"status":"ok"}`; the image's `HEALTHCHECK` uses `pressjet healthcheck`, so
+it works without a shell. `GET /v1/info` lists the operations, fonts and limits the server offers.
+
+Examples for Docker Compose and Kubernetes are in [deploy/](../deploy).
+
+## API keys
+
+A server needs keys; it refuses to start without them.
+
+**One key.** `PRESSJET_API_KEY` accepts a single secret, allowed every operation. Good for one
+backend talking to its own Pressjet.
+
+**A key file.** `PRESSJET_API_KEYS_FILE` points to a JSON file that lists many keys, each with its
+own name, permissions and rate limit. The server stores only the SHA-256 of each key, so the file
+can be read by operators without revealing usable keys.
+
+```bash
+pressjet keys new --id billing-service
+pressjet keys new --id customer-portal --publishable
+```
+
+Each command prints the key once and the entry to add to the file:
+
+```json
+{
+  "keys": [
+    { "id": "billing-service", "hash": "sha256:…" },
+    { "id": "reports", "hash": "sha256:…", "operations": ["generate", "merge"],
+      "rateLimit": { "perMinute": 600, "burst": 100 } },
+    { "id": "customer-portal", "hash": "sha256:…", "kind": "publishable",
+      "allowedOrigins": ["https://app.example.com"] },
+    { "id": "old-backend", "hash": "sha256:…", "disabled": true }
+  ]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Name in logs, metrics and rate limits: letters, digits, `-`, `_`, `.`; at most 64. |
+| `hash` | `sha256:` and the hex SHA-256 of the key, as `keys new` prints it. |
+| `kind` | `secret` (default) or `publishable`. |
+| `operations` | Allowed operations; default all for secret keys, `generate` and `preview` for publishable ones. A publishable key can never `sign`. |
+| `allowedOrigins` | Exact browser origins. Required for publishable keys; on a secret key it enables CORS answers for those origins. |
+| `rateLimit` | `perMinute` and optional `burst` (default a sixth of `perMinute`). Omit for no limit. |
+| `maxConcurrent` | Requests this key may have in progress at once (1–8192); default `PRESSJET_MAX_CONCURRENT_PER_KEY`. |
+| `disabled` | `true` keeps the entry but stops the key from working. |
+
+The server checks the file's modification time every five seconds and reloads it. A file that no
+longer parses is reported on standard error and the previous keys stay in force, so a typo never
+locks everyone out. To rotate a key: add the new one, move clients to it, then disable or remove the
+old one.
+
+**Secret and publishable keys.** Secret keys start with `pj_sk_` and belong on servers only.
+Publishable keys start with `pj_pk_` and are meant to ship inside a web page: the server accepts
+them only on requests whose `Origin` is in the key's list and only for the key's operations; only those
+answers carry `Access-Control-Allow-Origin`. Preflight requests all get the same answer, so they
+reveal nothing about which origins have keys. Give them a modest rate limit, because
+anyone can copy a key from a page.
+
+`PRESSJET_AUTH=disabled` turns authentication off entirely. Use it only on a private network that
+nothing untrusted can reach; the server warns at start.
+
+## Configuration
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `PRESSJET_HOST` | `0.0.0.0` | Address to listen on. |
+| `PRESSJET_PORT` | `8080` | Port; `0` picks a free one and prints it. |
+| `PRESSJET_API_KEY` | | One secret key (32+ characters). |
+| `PRESSJET_API_KEYS_FILE` | | Path of the key file. |
+| `PRESSJET_AUTH` | | `disabled` to run without keys. |
+| `PRESSJET_RATE_LIMIT_PER_MINUTE` | `0` (none) | Rate limit for `PRESSJET_API_KEY` or a server without keys. |
+| `PRESSJET_RATE_LIMIT_BURST` | a sixth of the above | Burst for that limit. |
+| `PRESSJET_WORKERS` | CPU count | Worker processes, one job each at a time. |
+| `PRESSJET_MAX_QUEUE` | `32` | Requests that may wait for a worker before new ones get `503 server_busy`. |
+| `PRESSJET_MAX_CONCURRENT_PER_KEY` | half of workers + queue | Requests one key may have in progress at once, so one caller cannot take every slot. |
+| `PRESSJET_MAX_CONNECTIONS` | `1024` | Open connections at once; more wait in the kernel's queue. |
+| `PRESSJET_HEADER_TIMEOUT_MS` | `10000` | Time for request headers to arrive; also closes idle keep-alive connections. |
+| `PRESSJET_BODY_TIMEOUT_MS` | `10000` | Time for an admitted request's body to arrive. |
+| `PRESSJET_TIMEOUT_MS` | `30000` | Deadline for rendering, including the wait in the queue. |
+| `PRESSJET_MAX_REQUEST_BYTES` | 20 MiB | Largest request body. |
+| `PRESSJET_MAX_RESPONSE_BYTES` | 64 MiB | Largest PDF or preview a job may produce. |
+| `PRESSJET_MAX_PAGES` | `200` | Pages per document (up to 2,000). |
+| `PRESSJET_MAX_NODES` | `20000` | Nodes per document. |
+| `PRESSJET_MAX_PIXELS` | 24,000,000 | Image pixels per request, decoded. |
+| `PRESSJET_WORKER_HEAP_MB` | `512` | Memory cap of each worker process. |
+| `PRESSJET_CACHE_BYTES` | 64 MiB | Result cache size; `0` disables it. |
+| `PRESSJET_CACHE_TTL_MS` | `60000` | How long a cached result is kept. |
+| `PRESSJET_ACCESS_LOG` | `true` | One JSON line per request on standard output. |
+| `PRESSJET_LOG_FAILURES` | `false` | Also write each refusal's reason to standard error. |
+| `PRESSJET_METRICS_TOKEN` | | Enables `GET /metrics` behind this bearer token (32+ characters). |
+| `PRESSJET_SIGNING_P12_BASE64` | | PKCS#12 certificate and key for `/v1/sign`, base64. |
+| `PRESSJET_SIGNING_P12_PASSPHRASE` | | Its passphrase. |
+| `PRESSJET_SIGNING_LOCATION` | | Location shown by PDF readers. |
+| `PRESSJET_SIGNING_CONTACT` | | Contact shown by PDF readers. |
+
+A value out of range stops the start with a message naming the variable.
+
+## Sizing and scaling
+
+- A worker renders one job at a time, so `PRESSJET_WORKERS` equal to the CPUs is right for most
+  loads. Each worker process uses 15–40 MiB for ordinary documents and up to
+  `PRESSJET_WORKER_HEAP_MB` for large ones.
+- A page costs about 2 ms of CPU for ordinary documents (text, tables, small images), so one CPU
+  renders a few hundred one-page documents per second; heavy images and very dense pages cost
+  more. Measure your own documents with `bench/bench.py`.
+- The server keeps no state that matters between requests (the cache is an optimization), so scale
+  out by running more instances behind a load balancer. Rate limits are per instance: divide a
+  key's limit by the number of instances, or put a gateway in front for exact global limits.
+- `503 server_busy` with `Retry-After: 1` means the queue is full: add instances or workers. The
+  SDKs retry it automatically.
+- Each key may have only its share of requests in progress (`PRESSJET_MAX_CONCURRENT_PER_KEY` or
+  the key's `maxConcurrent`); beyond it the key gets `429 rate_limited`, so one busy or slow
+  caller cannot starve the others. Connections are capped (`PRESSJET_MAX_CONNECTIONS`) and must
+  send their headers and body within their deadlines.
+
+## Observability
+
+- **Access log.** Each request writes one JSON line: time, request id, key id, operation, status,
+  duration and sizes. Document content is never logged.
+- **Request ids.** A safe `X-Request-Id` from the caller is kept, otherwise one is made; it is in the
+  response header, the access log and every error body.
+- **Metrics.** With `PRESSJET_METRICS_TOKEN` set, `GET /metrics` serves Prometheus text: requests by
+  operation and status, time spent, queue and worker gauges, cache hits.
+
+## Security model
+
+- Documents are data, never code: every object is checked against closed lists of node kinds,
+  properties and styles, with bounds on numbers, text, depth, nodes, pages and pixels.
+- Nothing is fetched: images arrive in the request. Nothing is read from disk while rendering; fonts
+  are compiled in.
+- Each job runs in a separate worker process started without the server's environment, with a
+  memory cap (`RLIMIT_DATA`) and a deadline after which it is killed and replaced. Only sign jobs
+  receive the signing key.
+- Error details describe the request's structure (for example
+  `unknown font family at /children/0/…/fontFamily`); they repeat no document content beyond the
+  key names the caller wrote, shortened.
+- Cached results are kept per API key, so one tenant cannot detect another's documents by timing.
+- Keys are compared by their SHA-256 digests; the key file holds no usable secrets.
+
+Report vulnerabilities as described in [SECURITY.md](../SECURITY.md).
+
+## Signing
+
+`/v1/sign` adds a PAdES B-B signature (`ETSI.CAdES.detached`, SHA-256, RSA) with the server's
+certificate. Provide the certificate and key as a PKCS#12 file:
+
+```bash
+openssl pkcs12 -export -inkey key.pem -in cert.pem -certfile chain.pem -out signer.p12
+export PRESSJET_SIGNING_P12_BASE64="$(base64 < signer.p12 | tr -d '\n')"
+```
+
+A certificate that cannot be read stops the start. Without one, `/v1/sign` answers
+`501 signing_not_configured` and `/v1/info` leaves `sign` out of its operations.
+
+## Without Docker
+
+Release binaries are static Linux executables. Build one yourself with Rust 1.92+:
+
+```bash
+cargo build --release -p pressjet-server
+./target/release/pressjet --help
+```
+
+`pressjet render document.json -o document.pdf` renders a file without a server, which is handy for
+scripts and for checking a document.

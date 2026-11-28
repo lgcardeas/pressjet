@@ -1,0 +1,56 @@
+# syntax=docker.io/docker/dockerfile:1
+# Pressjet: one Rust binary on a base image with no shell and no package manager.
+#
+# The build stage runs on the build machine's own CPU and compiles for the image's platform, so
+# the ARM64 image builds at native speed on an x86 runner instead of under emulation.
+FROM --platform=$BUILDPLATFORM rust:1.94-slim-bookworm AS build
+ARG TARGETARCH
+WORKDIR /app
+
+RUN set -eu; \
+    case "$TARGETARCH" in \
+      amd64) target=x86_64-unknown-linux-gnu; toolchain=x86-64-linux-gnu; debian=amd64 ;; \
+      arm64) target=aarch64-unknown-linux-gnu; toolchain=aarch64-linux-gnu; debian=arm64 ;; \
+      *) echo "Unsupported image architecture: $TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    if [ "$(dpkg --print-architecture)" != "$debian" ]; then \
+      apt-get update; \
+      apt-get install -y --no-install-recommends "gcc-$toolchain" "libc6-dev-$debian-cross"; \
+      rm -rf /var/lib/apt/lists/*; \
+      upper=$(echo "$target" | tr 'a-z-' 'A-Z_'); \
+      printf 'CARGO_TARGET_%s_LINKER=%s-gcc\n' "$upper" "$(echo "$toolchain" | sed 's/x86-64/x86_64/')" > /cross.env; \
+    else \
+      : > /cross.env; \
+    fi; \
+    rustup target add "$target"; \
+    echo "$target" > /rust-target
+
+# Dependencies build once and stay cached until a manifest changes.
+COPY Cargo.toml Cargo.lock ./
+COPY crates/pressjet-engine/Cargo.toml crates/pressjet-engine/Cargo.toml
+COPY crates/pressjet-server/Cargo.toml crates/pressjet-server/Cargo.toml
+RUN set -eu; export $(cat /cross.env); \
+    mkdir -p crates/pressjet-engine/src crates/pressjet-server/src; \
+    touch crates/pressjet-engine/src/lib.rs; \
+    echo 'fn main() {}' > crates/pressjet-server/src/main.rs; \
+    cargo build --release --locked --target "$(cat /rust-target)" -p pressjet-server; \
+    rm -rf crates/*/src "target/$(cat /rust-target)/release/deps/pressjet"* \
+      "target/$(cat /rust-target)/release/deps/libpressjet"* "target/$(cat /rust-target)/release/pressjet"
+
+COPY crates crates
+RUN set -eu; export $(cat /cross.env); \
+    touch crates/pressjet-engine/src/lib.rs crates/pressjet-server/src/main.rs; \
+    cargo build --release --locked --target "$(cat /rust-target)" -p pressjet-server; \
+    cp "target/$(cat /rust-target)/release/pressjet" /pressjet
+
+FROM gcr.io/distroless/cc-debian12:nonroot AS runtime
+LABEL org.opencontainers.image.title="Pressjet" \
+      org.opencontainers.image.description="Fast PDF rendering server" \
+      org.opencontainers.image.source="https://github.com/tonysantana1492/pressjet" \
+      org.opencontainers.image.licenses="FSL-1.1-ALv2"
+COPY --from=build /pressjet /usr/local/bin/pressjet
+ENV PRESSJET_PORT=8080
+EXPOSE 8080
+HEALTHCHECK --interval=15s --timeout=10s --start-period=5s --retries=3 CMD ["/usr/local/bin/pressjet", "healthcheck"]
+ENTRYPOINT ["/usr/local/bin/pressjet"]
+CMD ["serve"]

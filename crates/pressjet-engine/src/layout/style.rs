@@ -1,0 +1,715 @@
+//! Style resolution: the react-pdf style vocabulary the contract accepts, turned into typed
+//! values. Units, shorthands and defaults follow `@react-pdf/stylesheet` and `@react-pdf/layout`.
+
+use serde_json::{Map, Value};
+
+use crate::fonts::Family;
+
+/// The font size react-pdf assumes when a style does not set one.
+pub const DEFAULT_FONT_SIZE: f32 = 18.0;
+
+const POINTS_PER_INCH: f32 = 72.0;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Color {
+    pub red: u8,
+    pub green: u8,
+    pub blue: u8,
+    pub alpha: f32,
+}
+
+impl Color {
+    pub const BLACK: Color = Color { red: 0, green: 0, blue: 0, alpha: 1.0 };
+
+    pub fn parse(text: &str) -> Option<Color> {
+        let [red, green, blue, alpha] = csscolorparser::parse(text.trim()).ok()?.to_rgba8();
+
+        Some(Color { red, green, blue, alpha: f32::from(alpha) / 255.0 })
+    }
+}
+
+/// A length that may still depend on its container.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Length {
+    Auto,
+    Points(f32),
+    /// A fraction of the container: `0.5` is 50%.
+    Fraction(f32),
+}
+
+impl Length {
+    pub const ZERO: Length = Length::Points(0.0);
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Direction {
+    Column,
+    ColumnReverse,
+    Row,
+    RowReverse,
+}
+
+/// Whether the children of a container stay on one line or flow onto more.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wrap {
+    Single,
+    Multiple,
+    Reversed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Align {
+    Start,
+    Center,
+    End,
+    Stretch,
+    Baseline,
+    SpaceBetween,
+    SpaceAround,
+    SpaceEvenly,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextAlign {
+    Left,
+    Center,
+    Right,
+    Justify,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BorderStyle {
+    Solid,
+    Dashed,
+    Dotted,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ObjectFit {
+    Fill,
+    Contain,
+    Cover,
+    None,
+    ScaleDown,
+}
+
+/// Indices into the four-sided arrays of a style.
+pub const TOP: usize = 0;
+pub const RIGHT: usize = 1;
+pub const BOTTOM: usize = 2;
+pub const LEFT: usize = 3;
+
+/// Indices into the corner array of a style.
+pub const TOP_LEFT: usize = 0;
+pub const TOP_RIGHT: usize = 1;
+pub const BOTTOM_RIGHT: usize = 2;
+pub const BOTTOM_LEFT: usize = 3;
+
+#[derive(Clone, Debug)]
+pub struct Style {
+    pub direction: Direction,
+    pub wrap: Wrap,
+    pub align_items: Align,
+    pub align_self: Option<Align>,
+    pub justify_content: Align,
+    pub flex_grow: f32,
+    pub flex_shrink: f32,
+    pub flex_basis: Option<Length>,
+    pub row_gap: Length,
+    pub column_gap: Length,
+    pub width: Option<Length>,
+    pub height: Option<Length>,
+    pub min_width: Option<Length>,
+    pub min_height: Option<Length>,
+    pub max_width: Option<Length>,
+    pub max_height: Option<Length>,
+    pub padding: [Length; 4],
+    pub margin: [Length; 4],
+    pub inset: [Option<Length>; 4],
+    pub absolute: bool,
+    pub border_width: [f32; 4],
+    pub border_color: [Color; 4],
+    pub border_style: [BorderStyle; 4],
+    pub radius: [Length; 4],
+    pub background: Option<Color>,
+    pub object_fit: ObjectFit,
+    pub object_position: [Option<Length>; 2],
+    // Inherited by descendants when they do not set their own.
+    pub color: Option<Color>,
+    pub font_family: Option<Family>,
+    pub font_size: Option<f32>,
+    pub font_weight: Option<f32>,
+    pub letter_spacing: Option<f32>,
+    /// Already in points: react-pdf resolves a multiplier against the size set in the same style.
+    pub line_height: Option<f32>,
+    pub text_align: Option<TextAlign>,
+    pub opacity: Option<f32>,
+}
+
+impl Default for Style {
+    fn default() -> Self {
+        Style {
+            direction: Direction::Column,
+            wrap: Wrap::Single,
+            align_items: Align::Stretch,
+            align_self: None,
+            justify_content: Align::Start,
+            flex_grow: 0.0,
+            flex_shrink: 1.0,
+            flex_basis: None,
+            row_gap: Length::ZERO,
+            column_gap: Length::ZERO,
+            width: None,
+            height: None,
+            min_width: None,
+            min_height: None,
+            max_width: None,
+            max_height: None,
+            padding: [Length::ZERO; 4],
+            margin: [Length::ZERO; 4],
+            inset: [None; 4],
+            absolute: false,
+            border_width: [0.0; 4],
+            border_color: [Color::BLACK; 4],
+            border_style: [BorderStyle::Solid; 4],
+            radius: [Length::ZERO; 4],
+            background: None,
+            object_fit: ObjectFit::Fill,
+            object_position: [None; 2],
+            color: None,
+            font_family: None,
+            font_size: None,
+            font_weight: None,
+            letter_spacing: None,
+            line_height: None,
+            text_align: None,
+            opacity: None,
+        }
+    }
+}
+
+/// The page a style resolves against: viewport units are fractions of it.
+#[derive(Clone, Copy)]
+pub struct Container {
+    pub width: f32,
+    pub height: f32,
+}
+
+fn number_prefix(text: &str) -> Option<(f32, &str)> {
+    let bytes = text.as_bytes();
+    let mut end = 0;
+
+    if bytes.first() == Some(&b'-') {
+        end = 1;
+    }
+
+    let digits_start = end;
+
+    while end < bytes.len() && (bytes[end].is_ascii_digit() || bytes[end] == b'.') {
+        end += 1;
+    }
+
+    if end == digits_start {
+        return None;
+    }
+
+    text[..end]
+        .parse::<f32>()
+        .ok()
+        .filter(|value| value.is_finite())
+        .map(|value| (value, &text[end..]))
+}
+
+/// A number, a number with a unit, a percentage or `auto`, as `transformUnit` reads them.
+fn length(value: &Value, container: Container) -> Option<Length> {
+    match value {
+        Value::Number(number) => number.as_f64().map(|number| Length::Points(number as f32)),
+        Value::String(text) => length_text(text.trim(), container),
+        _ => None,
+    }
+}
+
+fn length_text(text: &str, container: Container) -> Option<Length> {
+    if text == "auto" {
+        return Some(Length::Auto);
+    }
+
+    let (number, unit) = number_prefix(text)?;
+
+    let points = match unit {
+        "" | "pt" => number,
+        "%" => return Some(Length::Fraction(number / 100.0)),
+        "in" => number * POINTS_PER_INCH,
+        "mm" => number * POINTS_PER_INCH / 25.4,
+        "cm" => number * POINTS_PER_INCH / 2.54,
+        "vh" => number * container.height / 100.0,
+        "vw" => number * container.width / 100.0,
+        "px" => number.round(),
+        "rem" => number * DEFAULT_FONT_SIZE,
+        _ => return None,
+    };
+
+    Some(Length::Points(points))
+}
+
+fn points(value: &Value, container: Container) -> Option<f32> {
+    match length(value, container)? {
+        Length::Points(points) => Some(points),
+        _ => None,
+    }
+}
+
+fn number(value: &Value) -> Option<f32> {
+    match value {
+        Value::Number(number) => number.as_f64().map(|number| number as f32),
+        Value::String(text) => number_prefix(text.trim()).map(|(number, _)| number),
+        _ => None,
+    }
+}
+
+fn parts(value: &Value) -> Vec<String> {
+    match value {
+        Value::Number(number) => vec![number.to_string()],
+        Value::String(text) => text.split_whitespace().map(str::to_owned).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// One to four values, expanded the CSS way: top, right, bottom, left.
+fn box_sides(
+    value: &Value,
+    container: Container,
+    auto: bool,
+    maximum: usize,
+) -> Option<Vec<Length>> {
+    let parts = parts(value);
+
+    if parts.is_empty() || parts.len() > maximum {
+        return None;
+    }
+
+    parts
+        .iter()
+        .map(|part| length_text(part, container).filter(|length| auto || *length != Length::Auto))
+        .collect()
+}
+
+fn align(value: &Value) -> Option<Align> {
+    Some(match value.as_str()? {
+        "flex-start" => Align::Start,
+        "center" => Align::Center,
+        "flex-end" => Align::End,
+        "stretch" => Align::Stretch,
+        "baseline" => Align::Baseline,
+        "space-between" => Align::SpaceBetween,
+        "space-around" => Align::SpaceAround,
+        "space-evenly" => Align::SpaceEvenly,
+        _ => return None,
+    })
+}
+
+fn font_weight(value: &Value) -> Option<f32> {
+    let text = match value {
+        Value::Number(number) => return number.as_f64().map(|number| number as f32),
+        Value::String(text) => text.trim().to_ascii_lowercase(),
+        _ => return None,
+    };
+
+    Some(match text.as_str() {
+        "thin" | "hairline" => 100.0,
+        "ultralight" | "extralight" => 200.0,
+        "light" => 300.0,
+        "normal" => 400.0,
+        "medium" => 500.0,
+        "semibold" | "demibold" => 600.0,
+        "bold" => 700.0,
+        "ultrabold" | "extrabold" => 800.0,
+        "heavy" | "black" => 900.0,
+        other => other.parse::<i32>().ok()? as f32,
+    })
+}
+
+fn position_keyword(text: &str) -> Option<Length> {
+    Some(match text {
+        "top" | "left" => Length::Fraction(0.0),
+        "center" => Length::Fraction(0.5),
+        "right" | "bottom" => Length::Fraction(1.0),
+        _ => return None,
+    })
+}
+
+impl Style {
+    /// Resolves the style object of one node. Keys apply in the order they were written, so a
+    /// longhand after a shorthand overrides it, as in react-pdf.
+    pub fn resolve(
+        source: Option<&Map<String, Value>>,
+        container: Container,
+    ) -> Result<Style, String> {
+        let mut style = Style::default();
+        let Some(source) = source else { return Ok(style) };
+        let own_font_size = source.get("fontSize").and_then(|value| points(value, container));
+
+        for (key, value) in source {
+            style.apply(key, value, container, own_font_size)?;
+        }
+
+        Ok(style)
+    }
+
+    fn apply(
+        &mut self,
+        key: &str,
+        value: &Value,
+        container: Container,
+        own_font_size: Option<f32>,
+    ) -> Result<(), String> {
+        let text = value.as_str().map(str::trim);
+
+        match key {
+            "flex" => self.apply_flex(value, container),
+            "flexDirection" => {
+                self.direction = match text {
+                    Some("row") => Direction::Row,
+                    Some("row-reverse") => Direction::RowReverse,
+                    Some("column-reverse") => Direction::ColumnReverse,
+                    _ => Direction::Column,
+                }
+            }
+            "flexWrap" => {
+                self.wrap = match text {
+                    Some("wrap") => Wrap::Multiple,
+                    Some("wrap-reverse") => Wrap::Reversed,
+                    _ => Wrap::Single,
+                }
+            }
+            "alignSelf" => self.align_self = align(value),
+            "alignItems" => self.align_items = align(value).unwrap_or(Align::Stretch),
+            "justifyContent" => self.justify_content = align(value).unwrap_or(Align::Start),
+            "gap" => {
+                let parts = parts(value);
+                let row = parts.first().and_then(|part| length_text(part, container));
+                let column = parts.get(1).and_then(|part| length_text(part, container)).or(row);
+
+                self.row_gap = row.unwrap_or(Length::ZERO);
+                self.column_gap = column.unwrap_or(Length::ZERO);
+            }
+            "width" => self.width = length(value, container),
+            "height" => self.height = length(value, container),
+            "maxWidth" => self.max_width = length(value, container),
+            "maxHeight" => self.max_height = length(value, container),
+            "minWidth" => self.min_width = length(value, container),
+            "minHeight" => self.min_height = length(value, container),
+            "padding" => {
+                if let Some(sides) = box_sides(value, container, false, 4) {
+                    self.padding = expand(&sides);
+                }
+            }
+            "paddingVertical" => {
+                if let Some(sides) = box_sides(value, container, false, 2) {
+                    self.padding[TOP] = sides[0];
+                    self.padding[BOTTOM] = *sides.get(1).unwrap_or(&sides[0]);
+                }
+            }
+            "paddingHorizontal" => {
+                if let Some(sides) = box_sides(value, container, false, 2) {
+                    self.padding[RIGHT] = sides[0];
+                    self.padding[LEFT] = *sides.get(1).unwrap_or(&sides[0]);
+                }
+            }
+            "paddingTop" | "paddingRight" | "paddingBottom" | "paddingLeft" => {
+                if let Some(sides) = box_sides(value, container, false, 1) {
+                    self.padding[side_of(key)] = sides[0];
+                }
+            }
+            "margin" => {
+                if let Some(sides) = box_sides(value, container, true, 4) {
+                    self.margin = expand(&sides);
+                }
+            }
+            "marginTop" | "marginRight" | "marginBottom" | "marginLeft" => {
+                if let Some(sides) = box_sides(value, container, true, 1) {
+                    self.margin[side_of(key)] = sides[0];
+                }
+            }
+            "fontFamily" => self.font_family = text.and_then(Family::from_name),
+            "fontSize" => self.font_size = points(value, container),
+            "fontWeight" => {
+                self.font_weight = Some(font_weight(value).ok_or("Unsupported font weight")?);
+            }
+            "letterSpacing" => self.letter_spacing = points(value, container),
+            "lineHeight" => self.line_height = line_height(value, container, own_font_size),
+            "textAlign" => {
+                self.text_align = match text {
+                    Some("left") => Some(TextAlign::Left),
+                    Some("center") => Some(TextAlign::Center),
+                    Some("right") => Some(TextAlign::Right),
+                    Some("justify") => Some(TextAlign::Justify),
+                    _ => None,
+                }
+            }
+            "color" => self.color = text.and_then(Color::parse),
+            "backgroundColor" => self.background = text.and_then(Color::parse),
+            "position" => self.absolute = text == Some("absolute"),
+            "top" | "right" | "bottom" | "left" => {
+                self.inset[side_of(key)] = length(value, container)
+            }
+            "borderRadius" => {
+                if let Some(radius) =
+                    length(value, container).filter(|radius| *radius != Length::Auto)
+                {
+                    self.radius = [radius; 4];
+                }
+            }
+            "borderWidth" | "borderColor" | "borderStyle" => {
+                self.apply_border(key, value, container)
+            }
+            "borderTopWidth" => self.border_width[TOP] = points(value, container).unwrap_or(0.0),
+            "borderBottomWidth" => {
+                self.border_width[BOTTOM] = points(value, container).unwrap_or(0.0)
+            }
+            "borderTopColor" => {
+                self.border_color[TOP] = text.and_then(Color::parse).unwrap_or(Color::BLACK)
+            }
+            "borderBottomColor" => {
+                self.border_color[BOTTOM] = text.and_then(Color::parse).unwrap_or(Color::BLACK)
+            }
+            "objectFit" => {
+                self.object_fit = match text {
+                    Some("contain") => ObjectFit::Contain,
+                    Some("cover") => ObjectFit::Cover,
+                    Some("none") => ObjectFit::None,
+                    Some("scale-down") => ObjectFit::ScaleDown,
+                    _ => ObjectFit::Fill,
+                }
+            }
+            "objectPosition" => self.apply_object_position(value, container),
+            "opacity" => self.opacity = number(value),
+            _ => {}
+        }
+
+        Ok(())
+    }
+
+    /// `flex: n` is grow n, shrink 1, basis 0; the keywords and the three-part form follow CSS.
+    fn apply_flex(&mut self, value: &Value, container: Container) {
+        let text = value.as_str().map(str::trim);
+
+        let (grow, shrink, basis) = match text {
+            Some("auto") => (1.0, 1.0, Length::Auto),
+            Some("none") => (0.0, 0.0, Length::Auto),
+            Some("initial") => (0.0, 1.0, Length::Auto),
+            _ => {
+                let parts = parts(value);
+                let part = |index: usize| {
+                    parts.get(index).and_then(|part| number_prefix(part)).map(|(number, _)| number)
+                };
+                let basis = parts.get(2).and_then(|part| length_text(part, container));
+
+                (part(0).unwrap_or(1.0), part(1).unwrap_or(1.0), basis.unwrap_or(Length::ZERO))
+            }
+        };
+
+        self.flex_grow = grow;
+        // react-pdf hands Yoga `flexShrink || 1`, so a shrink of zero is not expressible.
+        self.flex_shrink = if shrink == 0.0 { 1.0 } else { shrink };
+        self.flex_basis = Some(basis);
+    }
+
+    /// `borderWidth`, `borderColor` and `borderStyle` take one value, or the whole
+    /// `<width> <style> <color>` shorthand.
+    fn apply_border(&mut self, key: &str, value: &Value, container: Container) {
+        let all = parts(value);
+
+        let (width, style, color) = if all.len() >= 3 && length_text(&all[0], container).is_some() {
+            (Some(all[0].clone()), Some(all[1].clone()), Some(all[2..].join(" ")))
+        } else {
+            let single = match value {
+                Value::Number(number) => number.to_string(),
+                Value::String(text) => text.trim().to_owned(),
+                _ => return,
+            };
+
+            match key {
+                "borderWidth" => (Some(single), None, None),
+                "borderStyle" => (None, Some(single), None),
+                _ => (None, None, Some(single)),
+            }
+        };
+
+        if let Some(Length::Points(width)) = width.and_then(|width| length_text(&width, container))
+        {
+            self.border_width = [width; 4];
+        }
+
+        if let Some(style) = style {
+            self.border_style = [match style.as_str() {
+                "dashed" => BorderStyle::Dashed,
+                "dotted" => BorderStyle::Dotted,
+                _ => BorderStyle::Solid,
+            }; 4];
+        }
+
+        if let Some(color) = color.and_then(|color| Color::parse(&color)) {
+            self.border_color = [color; 4];
+        }
+    }
+
+    fn apply_object_position(&mut self, value: &Value, container: Container) {
+        let parts = parts(value);
+
+        let (horizontal, vertical) = match parts.as_slice() {
+            [single] if single == "top" || single == "bottom" => ("center", single.as_str()),
+            [single] => (single.as_str(), "center"),
+            [horizontal, vertical, ..] => (horizontal.as_str(), vertical.as_str()),
+            [] => return,
+        };
+
+        let resolve = |part: &str| position_keyword(part).or_else(|| length_text(part, container));
+
+        self.object_position = [resolve(horizontal), resolve(vertical)];
+    }
+
+    /// Fills the inheritable properties this style left unset from its parent.
+    pub fn inherit(&mut self, parent: &Style) {
+        self.color = self.color.or(parent.color);
+        self.font_family = self.font_family.or(parent.font_family);
+        self.font_size = self.font_size.or(parent.font_size);
+        self.font_weight = self.font_weight.or(parent.font_weight);
+        self.letter_spacing = self.letter_spacing.or(parent.letter_spacing);
+        self.line_height = self.line_height.or(parent.line_height);
+        self.text_align = self.text_align.or(parent.text_align);
+        self.opacity = self.opacity.or(parent.opacity);
+    }
+
+    pub fn is_row(&self) -> bool {
+        matches!(self.direction, Direction::Row | Direction::RowReverse)
+    }
+}
+
+fn expand(sides: &[Length]) -> [Length; 4] {
+    let first = sides[0];
+    let second = *sides.get(1).unwrap_or(&first);
+    let third = *sides.get(2).unwrap_or(&first);
+    let fourth = *sides.get(3).unwrap_or(&second);
+
+    [first, second, third, fourth]
+}
+
+fn side_of(key: &str) -> usize {
+    if key.ends_with("Top") || key == "top" {
+        TOP
+    } else if key.ends_with("Right") || key == "right" {
+        RIGHT
+    } else if key.ends_with("Bottom") || key == "bottom" {
+        BOTTOM
+    } else {
+        LEFT
+    }
+}
+
+/// A bare number or a percentage multiplies the font size set in the same style (18 when it sets
+/// none); a value with a unit is an absolute height.
+fn line_height(value: &Value, container: Container, own_font_size: Option<f32>) -> Option<f32> {
+    let font_size = own_font_size.unwrap_or(DEFAULT_FONT_SIZE);
+
+    match value {
+        Value::Number(number) => number.as_f64().map(|number| number as f32 * font_size),
+        Value::String(text) => {
+            let text = text.trim();
+
+            if let Ok(multiplier) = text.parse::<f32>() {
+                return Some(multiplier * font_size);
+            }
+
+            match length_text(text, container)? {
+                Length::Points(points) => Some(points),
+                Length::Fraction(fraction) => Some(fraction * font_size),
+                Length::Auto => None,
+            }
+        }
+        _ => None,
+    }
+    .filter(|height| *height > 0.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::{Color, Container, Length, Style, BOTTOM, LEFT, RIGHT, TOP};
+
+    fn resolve(style: serde_json::Value) -> Style {
+        Style::resolve(style.as_object(), Container { width: 600.0, height: 800.0 })
+            .expect("a valid style")
+    }
+
+    #[test]
+    fn expands_shorthands_in_written_order() {
+        let style = resolve(
+            json!({ "padding": "4 8", "paddingTop": 1, "margin": "1 2 3 4", "paddingHorizontal": 9 }),
+        );
+
+        assert_eq!(style.padding[TOP], Length::Points(1.0));
+        assert_eq!(style.padding[BOTTOM], Length::Points(4.0));
+        assert_eq!(
+            (style.padding[LEFT], style.padding[RIGHT]),
+            (Length::Points(9.0), Length::Points(9.0))
+        );
+        assert_eq!(style.margin, [1.0, 2.0, 3.0, 4.0].map(Length::Points));
+    }
+
+    #[test]
+    fn reads_units_percentages_and_viewport_lengths() {
+        let style = resolve(
+            json!({ "width": "50%", "height": "1in", "minWidth": "10vw", "maxHeight": "25.4mm", "top": "auto" }),
+        );
+
+        assert_eq!(style.width, Some(Length::Fraction(0.5)));
+        assert_eq!(style.height, Some(Length::Points(72.0)));
+        assert_eq!(style.min_width, Some(Length::Points(60.0)));
+        assert_eq!(style.max_height, Some(Length::Points(72.0)));
+        assert_eq!(style.inset[TOP], Some(Length::Auto));
+    }
+
+    #[test]
+    fn flex_number_grows_from_a_zero_basis_and_shrink_is_never_zero() {
+        let grown = resolve(json!({ "flex": 2 }));
+        let none = resolve(json!({ "flex": "none" }));
+
+        assert_eq!(
+            (grown.flex_grow, grown.flex_shrink, grown.flex_basis),
+            (2.0, 1.0, Some(Length::ZERO))
+        );
+        assert_eq!(
+            (none.flex_grow, none.flex_shrink, none.flex_basis),
+            (0.0, 1.0, Some(Length::Auto))
+        );
+    }
+
+    #[test]
+    fn line_height_multiplies_the_size_set_beside_it() {
+        assert_eq!(resolve(json!({ "fontSize": 10, "lineHeight": 1.5 })).line_height, Some(15.0));
+        assert_eq!(resolve(json!({ "lineHeight": 1.5 })).line_height, Some(27.0));
+        assert_eq!(
+            resolve(json!({ "fontSize": 10, "lineHeight": "20pt" })).line_height,
+            Some(20.0)
+        );
+    }
+
+    #[test]
+    fn reads_colors_weights_and_borders() {
+        let style = resolve(
+            json!({ "color": "rgba(255, 0, 0, 0.5)", "fontWeight": "semibold", "borderWidth": "2 dashed #00f" }),
+        );
+
+        assert_eq!(style.color.map(|color| (color.red, color.alpha)), Some((255, 128.0 / 255.0)));
+        assert_eq!(style.font_weight, Some(600.0));
+        assert_eq!(style.border_width, [2.0; 4]);
+        assert_eq!(style.border_color[TOP], Color { red: 0, green: 0, blue: 255, alpha: 1.0 });
+        assert!(Style::resolve(
+            json!({ "fontWeight": "heaviest" }).as_object(),
+            Container { width: 1.0, height: 1.0 }
+        )
+        .is_err());
+    }
+}

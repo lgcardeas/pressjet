@@ -1,0 +1,220 @@
+# pressjet
+
+The official TypeScript and JavaScript SDK for [Pressjet](https://github.com/tonysantana1492/pressjet),
+the open PDF rendering service. Build documents with plain functions or JSX, and render, preview,
+merge, rasterize and sign PDFs on a Pressjet server.
+
+- No runtime dependencies.
+- Runs on Node 18+, Deno, Bun, browsers and edge runtimes: it only needs `fetch`.
+- ESM and CommonJS, with types.
+
+## Install
+
+```sh
+pnpm add pressjet
+# or: npm install pressjet / yarn add pressjet / bun add pressjet
+```
+
+You need a Pressjet server. Run one yourself; it listens on `http://localhost:8080` by default.
+
+## Quick start
+
+```ts
+import { writeFile } from "node:fs/promises";
+import { Pressjet, document, page, pageNumber, text, view } from "pressjet";
+
+const pressjet = new Pressjet({
+  baseUrl: "http://localhost:8080", // or PRESSJET_URL
+  apiKey: process.env.PRESSJET_API_KEY, // a pj_sk_ secret key, on servers only
+});
+
+const invoice = document(
+  { title: "Invoice INV-001" },
+  page(
+    { size: "A4", style: { padding: 40, fontFamily: "Helvetica", fontSize: 10 } },
+    view(
+      { style: { flexDirection: "row", justifyContent: "space-between" } },
+      text({ style: { fontSize: 20, fontWeight: "bold" } }, "Invoice"),
+      text({}, "Total: ", 1200),
+    ),
+    text({}, "Billed to ", text({ style: { fontWeight: "bold" } }, "Acme Corp.")),
+    pageNumber("Page {pageNumber} of {totalPages}", {
+      style: { position: "absolute", bottom: 20, right: 40, fontSize: 8 },
+    }),
+  ),
+);
+
+await writeFile("invoice.pdf", await pressjet.generate(invoice));
+```
+
+Builders return plain `{ type, properties, children }` values that match the
+[document schema](https://github.com/tonysantana1492/pressjet/blob/main/spec/document.schema.json).
+Children that are `null`, `undefined` or booleans are dropped and nested arrays are flattened, so
+`cond && text({}, "…")` and `items.map(…)` work as children. Numbers inside text become strings.
+`image({ src })` accepts bytes (`Uint8Array` or `ArrayBuffer`), base64 or a `data:` URL.
+
+The `Style` type lists every style property and its allowed values, so your editor completes and
+checks them.
+
+## Operations
+
+| Method                                     | Returns                                                                                                                                   |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `generate(document)`                       | PDF bytes (`Uint8Array`)                                                                                                                  |
+| `preview(document, rasterOptions?)`        | `{ pdf, totalPages, pages: [{ pageNumber, width, height, png }] }`                                                                        |
+| `draw(flow, appendPdfs?)`                  | PDF bytes of a [flow](https://github.com/tonysantana1492/pressjet/blob/main/spec/flow.schema.json), followed by the pages of `appendPdfs` |
+| `merge(pdfs)`                              | One PDF with the pages of every input, in order                                                                                           |
+| `rasterize(bytes, rasterOptions?)`         | `{ totalPages, pages }` as in `preview`                                                                                                   |
+| `sign(pdf, { name, reason, signingTime })` | The signed PDF (PAdES B-B). `signingTime` is a `Date` or an RFC 3339 string                                                               |
+| `info()`                                   | The server's operations, fonts, page sizes and limits                                                                                     |
+| `health()`                                 | `{ status, version }`                                                                                                                     |
+
+Binary inputs accept `Uint8Array`, `ArrayBuffer`, or a string that is already base64 or a `data:`
+URL. Every method takes a last, optional argument `{ timeoutMs, headers, signal }` for that call.
+
+## JSX
+
+JSX works without React. Point TypeScript (or your bundler) at the Pressjet runtime:
+
+```jsonc
+// tsconfig.json
+{
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "jsxImportSource": "pressjet",
+  },
+}
+```
+
+```tsx
+import { Document, Page, PageNumber, Pressjet, Text, View, type PressjetElement } from "pressjet";
+
+function Row({ label, amount }: { label: string; amount: number }): PressjetElement {
+  return (
+    <View style={{ flexDirection: "row" }}>
+      <Text style={{ flex: 1 }}>{label}</Text>
+      <Text style={{ width: 80, textAlign: "right" }}>${amount.toFixed(2)}</Text>
+    </View>
+  );
+}
+
+const name = "Ada";
+const pdf = await new Pressjet().generate(
+  <Document title="Invoice">
+    <Page size="A4" style={{ padding: 40 }}>
+      <Text style={{ fontSize: 12 }}>Hi {name}</Text>
+      {[{ label: "Design", amount: 1200 }].map((item) => (
+        <Row key={item.label} {...item} />
+      ))}
+      <PageNumber style={{ position: "absolute", bottom: 20, right: 40 }} />
+    </Page>
+  </Document>,
+);
+```
+
+The components are `Document`, `Page`, `View`, `Text`, `Image` and `PageNumber`. Your own function
+components, fragments (`<>…</>`), arrays and conditional children work as in React. Props are
+type-checked; a JSX element is the same plain node the builders make. A component throws a
+`TypeError` when a child cannot sit where it is placed, such as text directly inside a `<Page>`.
+
+## In the browser
+
+The client runs in browsers, but **never ship a secret `pj_sk_` key to a browser**. Anything sent
+to a browser can be read by its user, and a secret key lets anyone render on your server as you.
+
+Use a publishable `pj_pk_` key instead. The server accepts a publishable key only from the origins
+the key lists, so other websites cannot use it from their visitors' browsers. It is still not a
+secret: a script outside a browser can send any `Origin` header, so treat whatever a publishable key
+allows as public.
+
+```ts
+import { Pressjet } from "pressjet";
+
+const pressjet = new Pressjet({
+  baseUrl: "https://pdf.example.com",
+  apiKey: "pj_pk_…", // publishable, limited to https://app.example.com
+});
+const { pages } = await pressjet.preview(documentNode, { scale: 1 });
+const urls = pages.map((page) => URL.createObjectURL(new Blob([page.png], { type: "image/png" })));
+```
+
+A request from an origin the key does not list is refused with `origin_not_allowed`. Browsers do
+not let scripts set `User-Agent`, so the SDK only sends it outside browsers.
+
+## Errors
+
+```ts
+import { ErrorCode, PressjetConnectionError, PressjetError, PressjetTimeoutError } from "pressjet";
+
+try {
+  await pressjet.generate(invoice);
+} catch (error) {
+  if (error instanceof PressjetError) {
+    // A refusal: error.status, error.code, error.title, error.detail, error.requestId, error.retryAfter
+    if (error.code === ErrorCode.InvalidDocument) {
+      console.error(error.detail); // what is wrong and where, as a JSON Pointer such as /children/0/…
+    }
+  } else if (error instanceof PressjetTimeoutError) {
+    // The whole call, retries included, took longer than timeoutMs.
+  } else if (error instanceof PressjetConnectionError) {
+    // The server could not be reached; error.cause holds the underlying failure.
+  }
+}
+```
+
+- `PressjetError` covers every non-2xx answer. Its message reads
+  `"<title>: <detail> (<code>, request <requestId>)"`. `ErrorCode` lists every code the server
+  sends; an answer that is not a problem document (from a proxy, say) gets the code
+  `http_<status>`.
+- `PressjetConnectionError` means no complete answer arrived. `PressjetResponseTooLargeError`, a
+  kind of connection error, means the answer was larger than `maxResponseBytes`.
+- `PressjetTimeoutError` means the call ran out of time.
+- Aborting the call with your own `signal` throws the signal's reason.
+
+Rendering is a pure function of the request, so every operation is safe to retry. The client
+retries 429, 502, 503 and 504 answers and connection failures, waiting for `Retry-After` when the
+server sends it and otherwise 0.5 s × 2^attempt with ±25% jitter, capped at 8 s. It never waits
+past the timeout. Each attempt carries a fresh `X-Request-Id` unless you set one in `headers`.
+
+## Configuration
+
+| Option             | Default                                      | Meaning                                                   |
+| ------------------ | -------------------------------------------- | --------------------------------------------------------- |
+| `apiKey`           | `PRESSJET_API_KEY`                           | Sent as `Authorization: Bearer <key>`.                    |
+| `baseUrl`          | `PRESSJET_URL`, else `http://localhost:8080` | The server origin.                                        |
+| `timeoutMs`        | `60000`                                      | For the whole call, retries included.                     |
+| `maxRetries`       | `2`                                          | Retries after 429, 502, 503, 504 and connection failures. |
+| `maxResponseBytes` | `134217728` (128 MiB)                        | Larger answers fail instead of filling memory.            |
+| `headers`          | none                                         | Extra headers on every request.                           |
+| `fetch`            | the global `fetch`                           | A custom `fetch`, for proxies or tests.                   |
+
+The environment variables are read only where `process.env` exists, so never in browsers.
+
+## Examples
+
+- [`examples/invoice.mjs`](./examples/invoice.mjs) renders an invoice with the builders to a file.
+- [`examples/invoice.tsx`](./examples/invoice.tsx) renders an invoice written in JSX.
+
+## Documentation
+
+- [SDK design](https://github.com/tonysantana1492/pressjet/blob/main/docs/sdk-design.md): the
+  contract every Pressjet SDK follows.
+- [HTTP API](https://github.com/tonysantana1492/pressjet/blob/main/spec/openapi.yaml),
+  [document format](https://github.com/tonysantana1492/pressjet/blob/main/spec/document.schema.json)
+  and [flow format](https://github.com/tonysantana1492/pressjet/blob/main/spec/flow.schema.json).
+
+## Development
+
+```sh
+pnpm install
+pnpm build      # dist/esm, dist/cjs and their types, with tsc
+pnpm test       # unit and conformance tests
+pnpm typecheck  # src, tests and examples
+```
+
+Integration tests run against a real server when `PRESSJET_TEST_URL` and `PRESSJET_TEST_API_KEY`
+are set (`scripts/test-server.sh` in the repository prints both), and are skipped otherwise.
+
+## License
+
+Apache-2.0

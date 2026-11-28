@@ -1,0 +1,551 @@
+//! The HTTP surface: authentication, rate limits, CORS, admission and the answers.
+//!
+//! Every failure answers with an RFC 9457 problem document: a stable `code` the SDKs switch on, a
+//! human `title`, and for refused documents a `detail` that names the failing place. Details come
+//! from the engine and never quote document content.
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+use axum::body::{to_bytes, Body};
+use axum::extract::{Request, State};
+use axum::http::header::{
+    ACCESS_CONTROL_ALLOW_HEADERS, ACCESS_CONTROL_ALLOW_METHODS, ACCESS_CONTROL_ALLOW_ORIGIN,
+    ACCESS_CONTROL_EXPOSE_HEADERS, ACCESS_CONTROL_MAX_AGE, ALLOW, AUTHORIZATION, CACHE_CONTROL,
+    CONTENT_TYPE, ORIGIN, RETRY_AFTER, VARY, WWW_AUTHENTICATE,
+};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
+use axum::response::Response;
+use axum::Router;
+use pressjet_engine::{Operation, FONT_FAMILIES, PAGE_SIZES, PROTOCOL_VERSION};
+
+use crate::config::{Authentication, Config};
+use crate::keys::{operation_name, Key, KeyRing, Kind, RateLimit};
+use crate::limiter::{Decision, Limiter};
+use crate::metrics::Metrics;
+use crate::pool::{Failure, Pool};
+
+const JSON: &str = "application/json";
+const PROBLEM: &str = "application/problem+json";
+const REQUEST_ID: HeaderName = HeaderName::from_static("x-request-id");
+const RATE_LIMIT_LIMIT: HeaderName = HeaderName::from_static("ratelimit-limit");
+const RATE_LIMIT_REMAINING: HeaderName = HeaderName::from_static("ratelimit-remaining");
+const RATE_LIMIT_RESET: HeaderName = HeaderName::from_static("ratelimit-reset");
+const ERRORS_URL: &str = "https://github.com/tonysantana1492/pressjet/blob/main/docs/errors.md";
+const EXPOSED: &str =
+    "x-request-id, ratelimit-limit, ratelimit-remaining, ratelimit-reset, retry-after";
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+pub struct App {
+    pub config: Arc<Config>,
+    pub pool: Pool,
+    pub keys: RwLock<Arc<KeyRing>>,
+    pub limiter: Limiter,
+    pub metrics: Metrics,
+    admitted: AtomicUsize,
+    /// Requests admitted per key id, so one key cannot take every slot.
+    admitted_per_key: Mutex<HashMap<String, usize>>,
+    /// The key every request uses when authentication is disabled.
+    anonymous: Option<Arc<Key>>,
+}
+
+/// Releases the admission slot when the request ends, however it ends.
+struct Admission<'a>(&'a AtomicUsize);
+
+impl Drop for Admission<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+/// Releases a key's admission slot when the request ends.
+struct KeyAdmission<'a> {
+    counts: &'a Mutex<HashMap<String, usize>>,
+    key: &'a str,
+}
+
+impl Drop for KeyAdmission<'_> {
+    fn drop(&mut self) {
+        let mut counts = self.counts.lock().expect("admissions per key");
+
+        if let Some(count) = counts.get_mut(self.key) {
+            *count -= 1;
+
+            if *count == 0 {
+                counts.remove(self.key);
+            }
+        }
+    }
+}
+
+/// What the response needs to carry, gathered while the request is handled.
+struct Exchange {
+    request_id: String,
+    started: Instant,
+    operation: Option<Operation>,
+    key: Option<Arc<Key>>,
+    /// The origin to echo in CORS headers, once a key allows it.
+    cors_origin: Option<HeaderValue>,
+    rate: Option<Decision>,
+    bytes_in: usize,
+    bytes_out: Option<usize>,
+    /// The methods a 405 answer names.
+    allow: &'static str,
+}
+
+fn title(code: &str) -> &'static str {
+    match code {
+        "unauthorized" => "Missing or unknown API key",
+        "forbidden" => "This API key may not call this operation",
+        "origin_not_allowed" => "This API key may not be used from this origin",
+        "not_found" => "No such endpoint",
+        "method_not_allowed" => "Method not allowed",
+        "unsupported_media_type" => "Send the request as application/json",
+        "payload_too_large" => "The request body is too large",
+        "request_timeout" => "The request body took too long to arrive",
+        "rate_limited" => "Too many requests for this API key",
+        "server_busy" => "The server is at capacity; retry shortly",
+        "shutting_down" => "The server is shutting down; retry shortly",
+        "signing_not_configured" => "This server has no signing certificate",
+        "invalid_request" => "The request is malformed",
+        "invalid_document" => "The document cannot be rendered",
+        "limit_exceeded" => "The document exceeds a server limit",
+        "render_timeout" => "Rendering took longer than the server allows",
+        "render_failed" => "The renderer stopped unexpectedly",
+        _ => "Internal error",
+    }
+}
+
+fn now_ms() -> u128 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_millis())
+}
+
+/// The caller's request id when it is safe to echo, or a new random one.
+fn request_id(headers: &HeaderMap) -> String {
+    let given = headers.get(&REQUEST_ID).and_then(|value| value.to_str().ok()).filter(|id| {
+        (1..=128).contains(&id.len())
+            && id
+                .chars()
+                .all(|character| character.is_ascii_alphanumeric() || "-_.:".contains(character))
+    });
+
+    if let Some(id) = given {
+        return id.to_owned();
+    }
+
+    let mut random = [0u8; 12];
+    let _ = getrandom::fill(&mut random);
+
+    random.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn plain(status: StatusCode) -> Response {
+    let mut response = Response::new(Body::empty());
+
+    *response.status_mut() = status;
+    response.headers_mut().insert(CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
+
+    response
+}
+
+fn with_body(status: StatusCode, content_type: &'static str, body: impl Into<Body>) -> Response {
+    let mut response = plain(status);
+
+    response.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static(content_type));
+    *response.body_mut() = body.into();
+
+    response
+}
+
+fn problem(failure: &Failure, request_id: &str) -> Response {
+    let status = StatusCode::from_u16(failure.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    let mut body = serde_json::json!({
+        "type": format!("{ERRORS_URL}#{}", failure.code.replace('_', "-")),
+        "title": title(failure.code),
+        "status": failure.status,
+        "code": failure.code,
+        "requestId": request_id,
+    });
+
+    if let Some(detail) = &failure.detail {
+        body["detail"] = detail.as_ref().into();
+    }
+
+    with_body(status, PROBLEM, body.to_string())
+}
+
+fn header_number(value: u64) -> HeaderValue {
+    HeaderValue::from(value)
+}
+
+impl App {
+    pub fn new(config: Arc<Config>, pool: Pool, keys: KeyRing) -> App {
+        let anonymous = match &config.authentication {
+            Authentication::Disabled { rate_limit } => Some(Arc::new(Key {
+                id: "anonymous".into(),
+                kind: Kind::Secret,
+                operations: Operation::ALL.to_vec(),
+                allowed_origins: Vec::new(),
+                rate_limit: *rate_limit,
+                maximum_concurrent: None,
+            })),
+            _ => None,
+        };
+
+        App {
+            config,
+            pool,
+            keys: RwLock::new(Arc::new(keys)),
+            limiter: Limiter::default(),
+            metrics: Metrics::default(),
+            admitted: AtomicUsize::new(0),
+            admitted_per_key: Mutex::new(HashMap::new()),
+            anonymous,
+        }
+    }
+
+    fn key_ring(&self) -> Arc<KeyRing> {
+        self.keys.read().expect("key ring").clone()
+    }
+
+    fn operations(&self) -> Vec<&'static str> {
+        Operation::ALL
+            .into_iter()
+            .filter(|operation| *operation != Operation::Sign || self.config.signer.is_some())
+            .map(operation_name)
+            .collect()
+    }
+
+    fn info(&self) -> Response {
+        let config = &self.config;
+        let body = serde_json::json!({
+            "name": "pressjet",
+            "version": VERSION,
+            "protocolVersion": PROTOCOL_VERSION,
+            "operations": self.operations(),
+            "fonts": FONT_FAMILIES,
+            "pageSizes": PAGE_SIZES,
+            "limits": {
+                "maxPages": config.limits.maximum_pages,
+                "maxNodes": config.limits.maximum_nodes,
+                "maxPixels": config.limits.maximum_pixels,
+                "maxRequestBytes": config.maximum_request_bytes,
+                "maxResponseBytes": config.limits.maximum_response_bytes,
+                "timeoutMs": config.timeout.as_millis() as u64,
+            },
+        });
+
+        with_body(StatusCode::OK, JSON, body.to_string())
+    }
+
+    fn metrics_response(&self, headers: &HeaderMap) -> Response {
+        let Some(token) = &self.config.metrics_token else { return plain(StatusCode::NOT_FOUND) };
+        let presented = headers.get(AUTHORIZATION).map_or(&[][..], HeaderValue::as_bytes);
+        let expected = format!("Bearer {token}");
+
+        if !same_bytes(presented, expected.as_bytes()) {
+            return plain(StatusCode::UNAUTHORIZED);
+        }
+
+        let text = self.metrics.render(&self.pool.status(), self.admitted.load(Ordering::Relaxed));
+
+        with_body(StatusCode::OK, "text/plain; version=0.0.4", text)
+    }
+
+    /// Answers every CORS preflight the same way, so it reveals nothing about which origins
+    /// have keys. That is safe: the real answer carries `Access-Control-Allow-Origin` only when
+    /// the key presented lists the origin, and no cookies are ever involved.
+    fn preflight(&self, headers: &HeaderMap) -> Response {
+        let mut response = plain(StatusCode::NO_CONTENT);
+        let origin = headers.get(ORIGIN).cloned();
+        let headers = response.headers_mut();
+
+        if let Some(origin) = origin {
+            headers.insert(ACCESS_CONTROL_ALLOW_ORIGIN, origin);
+        }
+
+        headers.insert(ACCESS_CONTROL_ALLOW_METHODS, HeaderValue::from_static("POST, GET"));
+        headers.insert(
+            ACCESS_CONTROL_ALLOW_HEADERS,
+            HeaderValue::from_static("authorization, content-type, x-request-id"),
+        );
+        headers.insert(ACCESS_CONTROL_MAX_AGE, HeaderValue::from_static("600"));
+        headers.insert(VARY, HeaderValue::from_static("Origin"));
+
+        response
+    }
+
+    /// Finds the key the request presents, and checks what it may do from where.
+    fn authorize(
+        &self,
+        headers: &HeaderMap,
+        operation: Operation,
+        exchange: &mut Exchange,
+    ) -> Result<Arc<Key>, Failure> {
+        let key = match &self.anonymous {
+            Some(anonymous) => anonymous.clone(),
+            None => {
+                let secret = headers
+                    .get(AUTHORIZATION)
+                    .and_then(|value| value.to_str().ok())
+                    .and_then(|value| value.trim().split_once(' '))
+                    .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
+                    .map(|(_, secret)| secret.trim())
+                    .filter(|secret| !secret.is_empty());
+
+                secret
+                    .and_then(|secret| self.key_ring().find(secret))
+                    .ok_or(Failure::new(401, "unauthorized"))?
+            }
+        };
+
+        exchange.key = Some(key.clone());
+
+        let origin = headers.get(ORIGIN);
+        let allowed_origin =
+            origin.and_then(|value| value.to_str().ok()).filter(|origin| key.allows_origin(origin));
+
+        if allowed_origin.is_some() {
+            exchange.cors_origin = origin.cloned();
+        }
+
+        if key.kind == Kind::Publishable && allowed_origin.is_none() {
+            return Err(Failure::new(403, "origin_not_allowed"));
+        }
+
+        if !key.allows(operation) {
+            return Err(Failure::new(403, "forbidden"));
+        }
+
+        Ok(key)
+    }
+
+    fn rate_limit(&self, key: &Key, exchange: &mut Exchange) -> Result<(), Failure> {
+        let Some(limit): Option<RateLimit> = key.rate_limit else { return Ok(()) };
+        let decision = self.limiter.check(&key.id, limit);
+
+        exchange.rate = Some(decision);
+
+        if decision.allowed {
+            Ok(())
+        } else {
+            Err(Failure::new(429, "rate_limited"))
+        }
+    }
+
+    async fn render(&self, request: Request, exchange: &mut Exchange) -> Result<Response, Failure> {
+        let path = request.uri().path().to_owned();
+        let method = request.method().clone();
+        let headers = request.headers().clone();
+
+        let Some(operation) = Operation::from_path(&path) else {
+            return Err(Failure::new(404, "not_found"));
+        };
+
+        exchange.operation = Some(operation);
+
+        if method != Method::POST {
+            return Err(Failure::new(405, "method_not_allowed"));
+        }
+
+        let key = self.authorize(&headers, operation, exchange)?;
+
+        self.rate_limit(&key, exchange)?;
+
+        if operation == Operation::Sign && self.config.signer.is_none() {
+            return Err(Failure::new(501, "signing_not_configured"));
+        }
+
+        let content_type = headers.get(CONTENT_TYPE).and_then(|value| value.to_str().ok());
+        let is_json = content_type.is_some_and(|value| {
+            value.split(';').next().is_some_and(|media| media.trim().eq_ignore_ascii_case(JSON))
+        });
+
+        if !is_json {
+            return Err(Failure::new(415, "unsupported_media_type"));
+        }
+
+        let config = &self.config;
+        let _key_admission = self.admit_for_key(&key)?;
+        let admitted = self.admitted.fetch_add(1, Ordering::Relaxed);
+        let _admission = Admission(&self.admitted);
+
+        if admitted >= config.workers + config.maximum_queue {
+            return Err(Failure::new(503, "server_busy"));
+        }
+
+        // The body is read up to the limit even when it declares more, so the caller can finish
+        // writing and read the refusal instead of meeting a closed connection. A slow body holds
+        // its slots for `body_timeout` at most, and only its own key's share of them.
+        let body = match tokio::time::timeout(
+            config.body_timeout,
+            to_bytes(request.into_body(), config.maximum_request_bytes),
+        )
+        .await
+        {
+            Err(_) => return Err(Failure::new(408, "request_timeout")),
+            Ok(Err(_)) => return Err(Failure::new(413, "payload_too_large")),
+            Ok(Ok(body)) => body,
+        };
+
+        exchange.bytes_in = body.len();
+
+        let bytes = self.pool.submit(operation, &key.id, body).await?;
+
+        exchange.bytes_out = Some(bytes.len());
+
+        Ok(with_body(StatusCode::OK, operation.content_type(), bytes))
+    }
+
+    /// Takes one of the key's admission slots, or refuses when it has all its share in use.
+    fn admit_for_key<'a>(&'a self, key: &'a Key) -> Result<KeyAdmission<'a>, Failure> {
+        let limit = key.maximum_concurrent.unwrap_or(self.config.maximum_per_key);
+        let mut counts = self.admitted_per_key.lock().expect("admissions per key");
+        let count = counts.entry(key.id.clone()).or_default();
+
+        if *count >= limit {
+            let detail = format!("This API key already has {limit} requests in progress");
+
+            return Err(Failure {
+                detail: Some(detail.into()),
+                ..Failure::new(429, "rate_limited")
+            });
+        }
+
+        *count += 1;
+
+        Ok(KeyAdmission { counts: &self.admitted_per_key, key: &key.id })
+    }
+
+    /// Adds the headers every answer carries and records the request.
+    fn finish(&self, mut response: Response, exchange: &Exchange) -> Response {
+        let status = response.status().as_u16();
+        let headers = response.headers_mut();
+
+        if let Ok(value) = HeaderValue::from_str(&exchange.request_id) {
+            headers.insert(REQUEST_ID, value);
+        }
+
+        if let Some(origin) = &exchange.cors_origin {
+            headers.insert(ACCESS_CONTROL_ALLOW_ORIGIN, origin.clone());
+            headers.insert(ACCESS_CONTROL_EXPOSE_HEADERS, HeaderValue::from_static(EXPOSED));
+            headers.insert(VARY, HeaderValue::from_static("Origin"));
+        }
+
+        if let Some(rate) = exchange.rate {
+            headers.insert(RATE_LIMIT_LIMIT, header_number(u64::from(rate.limit)));
+            headers.insert(RATE_LIMIT_REMAINING, header_number(u64::from(rate.remaining)));
+            headers.insert(RATE_LIMIT_RESET, header_number(rate.reset));
+
+            if !rate.allowed {
+                headers.insert(RETRY_AFTER, header_number(rate.retry_after.max(1)));
+            }
+        }
+
+        if status == 503 || headers.get(RETRY_AFTER).is_none() && status == 429 {
+            headers.insert(RETRY_AFTER, HeaderValue::from_static("1"));
+        }
+
+        if status == 401 {
+            headers.insert(WWW_AUTHENTICATE, HeaderValue::from_static("Bearer realm=\"pressjet\""));
+        }
+
+        if status == 405 {
+            headers.insert(ALLOW, HeaderValue::from_static(exchange.allow));
+        }
+
+        let elapsed = exchange.started.elapsed();
+
+        if let Some(operation) = exchange.operation {
+            self.metrics.record(operation, status, elapsed);
+        }
+
+        if self.config.access_log {
+            let line = serde_json::json!({
+                "ts": now_ms() as u64,
+                "requestId": exchange.request_id,
+                "key": exchange.key.as_ref().map(|key| key.id.as_str()),
+                "operation": exchange.operation.map(operation_name),
+                "status": status,
+                "ms": (elapsed.as_secs_f64() * 1000.0 * 10.0).round() / 10.0,
+                "bytesIn": exchange.bytes_in,
+                "bytesOut": exchange.bytes_out,
+            });
+
+            println!("{line}");
+        }
+
+        response
+    }
+}
+
+/// Compares in time that depends only on the length of the expected value.
+fn same_bytes(actual: &[u8], expected: &[u8]) -> bool {
+    actual.len() == expected.len()
+        && actual
+            .iter()
+            .zip(expected)
+            .fold(0u8, |difference, (left, right)| difference | (left ^ right))
+            == 0
+}
+
+async fn handle(State(app): State<Arc<App>>, request: Request) -> Response {
+    let path = request.uri().path();
+    let method = request.method();
+    let reads = method == Method::GET || method == Method::HEAD;
+
+    if reads && path == "/health" {
+        return with_body(
+            StatusCode::OK,
+            JSON,
+            format!("{{\"status\":\"ok\",\"version\":\"{VERSION}\"}}"),
+        );
+    }
+
+    if reads && path == "/metrics" {
+        return app.metrics_response(request.headers());
+    }
+
+    let mut exchange = Exchange {
+        request_id: request_id(request.headers()),
+        started: Instant::now(),
+        operation: None,
+        key: None,
+        cors_origin: None,
+        rate: None,
+        bytes_in: 0,
+        bytes_out: None,
+        allow: "POST, OPTIONS",
+    };
+
+    if method == Method::OPTIONS {
+        let response = app.preflight(request.headers());
+
+        return app.finish(response, &exchange);
+    }
+
+    if path == "/v1/info" {
+        exchange.allow = "GET, HEAD, OPTIONS";
+
+        let response = if reads {
+            app.info()
+        } else {
+            problem(&Failure::new(405, "method_not_allowed"), &exchange.request_id)
+        };
+
+        return app.finish(response, &exchange);
+    }
+
+    let response = match app.render(request, &mut exchange).await {
+        Ok(response) => response,
+        Err(failure) => problem(&failure, &exchange.request_id),
+    };
+
+    app.finish(response, &exchange)
+}
+
+pub fn router(app: Arc<App>) -> Router {
+    Router::new().fallback(handle).with_state(app)
+}

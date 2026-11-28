@@ -1,0 +1,17 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "jsxImportSource": "pressjet",
+    "types": ["node"],
+    "paths": {
+      "pressjet": ["./src/index.ts"],
+      "pressjet/jsx-runtime": ["./src/jsx-runtime.ts"],
+      "pressjet/jsx-dev-runtime": ["./src/jsx-dev-runtime.ts"]
+    }
+  },
+  "include": ["src", "test", "examples", "vitest.config.ts"]
+}

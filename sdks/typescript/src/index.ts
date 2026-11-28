@@ -1,0 +1,66 @@
+/**
+ * The official TypeScript and JavaScript SDK for Pressjet: builders for the document tree, JSX
+ * components, and a client for the Pressjet HTTP API.
+ *
+ * @module
+ */
+
+export {
+  DEFAULT_PAGE_NUMBER_TEMPLATE,
+  document,
+  image,
+  page,
+  pageNumber,
+  text,
+  view,
+  type BoxOptions,
+  type Children,
+  type DocumentOptions,
+  type ImageOptions,
+  type Nothing,
+  type Options,
+  type PageNumberOptions,
+  type PageOptions,
+  type TextChild,
+} from "./builders.js";
+export {
+  DEFAULT_BASE_URL,
+  DEFAULT_MAX_RESPONSE_BYTES,
+  DEFAULT_MAX_RETRIES,
+  DEFAULT_TIMEOUT_MS,
+  Pressjet,
+  type DocumentInput,
+  type PressjetOptions,
+} from "./client.js";
+export {
+  Document,
+  Image,
+  Page,
+  PageNumber,
+  Text,
+  View,
+  type ChildrenProps,
+  type DocumentProps,
+  type ImageProps,
+  type JsxChild,
+  type JsxChildren,
+  type PageNumberProps,
+  type PageProps,
+  type PressjetElement,
+  type PressjetFragment,
+  type TextProps,
+  type ViewProps,
+} from "./components.js";
+export {
+  ErrorCode,
+  PressjetConnectionError,
+  PressjetError,
+  PressjetResponseTooLargeError,
+  PressjetTimeoutError,
+  type HttpErrorCode,
+  type PressjetErrorCode,
+  type PressjetErrorFields,
+} from "./errors.js";
+export type { FetchLike, RequestOptions } from "./http.js";
+export type * from "./types.js";
+export { VERSION } from "./version.js";

@@ -1,0 +1,419 @@
+//! The job pool: bounded admission, one job per worker process, hard deadlines, and a result
+//! cache with in-flight deduplication.
+//!
+//! Each job runs in a separate process started from this same binary in `worker` mode. A job that
+//! passes its deadline has its process killed and replaced, so a document that loops or exhausts
+//! memory cannot take the HTTP process down. Workers start without the service's environment;
+//! only a sign job receives the signing identity.
+//!
+//! Cached results are kept per API key: one caller can never learn, from a fast answer, that
+//! another caller rendered the same document.
+
+use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
+use std::process::Stdio;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+use axum::body::Bytes;
+use sha2::{Digest, Sha256};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::process::{Child, ChildStdin, ChildStdout, Command};
+use tokio::sync::{watch, Semaphore};
+use tokio::time::timeout_at;
+
+use pressjet_engine::Operation;
+
+use crate::config::Config;
+use crate::protocol::{
+    encode_job_header, encode_job_trailer, STATUS_DONE, STATUS_LIMIT, STATUS_REQUEST,
+};
+
+/// Why a job did not produce output: the HTTP status, a stable code and, when the engine refused
+/// the request, its reason.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Failure {
+    pub status: u16,
+    pub code: &'static str,
+    pub detail: Option<Arc<str>>,
+}
+
+impl Failure {
+    pub const fn new(status: u16, code: &'static str) -> Failure {
+        Failure { status, code, detail: None }
+    }
+}
+
+const SHUTTING_DOWN: Failure = Failure::new(503, "shutting_down");
+const BUSY: Failure = Failure::new(503, "server_busy");
+const TIMEOUT: Failure = Failure::new(504, "render_timeout");
+const WORKER_FAILED: Failure = Failure::new(502, "render_failed");
+const LOST: Failure = Failure::new(500, "internal_error");
+
+/// A finished job: the output bytes, or why there are none.
+pub type Outcome = Result<Bytes, Failure>;
+
+type Key = [u8; 32];
+
+struct CacheEntry {
+    bytes: Bytes,
+    expires_at: Instant,
+    order: u64,
+}
+
+/// Results kept by recency, bounded by total bytes, each with a time to live.
+#[derive(Default)]
+struct Cache {
+    entries: HashMap<Key, CacheEntry>,
+    recency: BTreeMap<u64, Key>,
+    size: usize,
+    clock: u64,
+}
+
+impl Cache {
+    fn remove(&mut self, key: &Key) {
+        if let Some(entry) = self.entries.remove(key) {
+            self.recency.remove(&entry.order);
+            self.size -= entry.bytes.len();
+        }
+    }
+
+    /// A live entry becomes the most recent one; an expired entry is dropped.
+    fn get(&mut self, key: &Key, now: Instant) -> Option<Bytes> {
+        let entry = self.entries.get_mut(key)?;
+
+        if entry.expires_at <= now {
+            self.remove(key);
+
+            return None;
+        }
+
+        self.clock += 1;
+        self.recency.remove(&entry.order);
+        entry.order = self.clock;
+        self.recency.insert(entry.order, *key);
+
+        Some(entry.bytes.clone())
+    }
+
+    fn store(&mut self, key: Key, bytes: Bytes, now: Instant, config: &Config) {
+        if bytes.len() > config.cache_bytes {
+            return;
+        }
+
+        let expired: Vec<Key> = self
+            .entries
+            .iter()
+            .filter(|(_, entry)| entry.expires_at <= now)
+            .map(|(key, _)| *key)
+            .collect();
+
+        for key in &expired {
+            self.remove(key);
+        }
+
+        self.remove(&key);
+
+        while self.size + bytes.len() > config.cache_bytes {
+            let Some((_, oldest)) = self.recency.pop_first() else { break };
+
+            if let Some(entry) = self.entries.remove(&oldest) {
+                self.size -= entry.bytes.len();
+            }
+        }
+
+        self.clock += 1;
+        self.size += bytes.len();
+        self.recency.insert(self.clock, key);
+        self.entries.insert(
+            key,
+            CacheEntry { bytes, expires_at: now + config.cache_ttl, order: self.clock },
+        );
+    }
+}
+
+#[derive(Default)]
+struct State {
+    cache: Cache,
+    pending: HashMap<Key, watch::Receiver<Option<Outcome>>>,
+    closed: bool,
+}
+
+struct Worker {
+    // Dropping the child kills it: `kill_on_drop` is set when it starts.
+    _child: Child,
+    input: ChildStdin,
+    output: ChildStdout,
+}
+
+impl Worker {
+    fn start(executable: &PathBuf, heap_mb: usize) -> std::io::Result<Worker> {
+        let mut child = Command::new(executable)
+            .arg("worker")
+            .arg(heap_mb.to_string())
+            .env_clear()
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .spawn()?;
+
+        let input = child.stdin.take().ok_or(std::io::ErrorKind::BrokenPipe)?;
+        let output = child.stdout.take().ok_or(std::io::ErrorKind::BrokenPipe)?;
+
+        Ok(Worker { _child: child, input, output })
+    }
+
+    /// Sends one job and reads its result: `Ok(Ok(bytes))` done, `Ok(Err((status, reason)))`
+    /// refused.
+    async fn exchange(
+        &mut self,
+        frames: [&[u8]; 3],
+    ) -> std::io::Result<Result<Vec<u8>, (u8, Vec<u8>)>> {
+        for frame in frames {
+            self.input.write_all(frame).await?;
+        }
+
+        self.input.flush().await?;
+
+        let status = self.output.read_u8().await?;
+        let length = self.output.read_u32_le().await? as usize;
+        let mut payload = vec![0u8; length];
+
+        self.output.read_exact(&mut payload).await?;
+
+        Ok(if status == STATUS_DONE { Ok(payload) } else { Err((status, payload)) })
+    }
+}
+
+pub struct Status {
+    pub workers: usize,
+    pub active: usize,
+    pub queued: usize,
+    pub completed: u64,
+    pub cache_hits: u64,
+    pub cache_bytes: usize,
+}
+
+struct Shared {
+    config: Arc<Config>,
+    executable: PathBuf,
+    slots: Semaphore,
+    idle: Mutex<Vec<Worker>>,
+    state: Mutex<State>,
+    queued: AtomicUsize,
+    active: AtomicUsize,
+    completed: AtomicU64,
+    cache_hits: AtomicU64,
+}
+
+#[derive(Clone)]
+pub struct Pool {
+    shared: Arc<Shared>,
+}
+
+impl Pool {
+    pub fn new(config: Arc<Config>) -> std::io::Result<Pool> {
+        let executable = std::env::current_exe()?;
+
+        Ok(Pool {
+            shared: Arc::new(Shared {
+                slots: Semaphore::new(config.workers),
+                config,
+                executable,
+                idle: Mutex::new(Vec::new()),
+                state: Mutex::new(State::default()),
+                queued: AtomicUsize::new(0),
+                active: AtomicUsize::new(0),
+                completed: AtomicU64::new(0),
+                cache_hits: AtomicU64::new(0),
+            }),
+        })
+    }
+
+    pub fn status(&self) -> Status {
+        let shared = &self.shared;
+
+        Status {
+            workers: shared.config.workers,
+            active: shared.active.load(Ordering::Relaxed),
+            queued: shared.queued.load(Ordering::Relaxed),
+            completed: shared.completed.load(Ordering::Relaxed),
+            cache_hits: shared.cache_hits.load(Ordering::Relaxed),
+            cache_bytes: shared.state.lock().expect("pool state").cache.size,
+        }
+    }
+
+    /// Starts the workers ahead of the first request, so no caller pays for a process start.
+    pub fn warm(&self) {
+        let shared = &self.shared;
+        let mut idle = shared.idle.lock().expect("idle workers");
+
+        while idle.len() < shared.config.workers {
+            match Worker::start(&shared.executable, shared.config.worker_heap_mb) {
+                Ok(worker) => idle.push(worker),
+                Err(_) => break,
+            }
+        }
+    }
+
+    /// Refuses new work and stops every worker.
+    pub fn close(&self) {
+        let mut state = self.shared.state.lock().expect("pool state");
+
+        state.closed = true;
+        state.cache = Cache::default();
+        self.shared.idle.lock().expect("idle workers").clear();
+    }
+
+    /// Runs `body` as `operation` for the caller `scope` (its key id), or answers from the cache.
+    pub async fn submit(&self, operation: Operation, scope: &str, body: Bytes) -> Outcome {
+        let shared = &self.shared;
+        let key: Key = Sha256::new()
+            .chain_update((scope.len() as u64).to_le_bytes())
+            .chain_update(scope)
+            .chain_update(operation.path())
+            .chain_update(&body)
+            .finalize()
+            .into();
+
+        let mut receiver = {
+            let mut state = shared.state.lock().expect("pool state");
+
+            if state.closed {
+                return Err(SHUTTING_DOWN);
+            }
+
+            if let Some(bytes) = state.cache.get(&key, Instant::now()) {
+                shared.cache_hits.fetch_add(1, Ordering::Relaxed);
+
+                return Ok(bytes);
+            }
+
+            // An identical job already in flight answers this request too.
+            if let Some(receiver) = state.pending.get(&key) {
+                receiver.clone()
+            } else {
+                let no_capacity = shared.queued.load(Ordering::Relaxed)
+                    >= shared.config.maximum_queue
+                    && shared.active.load(Ordering::Relaxed) >= shared.config.workers;
+
+                if no_capacity {
+                    return Err(BUSY);
+                }
+
+                let (sender, receiver) = watch::channel(None);
+
+                state.pending.insert(key, receiver.clone());
+                shared.queued.fetch_add(1, Ordering::Relaxed);
+
+                // The job runs detached: a caller that disconnects cannot leave a worker half read.
+                let pool = self.clone();
+
+                tokio::spawn(async move {
+                    let outcome = pool.run(operation, body).await;
+                    let mut state = pool.shared.state.lock().expect("pool state");
+
+                    state.pending.remove(&key);
+
+                    if let (Ok(bytes), false) = (&outcome, state.closed) {
+                        state.cache.store(key, bytes.clone(), Instant::now(), &pool.shared.config);
+                    }
+
+                    drop(state);
+
+                    let _ = sender.send(Some(outcome));
+                });
+
+                receiver
+            }
+        };
+
+        let outcome = match receiver.wait_for(Option::is_some).await {
+            Ok(outcome) => outcome.clone(),
+            Err(_) => None,
+        };
+
+        outcome.unwrap_or(Err(LOST))
+    }
+
+    /// Waits for a worker and runs the job; the deadline covers the wait in the queue too.
+    async fn run(&self, operation: Operation, body: Bytes) -> Outcome {
+        let shared = &self.shared;
+        let config = &shared.config;
+        let deadline = tokio::time::Instant::now() + config.timeout;
+        let slot = timeout_at(deadline, shared.slots.acquire()).await;
+
+        shared.queued.fetch_sub(1, Ordering::Relaxed);
+
+        let Ok(Ok(_slot)) = slot else { return Err(TIMEOUT) };
+
+        shared.active.fetch_add(1, Ordering::Relaxed);
+
+        let outcome = self.run_on_worker(operation, &body, deadline).await;
+
+        shared.active.fetch_sub(1, Ordering::Relaxed);
+
+        if outcome.is_ok() {
+            shared.completed.fetch_add(1, Ordering::Relaxed);
+        }
+
+        outcome
+    }
+
+    async fn run_on_worker(
+        &self,
+        operation: Operation,
+        body: &Bytes,
+        deadline: tokio::time::Instant,
+    ) -> Outcome {
+        let shared = &self.shared;
+        let config = &shared.config;
+        let idle = shared.idle.lock().expect("idle workers").pop();
+
+        let mut worker = match idle {
+            Some(worker) => worker,
+            None => Worker::start(&shared.executable, config.worker_heap_mb)
+                .map_err(|_| WORKER_FAILED)?,
+        };
+
+        let signer = match operation {
+            Operation::Sign => config.signer.as_deref(),
+            _ => None,
+        };
+
+        let header = encode_job_header(operation, &config.limits, body.len());
+        let trailer = encode_job_trailer(signer);
+
+        // An expired or broken worker is dropped, which kills its process; the next job starts one.
+        let result = match timeout_at(deadline, worker.exchange([&header, body, &trailer])).await {
+            Err(_) => return Err(TIMEOUT),
+            Ok(Err(_)) => return Err(WORKER_FAILED),
+            Ok(Ok(result)) => result,
+        };
+
+        if !shared.state.lock().expect("pool state").closed {
+            shared.idle.lock().expect("idle workers").push(worker);
+        }
+
+        match result {
+            Ok(bytes) => Ok(Bytes::from(bytes)),
+            Err((status, reason)) => {
+                let reason: Arc<str> = String::from_utf8_lossy(&reason).into();
+
+                if config.log_failures {
+                    eprintln!("pressjet: {} refused: {reason:?}", operation.path());
+                }
+
+                let (status, code) = match status {
+                    STATUS_REQUEST => (400, "invalid_request"),
+                    STATUS_LIMIT => (422, "limit_exceeded"),
+                    _ => (422, "invalid_document"),
+                };
+
+                Err(Failure { status, code, detail: Some(reason) })
+            }
+        }
+    }
+}

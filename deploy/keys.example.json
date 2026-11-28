@@ -1,0 +1,16 @@
+{
+  "keys": [
+    {
+      "id": "example-backend",
+      "hash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+      "rateLimit": { "perMinute": 600, "burst": 100 }
+    },
+    {
+      "id": "example-web",
+      "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "kind": "publishable",
+      "allowedOrigins": ["https://app.example.com"],
+      "rateLimit": { "perMinute": 60 }
+    }
+  ]
+}

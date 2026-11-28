@@ -1,0 +1,184 @@
+//! Document generation from a layout tree: validate, lay out, paginate, paint.
+
+mod engine;
+mod paginate;
+mod paint;
+pub mod style;
+pub mod text;
+mod tree;
+
+use serde_json::Value;
+
+use crate::limits::Limits;
+
+/// Renders the layout tree of a request into a PDF.
+pub fn generate(layout: Option<&Value>, limits: &Limits) -> Result<Vec<u8>, String> {
+    let document = tree::build(layout, limits)?;
+    let mut pages = Vec::new();
+
+    for source in document.pages {
+        let remaining = limits.maximum_pages.saturating_sub(pages.len());
+        let laid = paginate::paginate(source, pages.len() + 1, remaining)?;
+
+        pages.extend(laid);
+    }
+
+    paginate::number_pages(&mut pages)?;
+
+    let pdf = paint::write(document.title, document.author, &pages)?;
+
+    if pdf.len() > limits.maximum_response_bytes {
+        return Err("PDF byte budget exceeded".into());
+    }
+
+    Ok(pdf)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{json, Value};
+
+    use super::generate;
+    use crate::limits::Limits;
+
+    const LIMITS: Limits = Limits {
+        maximum_pages: 8,
+        maximum_pixels: 2_000_000,
+        maximum_nodes: 1_000,
+        maximum_response_bytes: 1 << 24,
+    };
+
+    fn node(kind: &str, properties: Value, children: Vec<Value>) -> Value {
+        json!({ "type": kind, "properties": properties, "children": children })
+    }
+
+    fn document(children: Vec<Value>) -> Value {
+        let page = node(
+            "page",
+            json!({ "size": "LETTER", "style": { "fontFamily": "Archivo", "padding": 32 } }),
+            children,
+        );
+
+        node("document", json!({ "title": "Fixture" }), vec![page])
+    }
+
+    fn page_count(pdf: &[u8]) -> usize {
+        lopdf::Document::load_mem(pdf).expect("a readable PDF").get_pages().len()
+    }
+
+    #[test]
+    fn renders_a_readable_document() {
+        let pdf = generate(
+            Some(&document(vec![node("text", json!({}), vec![json!("Readable envío 123")])])),
+            &LIMITS,
+        )
+        .expect("a PDF");
+
+        assert!(pdf.starts_with(b"%PDF-"));
+        assert_eq!(page_count(&pdf), 1);
+    }
+
+    #[test]
+    fn the_same_layout_gives_the_same_bytes() {
+        let layout = document(vec![node("text", json!({}), vec![json!("Stable output")])]);
+
+        assert_eq!(
+            generate(Some(&layout), &LIMITS).expect("a PDF"),
+            generate(Some(&layout), &LIMITS).expect("a PDF")
+        );
+    }
+
+    #[test]
+    fn refuses_what_the_contract_does_not_name() {
+        let refused = |layout: Value| generate(Some(&layout), &LIMITS).is_err();
+        let mut executable = document(vec![]);
+
+        executable["children"][0]["properties"]["render"] = json!("arbitrary code");
+
+        assert!(refused(executable));
+        assert!(refused(document(vec![node(
+            "image",
+            json!({ "src": "http://127.0.0.1/private" }),
+            vec![]
+        )])));
+        assert!(refused(document(vec![node(
+            "view",
+            json!({ "style": { "display": "none" } }),
+            vec![]
+        )])));
+        assert!(refused(document(vec![node(
+            "view",
+            json!({ "style": { "fontFamily": "Comic Sans" } }),
+            vec![]
+        )])));
+        assert!(refused(document(vec![node(
+            "view",
+            json!({ "style": { "width": 100001 } }),
+            vec![]
+        )])));
+        assert!(refused(document(vec![node("view", json!({}), vec![json!("loose text")])])));
+        assert!(refused(document(vec![node("page", json!({}), vec![])])));
+        assert!(refused(node("document", json!({}), vec![])));
+        assert!(refused(node("page", json!({}), vec![])));
+        assert!(generate(None, &LIMITS).is_err());
+    }
+
+    #[test]
+    fn enforces_the_node_and_page_budgets() {
+        let many_nodes =
+            document((0..LIMITS.maximum_nodes).map(|_| node("view", json!({}), vec![])).collect());
+        let many_pages = document(
+            (0..12).map(|_| node("view", json!({ "style": { "height": 700 } }), vec![])).collect(),
+        );
+
+        assert!(generate(Some(&many_nodes), &LIMITS).is_err());
+        assert!(generate(Some(&many_pages), &LIMITS).is_err());
+    }
+
+    #[test]
+    fn draws_every_border_style_and_image_fit() {
+        let mut bytes = Vec::new();
+
+        image::RgbImage::from_pixel(20, 10, image::Rgb([30, 120, 200]))
+            .write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png)
+            .expect("a PNG");
+
+        let png = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &bytes);
+
+        let circle = |style: &str| {
+            node(
+                "view",
+                json!({ "style": { "width": 16, "height": 16, "borderRadius": 8, "borderWidth": 0.8, "borderStyle": style, "borderColor": "#101923", "backgroundColor": "#FFFFFF" } }),
+                vec![],
+            )
+        };
+
+        let picture = |fit: &str| {
+            node(
+                "image",
+                json!({ "src": png.as_str(), "style": { "width": 40, "height": 40, "objectFit": fit, "objectPosition": "left" } }),
+                vec![],
+            )
+        };
+
+        let layout = document(vec![
+            node(
+                "view",
+                json!({ "style": { "flexDirection": "row", "gap": 8 } }),
+                vec![circle("solid"), circle("dashed"), circle("dotted")],
+            ),
+            node(
+                "view",
+                json!({ "style": { "borderTopWidth": 2, "borderBottomWidth": 1, "borderTopColor": "red", "height": 10 } }),
+                vec![],
+            ),
+            node(
+                "view",
+                json!({ "style": { "flexDirection": "row" } }),
+                ["fill", "contain", "cover", "none", "scale-down"].map(picture).to_vec(),
+            ),
+        ]);
+
+        assert_eq!(page_count(&generate(Some(&layout), &LIMITS).expect("a PDF")), 1);
+    }
+}

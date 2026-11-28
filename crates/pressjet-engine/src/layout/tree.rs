@@ -1,0 +1,707 @@
+//! The layout tree: validation of the request's node tree and its typed form.
+//!
+//! Validation is closed: fixed sets of node kinds, property keys and style keys, bounded numbers
+//! and strings, a depth and node budget, and a document that contains pages and nothing else. A
+//! refusal names the failing place as a JSON Pointer into the layout.
+
+use std::cell::{OnceCell, RefCell};
+use std::collections::VecDeque;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use serde_json::{Map, Value};
+
+use crate::fonts::{fonts, Family};
+use crate::images::{decode_base64, Picture, PixelBudget};
+use crate::layout::style::{Color, Container, Style, TextAlign, DEFAULT_FONT_SIZE};
+use crate::layout::text::{Line, Shaped, Span};
+use crate::limits::Limits;
+
+const STYLE_KEYS: [&str; 49] = [
+    "flex",
+    "flexDirection",
+    "flexWrap",
+    "alignSelf",
+    "alignItems",
+    "justifyContent",
+    "gap",
+    "width",
+    "height",
+    "maxWidth",
+    "maxHeight",
+    "minWidth",
+    "minHeight",
+    "padding",
+    "paddingVertical",
+    "paddingHorizontal",
+    "paddingTop",
+    "paddingBottom",
+    "paddingLeft",
+    "paddingRight",
+    "margin",
+    "marginTop",
+    "marginBottom",
+    "marginLeft",
+    "marginRight",
+    "fontFamily",
+    "fontSize",
+    "fontWeight",
+    "letterSpacing",
+    "lineHeight",
+    "textAlign",
+    "color",
+    "backgroundColor",
+    "position",
+    "top",
+    "bottom",
+    "left",
+    "right",
+    "borderRadius",
+    "borderWidth",
+    "borderColor",
+    "borderStyle",
+    "borderTopWidth",
+    "borderBottomWidth",
+    "borderTopColor",
+    "borderBottomColor",
+    "objectFit",
+    "objectPosition",
+    "opacity",
+];
+
+const PROPERTY_KEYS: [&str; 9] =
+    ["style", "size", "src", "title", "author", "fixed", "wrap", "break", "pageNumberText"];
+
+const MAXIMUM_DEPTH: usize = 32;
+const MAXIMUM_STYLE_TEXT: usize = 160;
+const MAXIMUM_NUMBER: f64 = 100_000.0;
+const MAXIMUM_TEXT: usize = 100_000;
+
+/// Page sizes in points, as react-pdf defines them.
+fn page_size(name: Option<&str>) -> (f32, f32) {
+    match name {
+        Some("A4") => (595.28, 841.89),
+        Some("A5") => (419.53, 595.28),
+        Some("LEGAL") => (612.0, 1008.0),
+        _ => (612.0, 792.0),
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Page,
+    View,
+    Text,
+    Image,
+}
+
+/// Where layout placed a node, relative to its parent's border box.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Frame {
+    pub left: f32,
+    pub top: f32,
+    pub width: f32,
+    pub height: f32,
+    pub padding: [f32; 4],
+    pub border: [f32; 4],
+    pub margin_bottom: f32,
+}
+
+/// Lines broken at one width, with the size they take.
+struct Broken {
+    width: u32,
+    align: TextAlign,
+    lines: Vec<Line>,
+    natural_width: f32,
+    natural_height: f32,
+}
+
+/// The text of a node: its spans, shaped on first use, and the lines it breaks into at each width
+/// asked for. Shared by the copies pagination makes, so a paragraph is shaped once and broken
+/// once per width however many times a page is laid out.
+pub struct TextBlock {
+    pub spans: Vec<Span>,
+    shaped: OnceCell<Shaped>,
+    broken: RefCell<Vec<Broken>>,
+}
+
+impl TextBlock {
+    pub fn new(spans: Vec<Span>) -> Rc<TextBlock> {
+        Rc::new(TextBlock { spans, shaped: OnceCell::new(), broken: RefCell::new(Vec::new()) })
+    }
+
+    pub fn shaped(&self) -> &Shaped {
+        self.shaped.get_or_init(|| Shaped::new(self.spans.clone()))
+    }
+
+    /// Runs `read` on the lines at this width, breaking them the first time.
+    fn with_broken<T>(&self, width: f32, align: TextAlign, read: impl FnOnce(&Broken) -> T) -> T {
+        let key = width.to_bits();
+        let mut broken = self.broken.borrow_mut();
+        let found = broken.iter().position(|entry| entry.width == key && entry.align == align);
+
+        let index = found.unwrap_or_else(|| {
+            let lines = self.shaped().lines(width, align);
+            let natural_width = lines.iter().map(|line| line.width).fold(0.0, f32::max);
+            let natural_height = lines.iter().map(|line| line.height).sum();
+
+            broken.push(Broken { width: key, align, lines, natural_width, natural_height });
+            broken.len() - 1
+        });
+
+        read(&broken[index])
+    }
+
+    pub fn lines(&self, width: f32, align: TextAlign) -> Vec<Line> {
+        self.with_broken(width, align, |broken| broken.lines.clone())
+    }
+
+    /// The widest line and the total height at this width.
+    pub fn natural_size(&self, width: f32, align: TextAlign) -> (f32, f32) {
+        self.with_broken(width, align, |broken| (broken.natural_width, broken.natural_height))
+    }
+}
+
+#[derive(Clone)]
+pub struct Node {
+    pub kind: Kind,
+    pub style: Style,
+    /// `None` when the property was not written: react-pdf tells "absent" from "false".
+    pub fixed: Option<bool>,
+    pub wrap: bool,
+    pub page_break: bool,
+    pub children: VecDeque<Node>,
+    /// The children a pass over the remaining content laid out: the first `window_end`. The rest
+    /// of a long column starts more than a page below the cut and waits for a later pass.
+    pub window_end: usize,
+    /// Whether `frame` was set by a layout of this node as it is now. A part left over by a cut
+    /// has not been laid out yet.
+    pub measured: bool,
+    /// Whether this node or a descendant names the page.
+    pub numbered: bool,
+    pub text: Option<Rc<TextBlock>>,
+    /// Text that names the page: `{pageNumber}` and `{totalPages}` are filled in per page.
+    pub page_number_text: Option<Rc<str>>,
+    pub picture: Option<Arc<Picture>>,
+    pub frame: Frame,
+    pub lines: Vec<Line>,
+    /// Set on the two halves of a text split across pages: their lines are not laid out again.
+    pub lines_kept: bool,
+    /// The node's place among its siblings as written, which is the order they are painted in.
+    /// Layout may keep them in another order (see [`out_of_flow_first`]).
+    pub paint_index: usize,
+}
+
+impl Node {
+    pub fn is_fixed(&self) -> bool {
+        self.fixed == Some(true)
+    }
+
+    pub fn text_align(&self) -> TextAlign {
+        self.style.text_align.unwrap_or(TextAlign::Left)
+    }
+
+    /// Fills in the page numbers of this node and its descendants, and reports whether any
+    /// text changed. With `windowed` set, only the children the current pass lays out are
+    /// visited; the others are filled in when a later pass reaches them.
+    pub fn resolve_page_numbers(
+        &mut self,
+        page_number: usize,
+        total_pages: usize,
+        windowed: bool,
+    ) -> bool {
+        if !self.numbered {
+            return false;
+        }
+
+        let mut changed = false;
+
+        if let Some(template) = self.page_number_text.clone() {
+            let text = template
+                .replace("{pageNumber}", &page_number.to_string())
+                .replace("{totalPages}", &total_pages.to_string());
+
+            self.text = Some(TextBlock::new(vec![span(&self.style, text, None)]));
+            self.lines.clear();
+            self.lines_kept = false;
+            changed = true;
+        }
+
+        let end =
+            if windowed { self.window_end.min(self.children.len()) } else { self.children.len() };
+
+        for child in self.children.iter_mut().take(end) {
+            changed |= child.resolve_page_numbers(page_number, total_pages, windowed);
+        }
+
+        if changed {
+            self.measured = false;
+        }
+
+        changed
+    }
+}
+
+pub struct Document {
+    pub title: Option<String>,
+    pub author: Option<String>,
+    pub pages: Vec<PageSource>,
+}
+
+pub struct PageSource {
+    pub width: f32,
+    pub height: f32,
+    pub node: Node,
+}
+
+fn utf16_length(text: &str) -> usize {
+    text.encode_utf16().count()
+}
+
+/// Why a style object is refused, or `None` when every entry is accepted.
+fn style_problem(style: &Map<String, Value>) -> Option<(String, &'static str)> {
+    style.iter().find_map(|(key, value)| {
+        if !STYLE_KEYS.contains(&key.as_str()) {
+            return Some((key.clone(), "unknown style property"));
+        }
+
+        if key == "fontFamily" {
+            let known = value.as_str().is_some_and(|name| Family::from_name(name).is_some());
+
+            return (!known).then(|| (key.clone(), "unknown font family"));
+        }
+
+        let valid = match value {
+            Value::Number(number) => number
+                .as_f64()
+                .is_some_and(|number| number.is_finite() && number.abs() <= MAXIMUM_NUMBER),
+            Value::String(text) => utf16_length(text) <= MAXIMUM_STYLE_TEXT,
+            _ => false,
+        };
+
+        (!valid).then(|| (key.clone(), "invalid style value"))
+    })
+}
+
+/// A key the caller wrote, shortened so an error message stays small.
+fn quoted(key: &str) -> String {
+    let short: String = key.chars().take(40).collect();
+
+    format!("\"{short}\"")
+}
+
+fn span(style: &Style, text: String, background: Option<Color>) -> Span {
+    let family = style.font_family.unwrap_or(Family::Helvetica);
+    let weight = style.font_weight.unwrap_or(400.0);
+
+    Span {
+        text,
+        face: fonts().resolve(family, weight),
+        size: style.font_size.unwrap_or(DEFAULT_FONT_SIZE),
+        color: style.color.unwrap_or(Color::BLACK),
+        opacity: style.opacity,
+        letter_spacing: style.letter_spacing.unwrap_or(0.0),
+        line_height: style.line_height,
+        background,
+    }
+}
+
+/// The kind, properties and children of a node that passed inspection.
+type Inspected<'v> = (&'v str, &'v Map<String, Value>, &'v Vec<Value>);
+
+struct Builder<'a> {
+    limits: &'a Limits,
+    budget: PixelBudget,
+    nodes: usize,
+    pages: usize,
+    /// The JSON Pointer of the node being read, one segment per entry.
+    path: Vec<String>,
+}
+
+const INVALID: &str = "Invalid visual layout";
+
+impl Builder<'_> {
+    /// A refusal that names where in the layout it happened, as a JSON Pointer.
+    fn at(&self, reason: impl AsRef<str>, suffix: &str) -> String {
+        let pointer: String = self.path.iter().map(|segment| format!("/{segment}")).collect();
+
+        format!("{INVALID}: {} at {pointer}{suffix}", reason.as_ref())
+    }
+
+    /// Runs `read` with the path pointing at child `index` of the current node.
+    fn within<T>(&mut self, index: usize, read: impl FnOnce(&mut Self) -> T) -> T {
+        self.path.push(format!("children/{index}"));
+
+        let result = read(self);
+
+        self.path.pop();
+
+        result
+    }
+
+    /// Checks one node object and returns its kind, properties and children.
+    fn inspect<'v>(
+        &mut self,
+        value: &'v Value,
+        parent: Option<&str>,
+        depth: usize,
+    ) -> Result<Inspected<'v>, String> {
+        self.nodes += 1;
+
+        if self.nodes > self.limits.maximum_nodes {
+            return Err(self.at("node budget exceeded", ""));
+        }
+
+        if depth > MAXIMUM_DEPTH {
+            return Err(self.at("nesting is too deep", ""));
+        }
+
+        let node = value.as_object().ok_or_else(|| self.at("expected a node object", ""))?;
+        let kind = node
+            .get("type")
+            .and_then(Value::as_str)
+            .ok_or_else(|| self.at("missing node type", "/type"))?;
+        let properties = node
+            .get("properties")
+            .and_then(Value::as_object)
+            .ok_or_else(|| self.at("missing properties object", "/properties"))?;
+        let children = node
+            .get("children")
+            .and_then(Value::as_array)
+            .ok_or_else(|| self.at("missing children array", "/children"))?;
+
+        if !["document", "page", "view", "text", "image"].contains(&kind) {
+            return Err(self.at("unknown node type", "/type"));
+        }
+
+        if let Some(key) =
+            node.keys().find(|key| !["type", "properties", "children"].contains(&key.as_str()))
+        {
+            return Err(self.at(format!("unknown node key {}", quoted(key)), ""));
+        }
+
+        if let Some(key) = properties.keys().find(|key| !PROPERTY_KEYS.contains(&key.as_str())) {
+            return Err(self.at(format!("unknown property {}", quoted(key)), "/properties"));
+        }
+
+        if let Some(style) = properties.get("style") {
+            let fields = style
+                .as_object()
+                .ok_or_else(|| self.at("style must be an object", "/properties/style"))?;
+
+            if let Some((key, reason)) = style_problem(fields) {
+                // The key is the caller's text: shortened, and stripped of control characters.
+                let key: String =
+                    key.chars().filter(|character| !character.is_control()).take(40).collect();
+                let suffix =
+                    format!("/properties/style/{}", key.replace('~', "~0").replace('/', "~1"));
+
+                return Err(self.at(reason, &suffix));
+            }
+        }
+
+        for name in ["fixed", "wrap", "break"] {
+            if properties.get(name).is_some_and(|value| !value.is_boolean()) {
+                return Err(self.at("expected a boolean", &format!("/properties/{name}")));
+            }
+        }
+
+        for name in ["title", "author", "pageNumberText"] {
+            if properties.get(name).is_some_and(|value| !value.is_string()) {
+                return Err(self.at("expected a string", &format!("/properties/{name}")));
+            }
+        }
+
+        let known_size = properties
+            .get("size")
+            .is_none_or(|size| matches!(size.as_str(), Some("LETTER" | "A4" | "LEGAL" | "A5")));
+
+        if !known_size {
+            return Err(self.at("unknown page size", "/properties/size"));
+        }
+
+        let hierarchy = match parent {
+            None if kind != "document" => Some("the root node must be a document"),
+            Some("document") if kind != "page" => Some("a document contains only pages"),
+            Some(other) if other != "document" && (kind == "document" || kind == "page") => {
+                Some("pages belong directly to the document")
+            }
+            _ => None,
+        };
+
+        if let Some(reason) = hierarchy {
+            return Err(self.at(reason, ""));
+        }
+
+        if kind == "page" {
+            self.pages += 1;
+
+            if self.pages > self.limits.maximum_pages {
+                return Err(self.at("page budget exceeded", ""));
+            }
+        }
+
+        if kind == "image"
+            && !(children.is_empty() && properties.get("src").is_some_and(Value::is_string))
+        {
+            return Err(self.at("an image needs a src and no children", ""));
+        }
+
+        if kind != "image" && properties.contains_key("src") {
+            return Err(self.at("only images have a src", "/properties/src"));
+        }
+
+        if kind != "text" && properties.contains_key("pageNumberText") {
+            return Err(self.at("only text has pageNumberText", "/properties/pageNumberText"));
+        }
+
+        Ok((kind, properties, children))
+    }
+
+    fn node(
+        &mut self,
+        value: &Value,
+        parent: &str,
+        parent_style: &Style,
+        container: Container,
+        depth: usize,
+    ) -> Result<Node, String> {
+        let (kind, properties, children) = self.inspect(value, Some(parent), depth)?;
+        let mut style =
+            Style::resolve(properties.get("style").and_then(Value::as_object), container)
+                .map_err(|reason| self.at(reason, "/properties/style"))?;
+
+        style.inherit(parent_style);
+
+        let flag = |name: &str| properties.get(name).and_then(Value::as_bool);
+
+        let mut node = Node {
+            kind: match kind {
+                "page" => Kind::Page,
+                "text" => Kind::Text,
+                "image" => Kind::Image,
+                _ => Kind::View,
+            },
+            fixed: flag("fixed"),
+            // An image never splits across pages.
+            wrap: kind != "image" && flag("wrap").unwrap_or(true),
+            page_break: flag("break").unwrap_or(false),
+            children: VecDeque::new(),
+            window_end: 0,
+            measured: false,
+            numbered: false,
+            text: None,
+            page_number_text: None,
+            picture: None,
+            frame: Frame::default(),
+            lines: Vec::new(),
+            lines_kept: false,
+            paint_index: 0,
+            style,
+        };
+
+        match node.kind {
+            Kind::Image => {
+                let picture = decode_base64(properties.get("src"))
+                    .and_then(|picture| self.budget.admit(picture))
+                    .map_err(|reason| self.at(reason, "/properties/src"))?;
+
+                node.picture = Some(picture);
+            }
+            Kind::Text => {
+                let mut spans = Vec::new();
+
+                self.spans(children, &node.style, None, depth, &mut spans)?;
+
+                let template = properties
+                    .get("pageNumberText")
+                    .and_then(Value::as_str)
+                    .filter(|text| !text.is_empty());
+
+                node.page_number_text = template.map(Rc::from);
+                node.numbered = node.page_number_text.is_some();
+                node.text = Some(TextBlock::new(spans));
+            }
+            Kind::Page | Kind::View => {
+                for (index, child) in children.iter().enumerate() {
+                    let style = &node.style;
+                    let child = self.within(index, |builder| {
+                        if child.is_string() {
+                            return Err(builder.at("text must be inside a text node", ""));
+                        }
+
+                        builder.node(child, kind, style, container, depth + 1)
+                    })?;
+
+                    node.children.push_back(child);
+                }
+
+                out_of_flow_first(&mut node.children);
+
+                node.numbered = node.children.iter().any(|child| child.numbered);
+                node.window_end = node.children.len();
+            }
+        }
+
+        Ok(node)
+    }
+
+    /// Flattens the children of a text node: strings become spans, nested text keeps its own
+    /// appearance. Anything else inside text carries no glyphs and is validated only.
+    fn spans(
+        &mut self,
+        children: &[Value],
+        style: &Style,
+        background: Option<Color>,
+        depth: usize,
+        spans: &mut Vec<Span>,
+    ) -> Result<(), String> {
+        for (index, child) in children.iter().enumerate() {
+            self.within(index, |builder| {
+                builder.span_child(child, style, background, depth, spans)
+            })?;
+        }
+
+        Ok(())
+    }
+
+    fn span_child(
+        &mut self,
+        child: &Value,
+        style: &Style,
+        background: Option<Color>,
+        depth: usize,
+        spans: &mut Vec<Span>,
+    ) -> Result<(), String> {
+        if let Some(text) = child.as_str() {
+            if utf16_length(text) > MAXIMUM_TEXT {
+                return Err(self.at("text is too long", ""));
+            }
+
+            if !text.is_empty() {
+                spans.push(span(style, text.to_owned(), background));
+            }
+
+            return Ok(());
+        }
+
+        let container = Container { width: 0.0, height: 0.0 };
+        let (kind, properties, nested) = self.inspect(child, Some("text"), depth + 1)?;
+        let mut nested_style =
+            Style::resolve(properties.get("style").and_then(Value::as_object), container)
+                .map_err(|reason| self.at(reason, "/properties/style"))?;
+
+        nested_style.inherit(style);
+
+        match kind {
+            "image" => {
+                decode_base64(properties.get("src"))
+                    .and_then(|picture| self.budget.admit(picture))
+                    .map_err(|reason| self.at(reason, "/properties/src"))?;
+            }
+            "text" => {
+                let background = nested_style.background.or(background);
+
+                self.spans(nested, &nested_style, background, depth + 1, spans)?;
+            }
+            _ => self.validate_only(nested, kind, depth + 1)?,
+        }
+
+        Ok(())
+    }
+
+    fn validate_only(
+        &mut self,
+        children: &[Value],
+        parent: &str,
+        depth: usize,
+    ) -> Result<(), String> {
+        for (index, child) in children.iter().enumerate() {
+            self.within(index, |builder| builder.validate_child(child, parent, depth))?;
+        }
+
+        Ok(())
+    }
+
+    fn validate_child(&mut self, child: &Value, parent: &str, depth: usize) -> Result<(), String> {
+        if let Some(text) = child.as_str() {
+            if parent != "text" {
+                return Err(self.at("text must be inside a text node", ""));
+            }
+
+            if utf16_length(text) > MAXIMUM_TEXT {
+                return Err(self.at("text is too long", ""));
+            }
+
+            return Ok(());
+        }
+
+        let (kind, properties, nested) = self.inspect(child, Some(parent), depth + 1)?;
+
+        if kind == "image" {
+            decode_base64(properties.get("src"))
+                .and_then(|picture| self.budget.admit(picture))
+                .map_err(|reason| self.at(reason, "/properties/src"))?;
+        }
+
+        self.validate_only(nested, kind, depth + 1)
+    }
+}
+
+/// Moves the children that are both `fixed` and absolutely positioned to the front, keeping each
+/// group in its written order, and records the written order for painting.
+///
+/// Such children take no part in the flow: they repeat on every page and never push or size a
+/// sibling, so where they sit in the list changes no layout. Cut planning reads their written
+/// place from `paint_index` wherever the order matters to it. At the front they stay out of the
+/// way of windowed pagination, which lays out a prefix of the children and must include every
+/// repeated one: a page-number footer written last would otherwise pull the whole column into
+/// every pass.
+fn out_of_flow_first(children: &mut VecDeque<Node>) {
+    for (index, child) in children.iter_mut().enumerate() {
+        child.paint_index = index;
+    }
+
+    children.make_contiguous().sort_by_key(|child| !(child.is_fixed() && child.style.absolute));
+}
+
+/// Validates the request's layout and builds the typed tree, one source page per page node.
+pub fn build(layout: Option<&Value>, limits: &Limits) -> Result<Document, String> {
+    let mut builder = Builder {
+        limits,
+        budget: PixelBudget::new(limits.maximum_pixels),
+        nodes: 0,
+        pages: 0,
+        path: Vec::new(),
+    };
+    let root = layout.ok_or_else(|| format!("{INVALID}: the request has no layout"))?;
+    let (_, properties, children) = builder.inspect(root, None, 0)?;
+    let text = |name: &str| properties.get(name).and_then(Value::as_str).map(str::to_owned);
+    let mut pages = Vec::new();
+
+    for (index, child) in children.iter().enumerate() {
+        if child.is_string() {
+            return Err(
+                builder.within(index, |builder| builder.at("a document contains only pages", ""))
+            );
+        }
+
+        let size = child
+            .get("properties")
+            .and_then(|properties| properties.get("size"))
+            .and_then(Value::as_str);
+        let (width, height) = page_size(size);
+        let container = Container { width, height };
+        let node = builder.within(index, |builder| {
+            builder.node(child, "document", &Style::default(), container, 1)
+        })?;
+
+        pages.push(PageSource { width, height, node });
+    }
+
+    if pages.is_empty() {
+        return Err(format!("{INVALID}: a document needs at least one page"));
+    }
+
+    Ok(Document { title: text("title"), author: text("author"), pages })
+}

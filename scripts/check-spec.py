@@ -1,0 +1,40 @@
+"""Checks the specification: the schemas are valid JSON Schema 2020-12, the fixtures follow them,
+and the OpenAPI document is valid OpenAPI 3.1 with its schema references resolved.
+
+    pip install jsonschema openapi-spec-validator
+    python scripts/check-spec.py
+"""
+
+import json
+import pathlib
+import sys
+
+import jsonschema
+from openapi_spec_validator import validate
+from openapi_spec_validator.readers import read_from_filename
+
+SPEC = pathlib.Path(__file__).resolve().parent.parent / "spec"
+
+FIXTURES = {
+    "invoice.document.json": "document.schema.json",
+    "terms.flow.json": "flow.schema.json",
+}
+
+
+def main() -> int:
+    for fixture, schema_name in FIXTURES.items():
+        schema = json.loads((SPEC / schema_name).read_text())
+        jsonschema.Draft202012Validator.check_schema(schema)
+        document = json.loads((SPEC / "fixtures" / fixture).read_text())
+        jsonschema.Draft202012Validator(schema).validate(document)
+        print(f"{fixture} follows {schema_name}")
+
+    specification, base_uri = read_from_filename(str(SPEC / "openapi.yaml"))
+    validate(specification, base_uri=base_uri)
+    print("openapi.yaml is valid OpenAPI")
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

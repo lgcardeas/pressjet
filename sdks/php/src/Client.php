@@ -1,0 +1,585 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Pressjet;
+
+use Pressjet\Exception\ApiException;
+use Pressjet\Exception\ConnectionException;
+use Pressjet\Exception\PressjetException;
+use Pressjet\Exception\ResponseTooLargeException;
+use Pressjet\Exception\TimeoutException;
+use Pressjet\Exception\UnexpectedResponseException;
+use Pressjet\Http\CurlTransport;
+use Pressjet\Http\Request;
+use Pressjet\Http\Response;
+use Pressjet\Http\Transport;
+use Pressjet\Internal\Time;
+
+/**
+ * Talks to a Pressjet server (`spec/openapi.yaml`).
+ *
+ * ```php
+ * $pressjet = new Client(apiKey: 'pj_sk_...', baseUrl: 'https://pdf.example.com');
+ * $pdf = $pressjet->generate($document);
+ * ```
+ *
+ * Every operation is safe to retry, so the client retries 429, 502, 503 and 504 answers and
+ * connection failures, waiting for `Retry-After` when the server sends it and otherwise
+ * backing off from 0.5 s, doubling each time with ±25% jitter, capped at 8 s, and never past
+ * the timeout.
+ *
+ * @phpstan-type RasterOptions array{
+ *     scale?: int|float,
+ *     maximumPages?: int,
+ *     maximumInputPixels?: int,
+ *     mimeType?: 'application/pdf'|'image/png'|'image/jpeg'|'image/webp',
+ *     maximumImageDimension?: int|float,
+ * }
+ */
+class Client
+{
+    public const VERSION = '0.1.0';
+    public const DEFAULT_BASE_URL = 'http://localhost:8080';
+    public const DEFAULT_TIMEOUT = 60.0;
+    public const DEFAULT_MAX_RETRIES = 2;
+    public const DEFAULT_MAX_RESPONSE_BYTES = 128 * 1024 * 1024;
+
+    private const PROTOCOL_VERSION = 1;
+    private const RETRYABLE_STATUSES = [429, 502, 503, 504];
+    private const BACKOFF_BASE = 0.5;
+    private const BACKOFF_CAP = 8.0;
+    private const BACKOFF_JITTER = 0.25;
+    private const PNG_DATA_URL_PREFIX = 'data:image/png;base64,';
+
+    private readonly ?string $apiKey;
+    private readonly string $baseUrl;
+    /** @var array<string, string> */
+    private readonly array $headers;
+    private readonly Transport $transport;
+
+    /**
+     * @param string|null $apiKey Sent as `Authorization: Bearer <key>`; defaults to the
+     *                            `PRESSJET_API_KEY` environment variable.
+     * @param string|null $baseUrl The server origin; defaults to the `PRESSJET_URL` environment
+     *                             variable, else `http://localhost:8080`.
+     * @param float $timeout Seconds for a whole call, including retries.
+     * @param int $maxRetries Retries after 429, 502, 503, 504 and connection failures.
+     * @param int $maxResponseBytes Larger answers throw {@see ResponseTooLargeException}.
+     * @param array<string, string> $headers Extra headers on every request.
+     * @param Transport|null $transport How requests are sent; defaults to {@see CurlTransport}.
+     */
+    public function __construct(
+        ?string $apiKey = null,
+        ?string $baseUrl = null,
+        private readonly float $timeout = self::DEFAULT_TIMEOUT,
+        private readonly int $maxRetries = self::DEFAULT_MAX_RETRIES,
+        private readonly int $maxResponseBytes = self::DEFAULT_MAX_RESPONSE_BYTES,
+        array $headers = [],
+        ?Transport $transport = null,
+    ) {
+        if (!($timeout > 0)) {
+            throw new \InvalidArgumentException('timeout must be greater than 0 seconds');
+        }
+
+        if ($maxRetries < 0) {
+            throw new \InvalidArgumentException('maxRetries must not be negative');
+        }
+
+        if ($maxResponseBytes < 1) {
+            throw new \InvalidArgumentException('maxResponseBytes must be at least 1');
+        }
+
+        $apiKey ??= self::environment('PRESSJET_API_KEY');
+        $this->apiKey = $apiKey === '' ? null : $apiKey;
+        $this->baseUrl = rtrim($baseUrl ?? self::environment('PRESSJET_URL') ?? self::DEFAULT_BASE_URL, '/');
+        $this->headers = self::checkHeaders($headers);
+        $this->transport = $transport ?? new CurlTransport();
+    }
+
+    /**
+     * Renders a document to PDF.
+     *
+     * @return string The PDF file contents.
+     *
+     * @throws PressjetException
+     */
+    public function generate(Document $document, ?RequestOptions $options = null): string
+    {
+        return $this->post('/v1/generate', ['layout' => $document], $options)->body;
+    }
+
+    /**
+     * Renders a document and returns the PDF with an image of each page.
+     *
+     * @param RasterOptions $rasterOptions
+     *
+     * @throws PressjetException
+     */
+    public function preview(Document $document, array $rasterOptions = [], ?RequestOptions $options = null): Preview
+    {
+        $answer = $this->json($this->post(
+            '/v1/preview',
+            ['layout' => $document, 'options' => (object) $rasterOptions],
+            $options,
+        ));
+
+        $pdf = self::decodeBase64(self::string($answer, 'pdfBase64'), 'pdfBase64');
+
+        return new Preview($pdf, self::totalPages($answer), self::pageImages($answer));
+    }
+
+    /**
+     * Draws a flow of text and images on fixed pages, optionally followed by other PDFs.
+     *
+     * @param Flow|array<string, mixed> $flow A {@see Flow}, or an array shaped like
+     *                                        `spec/flow.schema.json`.
+     * @param list<string|Base64> $appendPdfs PDFs whose pages follow, unchanged: raw bytes, or
+     *                                        {@see Base64} values.
+     *
+     * @return string The PDF file contents.
+     *
+     * @throws PressjetException
+     */
+    public function draw(Flow|array $flow, array $appendPdfs = [], ?RequestOptions $options = null): string
+    {
+        $payload = ['flow' => $flow];
+
+        if ($appendPdfs !== []) {
+            $payload['appendPdfs'] = array_map([Base64::class, 'of'], $appendPdfs);
+        }
+
+        return $this->post('/v1/draw', $payload, $options)->body;
+    }
+
+    /**
+     * Joins PDFs into one, in order.
+     *
+     * @param list<string|Base64> $pdfs Raw bytes, or {@see Base64} values.
+     *
+     * @return string The PDF file contents.
+     *
+     * @throws PressjetException
+     */
+    public function merge(array $pdfs, ?RequestOptions $options = null): string
+    {
+        return $this->post('/v1/merge', ['pdfs' => array_map([Base64::class, 'of'], $pdfs)], $options)->body;
+    }
+
+    /**
+     * Turns a PDF's pages, or an image, into PNG images. Set `mimeType` for an image input.
+     *
+     * @param string|Base64 $bytes Raw bytes, or a {@see Base64} value.
+     * @param RasterOptions $rasterOptions
+     *
+     * @throws PressjetException
+     */
+    public function rasterize(string|Base64 $bytes, array $rasterOptions = [], ?RequestOptions $options = null): Raster
+    {
+        $answer = $this->json($this->post(
+            '/v1/rasterize',
+            ['bytes' => Base64::of($bytes), 'options' => (object) $rasterOptions],
+            $options,
+        ));
+
+        return new Raster(self::totalPages($answer), self::pageImages($answer));
+    }
+
+    /**
+     * Signs a PDF with the server's certificate (PAdES B-B). Servers without a certificate
+     * refuse with `signing_not_configured`.
+     *
+     * @param string|Base64 $pdf Raw bytes, or a {@see Base64} value.
+     * @param string $name Who signs.
+     * @param string $reason Why.
+     * @param \DateTimeInterface $signingTime Sent as RFC 3339 in UTC.
+     *
+     * @return string The signed PDF file contents.
+     *
+     * @throws PressjetException
+     */
+    public function sign(
+        string|Base64 $pdf,
+        string $name,
+        string $reason,
+        \DateTimeInterface $signingTime,
+        ?RequestOptions $options = null,
+    ): string {
+        return $this->post('/v1/sign', [
+            'pdf' => Base64::of($pdf),
+            'signature' => [
+                'name' => $name,
+                'reason' => $reason,
+                'signingTime' => Time::rfc3339($signingTime),
+            ],
+        ], $options)->body;
+    }
+
+    /**
+     * What the server offers and its limits: `name`, `version`, `protocolVersion`,
+     * `operations`, `fonts`, `pageSizes` and `limits`.
+     *
+     * @return array<string, mixed>
+     *
+     * @throws PressjetException
+     */
+    public function info(?RequestOptions $options = null): array
+    {
+        return $this->json($this->send('GET', '/v1/info', null, $options));
+    }
+
+    /**
+     * Liveness: `['status' => 'ok', 'version' => ...]`.
+     *
+     * @return array<string, mixed>
+     *
+     * @throws PressjetException
+     */
+    public function health(?RequestOptions $options = null): array
+    {
+        return $this->json($this->send('GET', '/health', null, $options));
+    }
+
+    /**
+     * Waits before a retry. Override to observe or skip waiting, for example in tests.
+     */
+    protected function sleep(float $seconds): void
+    {
+        if ($seconds > 0) {
+            usleep((int) round($seconds * 1_000_000));
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     */
+    private function post(string $path, array $payload, ?RequestOptions $options): Response
+    {
+        try {
+            $body = json_encode(
+                ['version' => self::PROTOCOL_VERSION] + $payload,
+                JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION,
+            );
+        } catch (\JsonException $exception) {
+            throw new \InvalidArgumentException(
+                'The request cannot be encoded as JSON: ' . $exception->getMessage(),
+                0,
+                $exception,
+            );
+        }
+
+        return $this->send('POST', $path, $body, $options);
+    }
+
+    private function send(string $method, string $path, ?string $body, ?RequestOptions $options): Response
+    {
+        $timeout = $options->timeout ?? $this->timeout;
+
+        if (!($timeout > 0)) {
+            throw new \InvalidArgumentException('timeout must be greater than 0 seconds');
+        }
+
+        $headers = $this->requestHeaders($body !== null, $options);
+        $deadline = self::now() + $timeout;
+        $lastFailure = null;
+
+        for ($attempt = 0; ; $attempt++) {
+            $remaining = $deadline - self::now();
+
+            if ($remaining <= 0) {
+                throw new TimeoutException(
+                    sprintf('%s %s did not finish within %s seconds', $method, $path, $timeout),
+                    0,
+                    $lastFailure,
+                );
+            }
+
+            $request = new Request($method, $this->baseUrl . $path, $headers, $body, $remaining, $this->maxResponseBytes);
+
+            try {
+                $response = $this->transport->send($request);
+            } catch (TimeoutException $exception) {
+                throw new TimeoutException(
+                    sprintf('%s %s did not finish within %s seconds', $method, $path, $timeout),
+                    $exception->getCode(),
+                    $exception,
+                );
+            } catch (ConnectionException $exception) {
+                if ($this->waitToRetry($attempt, null, $deadline)) {
+                    $lastFailure = $exception;
+
+                    continue;
+                }
+
+                throw $exception;
+            }
+
+            if (strlen($response->body) > $this->maxResponseBytes) {
+                throw new ResponseTooLargeException($this->maxResponseBytes);
+            }
+
+            if ($response->status >= 200 && $response->status < 300) {
+                return $response;
+            }
+
+            $error = ApiException::fromResponse($response);
+
+            if (
+                in_array($response->status, self::RETRYABLE_STATUSES, true)
+                && $this->waitToRetry($attempt, $error->retryAfter, $deadline)
+            ) {
+                $lastFailure = $error;
+
+                continue;
+            }
+
+            throw $error;
+        }
+    }
+
+    /**
+     * Sleeps before the next attempt when one is allowed and fits before the deadline.
+     */
+    private function waitToRetry(int $attempt, ?int $retryAfter, float $deadline): bool
+    {
+        if ($attempt >= $this->maxRetries) {
+            return false;
+        }
+
+        $wait = $retryAfter ?? self::backoff($attempt);
+
+        if (self::now() + $wait >= $deadline) {
+            return false;
+        }
+
+        $this->sleep($wait);
+
+        return true;
+    }
+
+    private static function backoff(int $attempt): float
+    {
+        $base = min(self::BACKOFF_CAP, self::BACKOFF_BASE * (2 ** $attempt));
+        $jitter = 1 + self::BACKOFF_JITTER * (2 * mt_rand() / mt_getrandmax() - 1);
+
+        return min(self::BACKOFF_CAP, $base * $jitter);
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function requestHeaders(bool $hasBody, ?RequestOptions $options): array
+    {
+        $headers = [
+            'User-Agent' => 'pressjet-php/' . self::VERSION,
+            'Accept' => 'application/pdf, application/json, application/problem+json',
+        ];
+
+        if ($hasBody) {
+            $headers['Content-Type'] = 'application/json';
+        }
+
+        if ($this->apiKey !== null) {
+            $headers['Authorization'] = 'Bearer ' . $this->apiKey;
+        }
+
+        $headers = self::mergeHeaders($headers, $this->headers);
+
+        if ($options !== null) {
+            $headers = self::mergeHeaders($headers, self::checkHeaders($options->headers));
+        }
+
+        $names = array_map('strtolower', array_keys($headers));
+
+        if (!in_array('x-request-id', $names, true)) {
+            $headers['X-Request-Id'] = self::requestId();
+        }
+
+        return $headers;
+    }
+
+    /**
+     * Adds headers, replacing same-named ones regardless of case.
+     *
+     * @param array<string, string> $headers
+     * @param array<string, string> $overrides
+     *
+     * @return array<string, string>
+     */
+    private static function mergeHeaders(array $headers, array $overrides): array
+    {
+        foreach ($overrides as $name => $value) {
+            foreach (array_keys($headers) as $existing) {
+                if (strcasecmp($existing, $name) === 0) {
+                    unset($headers[$existing]);
+                }
+            }
+
+            $headers[$name] = $value;
+        }
+
+        return $headers;
+    }
+
+    /**
+     * @param array<mixed> $headers
+     *
+     * @return array<string, string>
+     */
+    private static function checkHeaders(array $headers): array
+    {
+        $checked = [];
+
+        foreach ($headers as $name => $value) {
+            if (!is_string($name) || preg_match('/^[!#$%&\'*+.^_`|~0-9A-Za-z-]+$/', $name) !== 1) {
+                throw new \InvalidArgumentException(sprintf('Invalid header name "%s"', $name));
+            }
+
+            if (!is_string($value) || preg_match('/[\r\n\0]/', $value) === 1) {
+                throw new \InvalidArgumentException(sprintf('Invalid value for header "%s"', $name));
+            }
+
+            $checked[$name] = $value;
+        }
+
+        return $checked;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function json(Response $response): array
+    {
+        try {
+            $decoded = json_decode($response->body, true, 64, JSON_THROW_ON_ERROR);
+        } catch (\JsonException $exception) {
+            throw new UnexpectedResponseException('The server answered with invalid JSON', 0, $exception);
+        }
+
+        if (!is_array($decoded) || ($decoded !== [] && array_is_list($decoded))) {
+            throw new UnexpectedResponseException('The server answered with JSON that is not an object');
+        }
+
+        $object = [];
+
+        foreach ($decoded as $key => $value) {
+            $object[(string) $key] = $value;
+        }
+
+        return $object;
+    }
+
+    /**
+     * @param array<mixed> $values
+     */
+    private static function string(array $values, string $key): string
+    {
+        $value = $values[$key] ?? null;
+
+        return is_string($value) ? $value : throw self::missing($key);
+    }
+
+    /**
+     * @param array<mixed> $values
+     */
+    private static function int(array $values, string $key): int
+    {
+        $value = $values[$key] ?? null;
+
+        return is_int($value) ? $value : throw self::missing($key);
+    }
+
+    /**
+     * @param array<mixed> $values
+     *
+     * @return list<mixed>
+     */
+    private static function list(array $values, string $key): array
+    {
+        $value = $values[$key] ?? null;
+
+        return is_array($value) && array_is_list($value) ? $value : throw self::missing($key);
+    }
+
+    private static function missing(string $key): UnexpectedResponseException
+    {
+        return new UnexpectedResponseException(sprintf('The answer has no valid "%s"', $key));
+    }
+
+    /**
+     * @param array<string, mixed> $answer
+     */
+    private static function totalPages(array $answer): int
+    {
+        return self::int($answer, 'totalPages');
+    }
+
+    /**
+     * @param array<string, mixed> $answer
+     *
+     * @return list<PageImage>
+     */
+    private static function pageImages(array $answer): array
+    {
+        $images = [];
+
+        foreach (self::list($answer, 'pages') as $page) {
+            if (!is_array($page)) {
+                throw new UnexpectedResponseException('The answer has a page that is not an object');
+            }
+
+            $dataUrl = self::string($page, 'dataUrl');
+
+            if (!str_starts_with($dataUrl, self::PNG_DATA_URL_PREFIX)) {
+                throw new UnexpectedResponseException('A page image is not a data:image/png;base64, URL');
+            }
+
+            $images[] = new PageImage(
+                self::int($page, 'pageNumber'),
+                self::int($page, 'width'),
+                self::int($page, 'height'),
+                self::decodeBase64(substr($dataUrl, strlen(self::PNG_DATA_URL_PREFIX)), 'dataUrl'),
+            );
+        }
+
+        return $images;
+    }
+
+    private static function decodeBase64(string $value, string $field): string
+    {
+        $bytes = base64_decode($value, true);
+
+        if ($bytes === false) {
+            throw new UnexpectedResponseException(sprintf('The answer\'s "%s" is not valid base64', $field));
+        }
+
+        return $bytes;
+    }
+
+    private static function environment(string $name): ?string
+    {
+        $value = getenv($name);
+
+        if (is_string($value) && $value !== '') {
+            return $value;
+        }
+
+        $value = $_SERVER[$name] ?? $_ENV[$name] ?? null;
+
+        return is_string($value) && $value !== '' ? $value : null;
+    }
+
+    private static function requestId(): string
+    {
+        $bytes = random_bytes(16);
+        $bytes[6] = chr((ord($bytes[6]) & 0x0f) | 0x40);
+        $bytes[8] = chr((ord($bytes[8]) & 0x3f) | 0x80);
+
+        return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($bytes), 4));
+    }
+
+    private static function now(): float
+    {
+        return hrtime(true) / 1e9;
+    }
+}

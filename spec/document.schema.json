@@ -1,0 +1,587 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/tonysantana1492/pressjet/spec/document.schema.json",
+  "title": "Pressjet document",
+  "description": "A document: pages holding views, text and images, laid out with flexbox and paginated. Every object is closed: unknown keys are refused. Version 1.",
+  "$ref": "#/$defs/document",
+  "$defs": {
+    "number": {
+      "type": "number",
+      "minimum": -100000,
+      "maximum": 100000
+    },
+    "length": {
+      "description": "Points as a number, or a string: a number with pt, in, mm, cm, px, rem, vw, vh or %, or \"auto\".",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/number"
+        },
+        {
+          "type": "string",
+          "maxLength": 160,
+          "pattern": "^\\s*(auto|-?[0-9]*\\.?[0-9]+(pt|in|mm|cm|px|rem|vw|vh|%)?)\\s*$"
+        }
+      ]
+    },
+    "color": {
+      "type": "string",
+      "maxLength": 160,
+      "description": "A CSS color: name, #rgb, #rrggbb, #rrggbbaa, rgb(), rgba(), hsl()."
+    },
+    "style": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "flex": {
+          "description": "A number n means grow n, shrink 1, basis 0. Also \"auto\", \"none\", \"initial\" or \"<grow> <shrink> <basis>\".",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "type": "string",
+              "maxLength": 160
+            }
+          ]
+        },
+        "flexDirection": {
+          "type": "string",
+          "enum": [
+            "column",
+            "row",
+            "column-reverse",
+            "row-reverse"
+          ]
+        },
+        "flexWrap": {
+          "type": "string",
+          "enum": [
+            "nowrap",
+            "wrap",
+            "wrap-reverse"
+          ]
+        },
+        "alignSelf": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "flex-start",
+            "flex-end",
+            "center",
+            "stretch",
+            "baseline"
+          ]
+        },
+        "alignItems": {
+          "type": "string",
+          "enum": [
+            "flex-start",
+            "flex-end",
+            "center",
+            "stretch",
+            "baseline"
+          ]
+        },
+        "justifyContent": {
+          "type": "string",
+          "enum": [
+            "flex-start",
+            "flex-end",
+            "center",
+            "space-between",
+            "space-around",
+            "space-evenly"
+          ]
+        },
+        "gap": {
+          "description": "Row gap, optionally followed by the column gap.",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "type": "string",
+              "maxLength": 160
+            }
+          ]
+        },
+        "width": {
+          "$ref": "#/$defs/length"
+        },
+        "height": {
+          "$ref": "#/$defs/length"
+        },
+        "maxWidth": {
+          "$ref": "#/$defs/length"
+        },
+        "maxHeight": {
+          "$ref": "#/$defs/length"
+        },
+        "minWidth": {
+          "$ref": "#/$defs/length"
+        },
+        "minHeight": {
+          "$ref": "#/$defs/length"
+        },
+        "top": {
+          "$ref": "#/$defs/length"
+        },
+        "bottom": {
+          "$ref": "#/$defs/length"
+        },
+        "left": {
+          "$ref": "#/$defs/length"
+        },
+        "right": {
+          "$ref": "#/$defs/length"
+        },
+        "padding": {
+          "description": "Space inside the border.",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "type": "string",
+              "maxLength": 160,
+              "description": "One to four lengths separated by spaces, CSS order: top, right, bottom, left."
+            }
+          ]
+        },
+        "paddingVertical": {
+          "description": "Top and bottom padding.",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "type": "string",
+              "maxLength": 160,
+              "description": "One to four lengths separated by spaces, CSS order: top, right, bottom, left."
+            }
+          ]
+        },
+        "paddingHorizontal": {
+          "description": "Left and right padding.",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "type": "string",
+              "maxLength": 160,
+              "description": "One to four lengths separated by spaces, CSS order: top, right, bottom, left."
+            }
+          ]
+        },
+        "paddingTop": {
+          "$ref": "#/$defs/length"
+        },
+        "paddingBottom": {
+          "$ref": "#/$defs/length"
+        },
+        "paddingLeft": {
+          "$ref": "#/$defs/length"
+        },
+        "paddingRight": {
+          "$ref": "#/$defs/length"
+        },
+        "margin": {
+          "description": "Space outside the border; lengths may be auto.",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "type": "string",
+              "maxLength": 160,
+              "description": "One to four lengths separated by spaces, CSS order: top, right, bottom, left."
+            }
+          ]
+        },
+        "marginTop": {
+          "$ref": "#/$defs/length"
+        },
+        "marginBottom": {
+          "$ref": "#/$defs/length"
+        },
+        "marginLeft": {
+          "$ref": "#/$defs/length"
+        },
+        "marginRight": {
+          "$ref": "#/$defs/length"
+        },
+        "fontFamily": {
+          "type": "string",
+          "enum": [
+            "Helvetica",
+            "Times-Roman",
+            "Courier",
+            "Archivo"
+          ]
+        },
+        "fontSize": {
+          "$ref": "#/$defs/length"
+        },
+        "fontWeight": {
+          "oneOf": [
+            {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 1000
+            },
+            {
+              "type": "string",
+              "enum": [
+                "thin",
+                "hairline",
+                "ultralight",
+                "extralight",
+                "light",
+                "normal",
+                "medium",
+                "semibold",
+                "demibold",
+                "bold",
+                "ultrabold",
+                "extrabold",
+                "heavy",
+                "black"
+              ]
+            }
+          ]
+        },
+        "letterSpacing": {
+          "$ref": "#/$defs/length"
+        },
+        "lineHeight": {
+          "description": "A bare number multiplies the font size set in the same style; a length is an absolute height.",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "type": "string",
+              "maxLength": 160
+            }
+          ]
+        },
+        "textAlign": {
+          "type": "string",
+          "enum": [
+            "left",
+            "right",
+            "center",
+            "justify"
+          ]
+        },
+        "color": {
+          "$ref": "#/$defs/color"
+        },
+        "backgroundColor": {
+          "$ref": "#/$defs/color"
+        },
+        "position": {
+          "type": "string",
+          "enum": [
+            "relative",
+            "absolute"
+          ]
+        },
+        "borderRadius": {
+          "$ref": "#/$defs/length"
+        },
+        "borderWidth": {
+          "description": "A width, or the shorthand \"<width> <style> <color>\".",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "type": "string",
+              "maxLength": 160
+            }
+          ]
+        },
+        "borderColor": {
+          "$ref": "#/$defs/color"
+        },
+        "borderStyle": {
+          "type": "string",
+          "enum": [
+            "solid",
+            "dashed",
+            "dotted"
+          ]
+        },
+        "borderTopWidth": {
+          "$ref": "#/$defs/length"
+        },
+        "borderBottomWidth": {
+          "$ref": "#/$defs/length"
+        },
+        "borderTopColor": {
+          "$ref": "#/$defs/color"
+        },
+        "borderBottomColor": {
+          "$ref": "#/$defs/color"
+        },
+        "objectFit": {
+          "type": "string",
+          "enum": [
+            "fill",
+            "contain",
+            "cover",
+            "none",
+            "scale-down"
+          ]
+        },
+        "objectPosition": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Keywords (left, center, right, top, bottom) or lengths, horizontal then vertical."
+        },
+        "opacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      }
+    },
+    "document": {
+      "type": "object",
+      "description": "The root. Holds one or more pages; each page may flow onto several.",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "properties",
+        "children"
+      ],
+      "properties": {
+        "type": {
+          "const": "document"
+        },
+        "properties": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "title": {
+              "type": "string"
+            },
+            "author": {
+              "type": "string"
+            }
+          }
+        },
+        "children": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/page"
+          }
+        }
+      }
+    },
+    "page": {
+      "type": "object",
+      "description": "A page template. Content that does not fit continues on new pages of the same size and style.",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "properties",
+        "children"
+      ],
+      "properties": {
+        "type": {
+          "const": "page"
+        },
+        "properties": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "style": {
+              "$ref": "#/$defs/style"
+            },
+            "size": {
+              "type": "string",
+              "enum": [
+                "LETTER",
+                "A4",
+                "LEGAL",
+                "A5"
+              ]
+            }
+          }
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/block"
+          }
+        }
+      }
+    },
+    "block": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/view"
+        },
+        {
+          "$ref": "#/$defs/text"
+        },
+        {
+          "$ref": "#/$defs/image"
+        }
+      ]
+    },
+    "view": {
+      "type": "object",
+      "description": "A flexbox container, like a div.",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "properties",
+        "children"
+      ],
+      "properties": {
+        "type": {
+          "const": "view"
+        },
+        "properties": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "style": {
+              "$ref": "#/$defs/style"
+            },
+            "fixed": {
+              "type": "boolean",
+              "description": "Repeat on every page the parent spans (headers, footers)."
+            },
+            "wrap": {
+              "type": "boolean",
+              "default": true,
+              "description": "false keeps the node on one page, moving it whole to the next."
+            },
+            "break": {
+              "type": "boolean",
+              "description": "Start this node on a new page."
+            }
+          }
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/block"
+          }
+        }
+      }
+    },
+    "text": {
+      "type": "object",
+      "description": "A paragraph. Strings are its text; nested text nodes are spans with their own style.",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "properties",
+        "children"
+      ],
+      "properties": {
+        "type": {
+          "const": "text"
+        },
+        "properties": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "style": {
+              "$ref": "#/$defs/style"
+            },
+            "fixed": {
+              "type": "boolean",
+              "description": "Repeat on every page the parent spans (headers, footers)."
+            },
+            "wrap": {
+              "type": "boolean",
+              "default": true,
+              "description": "false keeps the node on one page, moving it whole to the next."
+            },
+            "break": {
+              "type": "boolean",
+              "description": "Start this node on a new page."
+            },
+            "pageNumberText": {
+              "type": "string",
+              "description": "Replaces the children with this template; {pageNumber} and {totalPages} are filled in."
+            }
+          }
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "string",
+                "maxLength": 100000
+              },
+              {
+                "$ref": "#/$defs/text"
+              },
+              {
+                "$ref": "#/$defs/image"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "image": {
+      "type": "object",
+      "description": "A raster image. Never split across pages.",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "properties",
+        "children"
+      ],
+      "properties": {
+        "type": {
+          "const": "image"
+        },
+        "properties": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "src"
+          ],
+          "properties": {
+            "style": {
+              "$ref": "#/$defs/style"
+            },
+            "fixed": {
+              "type": "boolean",
+              "description": "Repeat on every page the parent spans (headers, footers)."
+            },
+            "wrap": {
+              "type": "boolean",
+              "default": true,
+              "description": "false keeps the node on one page, moving it whole to the next."
+            },
+            "break": {
+              "type": "boolean",
+              "description": "Start this node on a new page."
+            },
+            "src": {
+              "type": "string",
+              "description": "PNG or JPEG bytes as base64, or a data: URL. Never fetched from a network."
+            }
+          }
+        },
+        "children": {
+          "type": "array",
+          "maxItems": 0
+        }
+      }
+    }
+  }
+}

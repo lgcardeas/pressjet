@@ -1,0 +1,445 @@
+//! Text shaping and line breaking.
+//!
+//! A text block is shaped once with rustybuzz; breaking it into lines for a given width is then a
+//! walk over the shaped glyphs. Lines break at Unicode line-break opportunities, first fit, and a
+//! word wider than the line breaks between its characters. Line height and ascent follow
+//! react-pdf's textkit: a line is as tall as its tallest run, and its baseline sits one ascent
+//! below its top.
+
+use std::ops::Range;
+
+use unicode_linebreak::{linebreaks, BreakOpportunity};
+
+use crate::fonts::{fonts, FaceId, FALLBACK};
+use crate::layout::style::{Color, TextAlign};
+
+/// A stretch of text with one appearance.
+#[derive(Clone, Debug)]
+pub struct Span {
+    pub text: String,
+    pub face: FaceId,
+    pub size: f32,
+    pub color: Color,
+    /// When set it replaces the alpha of the color, as react-pdf does.
+    pub opacity: Option<f32>,
+    pub letter_spacing: f32,
+    pub line_height: Option<f32>,
+    pub background: Option<Color>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Glyph {
+    pub id: u16,
+    /// Advance and offsets in points, letter spacing included in the advance.
+    pub advance: f32,
+    pub x_offset: f32,
+    pub y_offset: f32,
+    /// The byte range of the source text this glyph stands for.
+    pub start: u32,
+    pub end: u32,
+    pub whitespace: bool,
+}
+
+/// Consecutive glyphs of one span set in one face.
+#[derive(Clone, Debug)]
+pub struct Run {
+    pub span: usize,
+    pub face: FaceId,
+    pub glyphs: Range<usize>,
+}
+
+/// A place where a line may end: after glyph `glyph`, always or only when the line is full.
+#[derive(Clone, Copy, Debug)]
+struct Break {
+    glyph: usize,
+    mandatory: bool,
+}
+
+pub struct Shaped {
+    pub text: String,
+    pub spans: Vec<Span>,
+    pub glyphs: Vec<Glyph>,
+    pub runs: Vec<Run>,
+    breaks: Vec<Break>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Line {
+    pub glyphs: Range<usize>,
+    /// Position inside the text box; `x` already includes the alignment.
+    pub x: f32,
+    pub y: f32,
+    /// The advance without the whitespace that ends the line.
+    pub width: f32,
+    pub height: f32,
+    pub ascent: f32,
+    /// Extra advance given to each space when the line is justified.
+    pub space_stretch: f32,
+}
+
+impl Shaped {
+    pub fn new(spans: Vec<Span>) -> Shaped {
+        let fonts = fonts();
+        let mut text = String::new();
+        let mut glyphs = Vec::new();
+        let mut runs = Vec::new();
+
+        for (index, span) in spans.iter().enumerate() {
+            let base = text.len();
+
+            text.push_str(&span.text);
+
+            let mut segment_start = 0;
+            let mut segment_face = None;
+
+            let flush = |range: Range<usize>,
+                         face: FaceId,
+                         glyphs: &mut Vec<Glyph>,
+                         runs: &mut Vec<Run>| {
+                if range.is_empty() {
+                    return;
+                }
+
+                let first = glyphs.len();
+
+                shape_segment(&span.text[range.clone()], base + range.start, face, span, glyphs);
+                runs.push(Run { span: index, face, glyphs: first..glyphs.len() });
+            };
+
+            for (offset, character) in span.text.char_indices() {
+                // A character the face lacks is set in the fallback face when that has it.
+                let covered = character.is_control() || fonts.face(span.face).covers(character);
+                let face = if covered || !fonts.face(FALLBACK).covers(character) {
+                    span.face
+                } else {
+                    FALLBACK
+                };
+
+                match segment_face {
+                    Some(current) if current != face => {
+                        flush(segment_start..offset, current, &mut glyphs, &mut runs);
+                        segment_start = offset;
+                        segment_face = Some(face);
+                    }
+                    None => segment_face = Some(face),
+                    _ => {}
+                }
+            }
+
+            if let Some(face) = segment_face {
+                flush(segment_start..span.text.len(), face, &mut glyphs, &mut runs);
+            }
+        }
+
+        let breaks = find_breaks(&text, &glyphs);
+
+        Shaped { text, spans, glyphs, runs, breaks }
+    }
+
+    /// The height and ascent of a line holding these glyphs.
+    fn metrics(&self, glyphs: &Range<usize>) -> (f32, f32) {
+        let fonts = fonts();
+        let mut height = 0f32;
+        let mut ascent = 0f32;
+
+        let anchor = if glyphs.is_empty() {
+            glyphs.start.min(self.glyphs.len().saturating_sub(1))
+        } else {
+            glyphs.start
+        };
+        let first = self.runs.partition_point(|run| run.glyphs.end <= anchor);
+
+        for run in &self.runs[first.min(self.runs.len().saturating_sub(1))..] {
+            if run.glyphs.start >= glyphs.end.max(anchor + 1) {
+                break;
+            }
+
+            let span = &self.spans[run.span];
+            let face = fonts.face(run.face);
+            let natural = (face.line_gap + face.ascent - face.descent) * span.size;
+
+            height = height.max(span.line_height.unwrap_or(natural));
+            ascent = ascent.max(face.ascent * span.size);
+        }
+
+        (height, ascent)
+    }
+
+    /// Breaks the text into lines no wider than `width` and positions them.
+    pub fn lines(&self, width: f32, align: TextAlign) -> Vec<Line> {
+        if self.runs.is_empty() {
+            return Vec::new();
+        }
+
+        let mut lines = Vec::new();
+        let mut start = 0usize;
+        let mut cursor = 0usize;
+        // The width up to `cursor`, and up to its last glyph that is not whitespace.
+        let mut advance = 0f32;
+        let mut inked = 0f32;
+        let mut last_break: Option<(usize, f32)> = None;
+        let mut next_break = 0usize;
+        let limit = width + 0.01;
+
+        let close = |range: Range<usize>, width: f32, lines: &mut Vec<Line>| {
+            let (height, ascent) = self.metrics(&range);
+
+            lines.push(Line {
+                glyphs: range,
+                x: 0.0,
+                y: 0.0,
+                width,
+                height,
+                ascent,
+                space_stretch: 0.0,
+            });
+        };
+
+        while cursor < self.glyphs.len() {
+            let glyph = self.glyphs[cursor];
+            let next_advance = advance + glyph.advance;
+            let next_inked = if glyph.whitespace { inked } else { next_advance };
+
+            if next_inked > limit && cursor > start {
+                // The line is full: end it at the last opportunity, or inside the word if none.
+                let (end, line_width) = last_break.unwrap_or((cursor, inked));
+
+                close(start..end, line_width, &mut lines);
+                start = end;
+                cursor = end;
+                advance = 0.0;
+                inked = 0.0;
+                last_break = None;
+
+                continue;
+            }
+
+            advance = next_advance;
+            inked = next_inked;
+            cursor += 1;
+
+            while next_break < self.breaks.len() && self.breaks[next_break].glyph < cursor {
+                next_break += 1;
+            }
+
+            if let Some(opportunity) =
+                self.breaks.get(next_break).filter(|opportunity| opportunity.glyph == cursor)
+            {
+                if opportunity.mandatory {
+                    close(start..cursor, inked, &mut lines);
+                    start = cursor;
+                    advance = 0.0;
+                    inked = 0.0;
+                    last_break = None;
+                } else {
+                    last_break = Some((cursor, inked));
+                }
+            }
+        }
+
+        if start < self.glyphs.len() {
+            close(start..self.glyphs.len(), inked, &mut lines);
+        }
+
+        let mut y = 0.0;
+        let count = lines.len();
+
+        for (index, line) in lines.iter_mut().enumerate() {
+            let free = (width - line.width).max(0.0);
+
+            line.y = y;
+            y += line.height;
+
+            if !width.is_finite() {
+                continue;
+            }
+
+            match align {
+                TextAlign::Left => {}
+                TextAlign::Center => line.x = free * 0.5,
+                TextAlign::Right => line.x = free,
+                TextAlign::Justify => {
+                    let ends_paragraph = index + 1 == count || self.ends_with_newline(&line.glyphs);
+                    let spaces = self.inner_spaces(&line.glyphs);
+
+                    if !ends_paragraph && spaces > 0 {
+                        line.space_stretch = free / spaces as f32;
+                    }
+                }
+            }
+        }
+
+        lines
+    }
+
+    fn ends_with_newline(&self, glyphs: &Range<usize>) -> bool {
+        glyphs.end > glyphs.start
+            && self.text.as_bytes()[self.glyphs[glyphs.end - 1].start as usize] == b'\n'
+    }
+
+    /// The spaces of a line that are followed by more ink, which is where justification stretches.
+    fn inner_spaces(&self, glyphs: &Range<usize>) -> usize {
+        let Some(last_inked) = glyphs.clone().rev().find(|index| !self.glyphs[*index].whitespace)
+        else {
+            return 0;
+        };
+
+        (glyphs.start..last_inked).filter(|index| self.glyphs[*index].whitespace).count()
+    }
+}
+
+fn shape_segment(text: &str, base: usize, face_id: FaceId, span: &Span, glyphs: &mut Vec<Glyph>) {
+    let face = fonts().face(face_id);
+    let shaped = fonts().shape(face_id, text);
+    let scale = span.size / face.units_per_em;
+    let infos = shaped.glyph_infos();
+    let positions = shaped.glyph_positions();
+    let first = glyphs.len();
+
+    for (info, position) in infos.iter().zip(positions) {
+        let start = info.cluster as usize;
+        let character = text[start..].chars().next().unwrap_or(' ');
+        let control = character.is_control();
+
+        glyphs.push(Glyph {
+            id: info.glyph_id as u16,
+            advance: if control {
+                0.0
+            } else {
+                position.x_advance as f32 * scale + span.letter_spacing
+            },
+            x_offset: position.x_offset as f32 * scale,
+            y_offset: position.y_offset as f32 * scale,
+            start: (base + start) as u32,
+            end: 0,
+            whitespace: character.is_whitespace(),
+        });
+    }
+
+    // Left-to-right clusters grow monotonically: a glyph covers the text up to the next cluster.
+    let end_of_text = (base + text.len()) as u32;
+
+    for index in first..glyphs.len() {
+        let start = glyphs[index].start;
+        let next = glyphs[index + 1..].iter().map(|glyph| glyph.start).find(|other| *other > start);
+
+        glyphs[index].end = next.unwrap_or(end_of_text);
+    }
+}
+
+/// Maps the Unicode break opportunities of the text onto glyph positions.
+fn find_breaks(text: &str, glyphs: &[Glyph]) -> Vec<Break> {
+    let mut breaks = Vec::new();
+    let mut glyph = 0usize;
+
+    for (offset, opportunity) in linebreaks(text) {
+        if offset >= text.len() && opportunity != BreakOpportunity::Mandatory {
+            continue;
+        }
+
+        while glyph < glyphs.len() && (glyphs[glyph].start as usize) < offset {
+            glyph += 1;
+        }
+
+        let mandatory = opportunity == BreakOpportunity::Mandatory && offset < text.len();
+
+        if glyph > 0 && (glyph < glyphs.len() || mandatory) {
+            breaks.push(Break { glyph, mandatory });
+        }
+    }
+
+    breaks
+}
+
+/// The advance of a string set in one face, for the flow drawing.
+pub fn measure(text: &str, face_id: FaceId, size: f32) -> f32 {
+    let face = fonts().face(face_id);
+    let shaped = fonts().shape(face_id, text);
+    let units: i32 = shaped.glyph_positions().iter().map(|position| position.x_advance).sum();
+
+    units as f32 * size / face.units_per_em
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Shaped, Span};
+    use crate::fonts::ARCHIVO_REGULAR;
+    use crate::layout::style::{Color, TextAlign};
+
+    fn shaped(text: &str) -> Shaped {
+        Shaped::new(vec![Span {
+            text: text.to_owned(),
+            face: ARCHIVO_REGULAR,
+            size: 10.0,
+            color: Color::BLACK,
+            opacity: None,
+            letter_spacing: 0.0,
+            line_height: None,
+            background: None,
+        }])
+    }
+
+    fn texts(shaped: &Shaped, width: f32) -> Vec<String> {
+        shaped
+            .lines(width, TextAlign::Left)
+            .iter()
+            .map(|line| {
+                let start = shaped.glyphs[line.glyphs.start].start as usize;
+                let end = shaped.glyphs[line.glyphs.end - 1].end as usize;
+
+                shaped.text[start..end].trim_end().to_owned()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn keeps_one_line_when_the_text_fits() {
+        let shaped = shaped("Vehicle transportation");
+        let lines = shaped.lines(f32::INFINITY, TextAlign::Left);
+
+        assert_eq!(lines.len(), 1);
+        assert!(lines[0].width > 80.0 && lines[0].width < 130.0);
+    }
+
+    #[test]
+    fn breaks_at_spaces_first_fit_and_ignores_trailing_space_in_the_width() {
+        let shaped = shaped("alpha beta gamma delta");
+        let one_word = shaped.lines(f32::INFINITY, TextAlign::Left)[0].width / 3.0;
+
+        assert_eq!(texts(&shaped, one_word), ["alpha", "beta", "gamma", "delta"]);
+        assert!(shaped
+            .lines(one_word, TextAlign::Left)
+            .iter()
+            .all(|line| line.width <= one_word + 0.01));
+    }
+
+    #[test]
+    fn honours_newlines_and_keeps_blank_lines_tall() {
+        let shaped = shaped("first\n\nthird");
+        let lines = shaped.lines(500.0, TextAlign::Left);
+
+        assert_eq!(texts(&shaped, 500.0), ["first", "", "third"]);
+        assert!(lines.iter().all(|line| line.height > 9.0));
+        assert_eq!(lines[2].y, lines[0].height + lines[1].height);
+    }
+
+    #[test]
+    fn breaks_inside_a_word_wider_than_the_line() {
+        let shaped = shaped("1HGCM82633A0043521HGCM82633A004352");
+        let lines = shaped.lines(60.0, TextAlign::Left);
+
+        assert!(lines.len() > 2);
+        assert!(lines.iter().all(|line| line.width <= 60.01));
+    }
+
+    #[test]
+    fn aligns_and_justifies_inside_the_width() {
+        let shaped = shaped("alpha beta gamma delta epsilon");
+        let right = shaped.lines(90.0, TextAlign::Right);
+        let justified = shaped.lines(90.0, TextAlign::Justify);
+
+        assert!(right.iter().all(|line| (line.x + line.width - 90.0).abs() < 0.01));
+        assert!(justified[0].space_stretch > 0.0);
+        assert_eq!(justified.last().map(|line| line.space_stretch), Some(0.0));
+    }
+}

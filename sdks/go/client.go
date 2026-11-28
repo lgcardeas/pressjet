@@ -1,0 +1,563 @@
+package pressjet
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	mathrand "math/rand/v2"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Defaults of a new [Client].
+const (
+	DefaultBaseURL          = "http://localhost:8080"
+	DefaultTimeout          = 60 * time.Second
+	DefaultMaxRetries       = 2
+	DefaultMaxResponseBytes = 128 << 20
+)
+
+const (
+	protocolVersion = 1
+	baseRetryDelay  = 500 * time.Millisecond
+	maxRetryDelay   = 8 * time.Second
+	userAgent       = "pressjet-go/" + Version
+)
+
+// Client sends requests to a Pressjet server. It is safe for concurrent use.
+type Client struct {
+	apiKey           string
+	baseURL          string
+	timeout          time.Duration
+	maxRetries       int
+	maxResponseBytes int64
+	headers          http.Header
+	httpClient       *http.Client
+	baseDelay        time.Duration
+	maxDelay         time.Duration
+}
+
+// Option configures a [Client].
+type Option func(*Client)
+
+// WithAPIKey sets the key sent as "Authorization: Bearer <key>". The default is the
+// PRESSJET_API_KEY environment variable.
+func WithAPIKey(key string) Option { return func(c *Client) { c.apiKey = key } }
+
+// WithBaseURL sets the server origin. The default is the PRESSJET_URL environment variable,
+// else [DefaultBaseURL].
+func WithBaseURL(url string) Option {
+	return func(c *Client) { c.baseURL = strings.TrimRight(url, "/") }
+}
+
+// WithTimeout bounds each call, including retries. The default is [DefaultTimeout]; 0 means no
+// client timeout (the context still applies).
+func WithTimeout(timeout time.Duration) Option { return func(c *Client) { c.timeout = timeout } }
+
+// WithMaxRetries sets how many times a call is retried after 429, 502, 503, 504 or a
+// connection failure. The default is [DefaultMaxRetries]; 0 disables retries.
+func WithMaxRetries(retries int) Option {
+	return func(c *Client) { c.maxRetries = max(retries, 0) }
+}
+
+// WithMaxResponseBytes sets the largest answer the client reads; larger ones fail with an
+// error wrapping [ErrResponseTooLarge]. The default is [DefaultMaxResponseBytes].
+func WithMaxResponseBytes(limit int64) Option {
+	return func(c *Client) { c.maxResponseBytes = limit }
+}
+
+// WithHeader adds a header to every request.
+func WithHeader(key, value string) Option { return func(c *Client) { c.headers.Add(key, value) } }
+
+// WithHTTPClient sets the HTTP client used to send requests. The default is a new client with
+// no timeout of its own, since the client timeout and the context bound each call.
+func WithHTTPClient(client *http.Client) Option { return func(c *Client) { c.httpClient = client } }
+
+// NewClient makes a client. Options override the PRESSJET_API_KEY and PRESSJET_URL environment
+// variables, which override the defaults.
+func NewClient(opts ...Option) *Client {
+	c := &Client{
+		apiKey:           os.Getenv("PRESSJET_API_KEY"),
+		baseURL:          DefaultBaseURL,
+		timeout:          DefaultTimeout,
+		maxRetries:       DefaultMaxRetries,
+		maxResponseBytes: DefaultMaxResponseBytes,
+		headers:          http.Header{},
+		httpClient:       &http.Client{},
+		baseDelay:        baseRetryDelay,
+		maxDelay:         maxRetryDelay,
+	}
+	if url := os.Getenv("PRESSJET_URL"); url != "" {
+		c.baseURL = strings.TrimRight(url, "/")
+	}
+	for _, opt := range opts {
+		opt(c)
+	}
+	if c.httpClient == nil {
+		c.httpClient = &http.Client{}
+	}
+	return c
+}
+
+type headersKey struct{}
+
+// ContextWithHeaders returns a context whose calls also send these headers, for per-call
+// headers. Per-call timeouts come from the context's deadline.
+func ContextWithHeaders(ctx context.Context, headers http.Header) context.Context {
+	merged := http.Header{}
+	if previous, ok := ctx.Value(headersKey{}).(http.Header); ok {
+		for key, values := range previous {
+			merged[key] = append([]string(nil), values...)
+		}
+	}
+	for key, values := range headers {
+		merged[http.CanonicalHeaderKey(key)] = append([]string(nil), values...)
+	}
+	return context.WithValue(ctx, headersKey{}, merged)
+}
+
+// RasterOptions control page images. Zero fields are omitted and take the server's defaults.
+type RasterOptions struct {
+	// Scale is pixels per point, up to 4. The server default is 1.25.
+	Scale float64 `json:"scale,omitempty"`
+	// MaximumPages rasterizes only the first pages; TotalPages still counts all of them.
+	MaximumPages       int `json:"maximumPages,omitempty"`
+	MaximumInputPixels int `json:"maximumInputPixels,omitempty"`
+	// MimeType is what the input holds, for Rasterize: one of the MimeType constants.
+	MimeType string `json:"mimeType,omitempty"`
+	// MaximumImageDimension is, for an image input, the longest side of the output (up to 4096).
+	MaximumImageDimension float64 `json:"maximumImageDimension,omitempty"`
+}
+
+// Input media types for [RasterOptions].MimeType.
+const (
+	MimeTypePDF  = "application/pdf"
+	MimeTypePNG  = "image/png"
+	MimeTypeJPEG = "image/jpeg"
+	MimeTypeWebP = "image/webp"
+)
+
+// PageImage is one rendered page.
+type PageImage struct {
+	PageNumber int
+	Width      int
+	Height     int
+	// PNG holds the decoded image bytes.
+	PNG []byte
+}
+
+// RasterResult is the answer of [Client.Rasterize].
+type RasterResult struct {
+	TotalPages int
+	Pages      []PageImage
+}
+
+// PreviewResult is the answer of [Client.Preview].
+type PreviewResult struct {
+	PDF        []byte
+	TotalPages int
+	Pages      []PageImage
+}
+
+// SignatureDetails describe a signature. A zero SigningTime means now.
+type SignatureDetails struct {
+	Name        string
+	Reason      string
+	SigningTime time.Time
+}
+
+// ServerInfo is what a server offers and its limits.
+type ServerInfo struct {
+	Name            string     `json:"name"`
+	Version         string     `json:"version"`
+	ProtocolVersion int        `json:"protocolVersion"`
+	Operations      []string   `json:"operations"`
+	Fonts           []string   `json:"fonts"`
+	PageSizes       []string   `json:"pageSizes"`
+	Limits          InfoLimits `json:"limits"`
+}
+
+// InfoLimits are a server's limits.
+type InfoLimits struct {
+	MaxPages         int   `json:"maxPages"`
+	MaxNodes         int   `json:"maxNodes"`
+	MaxPixels        int64 `json:"maxPixels"`
+	MaxRequestBytes  int64 `json:"maxRequestBytes"`
+	MaxResponseBytes int64 `json:"maxResponseBytes"`
+	TimeoutMs        int64 `json:"timeoutMs"`
+}
+
+// HealthStatus is the answer of [Client.Health].
+type HealthStatus struct {
+	Status  string `json:"status"`
+	Version string `json:"version"`
+}
+
+// Generate renders a document to PDF.
+func (c *Client) Generate(ctx context.Context, doc *Node) ([]byte, error) {
+	return c.send(ctx, http.MethodPost, "/v1/generate", map[string]any{
+		"version": protocolVersion, "layout": doc,
+	})
+}
+
+// Preview renders a document and returns the PDF with one PNG per page. opts may be nil.
+func (c *Client) Preview(ctx context.Context, doc *Node, opts *RasterOptions) (*PreviewResult, error) {
+	var answer struct {
+		rasterAnswer
+		PDFBase64 string `json:"pdfBase64"`
+	}
+	err := c.sendJSON(ctx, http.MethodPost, "/v1/preview", map[string]any{
+		"version": protocolVersion, "layout": doc, "options": rasterOptions(opts),
+	}, &answer)
+	if err != nil {
+		return nil, err
+	}
+	pdf, err := decodeBase64(answer.PDFBase64)
+	if err != nil {
+		return nil, fmt.Errorf("pressjet: preview PDF is not base64: %w", err)
+	}
+	pages, err := answer.decodePages()
+	if err != nil {
+		return nil, err
+	}
+	return &PreviewResult{PDF: pdf, TotalPages: answer.TotalPages, Pages: pages}, nil
+}
+
+// Draw draws a flow on fixed pages; the pages of appendPDFs follow, unchanged.
+func (c *Client) Draw(ctx context.Context, flow Flow, appendPDFs ...[]byte) ([]byte, error) {
+	body := map[string]any{"version": protocolVersion, "flow": flow}
+	if len(appendPDFs) > 0 {
+		body["appendPdfs"] = encodeAll(appendPDFs)
+	}
+	return c.send(ctx, http.MethodPost, "/v1/draw", body)
+}
+
+// Merge joins PDFs into one, in order.
+func (c *Client) Merge(ctx context.Context, pdfs ...[]byte) ([]byte, error) {
+	return c.send(ctx, http.MethodPost, "/v1/merge", map[string]any{
+		"version": protocolVersion, "pdfs": encodeAll(pdfs),
+	})
+}
+
+// Rasterize turns a PDF's pages, or an image, into PNG images. Set opts.MimeType for an image
+// input; opts may be nil.
+func (c *Client) Rasterize(ctx context.Context, data []byte, opts *RasterOptions) (*RasterResult, error) {
+	var answer rasterAnswer
+	err := c.sendJSON(ctx, http.MethodPost, "/v1/rasterize", map[string]any{
+		"version": protocolVersion, "bytes": encodeSource(data), "options": rasterOptions(opts),
+	}, &answer)
+	if err != nil {
+		return nil, err
+	}
+	pages, err := answer.decodePages()
+	if err != nil {
+		return nil, err
+	}
+	return &RasterResult{TotalPages: answer.TotalPages, Pages: pages}, nil
+}
+
+// Sign signs a PDF with the server's certificate (PAdES B-B). A server without a certificate
+// refuses with [CodeSigningNotConfigured].
+func (c *Client) Sign(ctx context.Context, pdf []byte, signature SignatureDetails) ([]byte, error) {
+	signingTime := signature.SigningTime
+	if signingTime.IsZero() {
+		signingTime = time.Now()
+	}
+	return c.send(ctx, http.MethodPost, "/v1/sign", map[string]any{
+		"version": protocolVersion,
+		"pdf":     encodeSource(pdf),
+		"signature": map[string]string{
+			"name":        signature.Name,
+			"reason":      signature.Reason,
+			"signingTime": signingTime.UTC().Format(time.RFC3339),
+		},
+	})
+}
+
+// Info returns what the server offers and its limits.
+func (c *Client) Info(ctx context.Context) (*ServerInfo, error) {
+	var info ServerInfo
+	if err := c.sendJSON(ctx, http.MethodGet, "/v1/info", nil, &info); err != nil {
+		return nil, err
+	}
+	return &info, nil
+}
+
+// Health reports whether the server is up.
+func (c *Client) Health(ctx context.Context) (*HealthStatus, error) {
+	var health HealthStatus
+	if err := c.sendJSON(ctx, http.MethodGet, "/health", nil, &health); err != nil {
+		return nil, err
+	}
+	return &health, nil
+}
+
+type rasterAnswer struct {
+	TotalPages int `json:"totalPages"`
+	Pages      []struct {
+		PageNumber int    `json:"pageNumber"`
+		DataURL    string `json:"dataUrl"`
+		Width      int    `json:"width"`
+		Height     int    `json:"height"`
+	} `json:"pages"`
+}
+
+func (a rasterAnswer) decodePages() ([]PageImage, error) {
+	pages := make([]PageImage, 0, len(a.Pages))
+	for _, page := range a.Pages {
+		png, err := decodeBase64(page.DataURL)
+		if err != nil {
+			return nil, fmt.Errorf("pressjet: page %d image is not a base64 data URL: %w",
+				page.PageNumber, err)
+		}
+		pages = append(pages, PageImage{
+			PageNumber: page.PageNumber, Width: page.Width, Height: page.Height, PNG: png,
+		})
+	}
+	return pages, nil
+}
+
+func rasterOptions(opts *RasterOptions) RasterOptions {
+	if opts == nil {
+		return RasterOptions{}
+	}
+	return *opts
+}
+
+func encodeAll(items [][]byte) []string {
+	encoded := make([]string, len(items))
+	for i, item := range items {
+		encoded[i] = encodeSource(item)
+	}
+	return encoded
+}
+
+// decodeBase64 decodes standard base64 or a data: URL holding it.
+func decodeBase64(value string) ([]byte, error) {
+	if strings.HasPrefix(value, "data:") {
+		marker := strings.Index(value, ";base64,")
+		if marker < 0 {
+			return nil, errors.New("missing ;base64,")
+		}
+		value = value[marker+len(";base64,"):]
+	}
+	return base64.StdEncoding.DecodeString(value)
+}
+
+func (c *Client) sendJSON(ctx context.Context, method, path string, body, into any) error {
+	data, err := c.send(ctx, method, path, body)
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(data, into); err != nil {
+		return fmt.Errorf("pressjet: unreadable answer from %s: %w", path, err)
+	}
+	return nil
+}
+
+// send performs a call with retries and returns the body of a 2xx answer.
+func (c *Client) send(ctx context.Context, method, path string, body any) ([]byte, error) {
+	var payload []byte
+	if body != nil {
+		var err error
+		if payload, err = json.Marshal(body); err != nil {
+			return nil, fmt.Errorf("pressjet: cannot encode request: %w", err)
+		}
+	}
+	if c.timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, c.timeout)
+		defer cancel()
+	}
+	for attempt := 0; ; attempt++ {
+		data, retryAfter, err := c.attempt(ctx, method, path, payload)
+		if err == nil {
+			return data, nil
+		}
+		if attempt >= c.maxRetries || !IsRetryable(err) {
+			return nil, err
+		}
+		delay := retryAfter
+		if delay <= 0 {
+			delay = c.backoff(attempt)
+		}
+		if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) <= delay {
+			return nil, err
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, contextError(ctx, err)
+		case <-timer.C:
+		}
+	}
+}
+
+// backoff is baseDelay × 2^attempt with ±25% jitter, capped at maxDelay.
+func (c *Client) backoff(attempt int) time.Duration {
+	delay := float64(c.baseDelay) * math.Pow(2, float64(attempt))
+	delay *= 0.75 + mathrand.Float64()*0.5
+	return time.Duration(min(delay, float64(c.maxDelay)))
+}
+
+// attempt sends one request. It returns the answer body, or an error and the Retry-After wait.
+func (c *Client) attempt(ctx context.Context, method, path string, payload []byte) ([]byte, time.Duration, error) {
+	var reader io.Reader
+	if payload != nil {
+		reader = bytes.NewReader(payload)
+	}
+	request, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, reader)
+	if err != nil {
+		return nil, 0, fmt.Errorf("pressjet: cannot make request: %w", err)
+	}
+	request.Header.Set("User-Agent", userAgent)
+	request.Header.Set("Accept", "application/pdf, application/json, application/problem+json")
+	request.Header.Set("X-Request-Id", newRequestID())
+	if payload != nil {
+		request.Header.Set("Content-Type", "application/json")
+	}
+	if c.apiKey != "" {
+		request.Header.Set("Authorization", "Bearer "+c.apiKey)
+	}
+	for key, values := range c.headers {
+		request.Header[key] = append([]string(nil), values...)
+	}
+	if extra, ok := ctx.Value(headersKey{}).(http.Header); ok {
+		for key, values := range extra {
+			request.Header[key] = append([]string(nil), values...)
+		}
+	}
+
+	response, err := c.httpClient.Do(request)
+	if err != nil {
+		return nil, 0, contextError(ctx, &ConnectionError{Err: err})
+	}
+	defer response.Body.Close()
+
+	data, err := c.readBody(response)
+	if err != nil {
+		if errors.Is(err, ErrResponseTooLarge) {
+			return nil, 0, err
+		}
+		return nil, 0, contextError(ctx, &ConnectionError{Err: err})
+	}
+	if response.StatusCode >= 200 && response.StatusCode < 300 {
+		return data, 0, nil
+	}
+	problem := parseProblem(response, data, request.Header.Get("X-Request-Id"))
+	return nil, problem.RetryAfter, problem
+}
+
+func (c *Client) readBody(response *http.Response) ([]byte, error) {
+	limit := c.maxResponseBytes
+	if limit <= 0 {
+		return io.ReadAll(response.Body)
+	}
+	if response.ContentLength > limit {
+		return nil, fmt.Errorf("%w: %d bytes announced, limit %d", ErrResponseTooLarge,
+			response.ContentLength, limit)
+	}
+	data, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("%w: limit %d", ErrResponseTooLarge, limit)
+	}
+	return data, nil
+}
+
+// contextError turns a failure caused by the context ending into a timeout or cancellation.
+func contextError(ctx context.Context, err error) error {
+	switch ctx.Err() {
+	case context.DeadlineExceeded:
+		cause := errorCause(err)
+		if errors.Is(cause, context.DeadlineExceeded) {
+			return &TimeoutError{Err: cause}
+		}
+		return &TimeoutError{Err: fmt.Errorf("%w (%v)", context.DeadlineExceeded, cause)}
+	case context.Canceled:
+		if errors.Is(err, context.Canceled) {
+			return fmt.Errorf("pressjet: request canceled: %w", errorCause(err))
+		}
+		return fmt.Errorf("pressjet: request canceled: %w (%v)", context.Canceled, err)
+	}
+	return err
+}
+
+func errorCause(err error) error {
+	var connection *ConnectionError
+	if errors.As(err, &connection) {
+		return connection.Err
+	}
+	return err
+}
+
+func parseProblem(response *http.Response, data []byte, sentRequestID string) *Error {
+	problem := &Error{Status: response.StatusCode}
+	var document struct {
+		Type      string `json:"type"`
+		Title     string `json:"title"`
+		Code      string `json:"code"`
+		Detail    string `json:"detail"`
+		RequestID string `json:"requestId"`
+	}
+	if json.Unmarshal(data, &document) == nil && document.Code != "" {
+		problem.Type = document.Type
+		problem.Title = document.Title
+		problem.Code = ErrorCode(document.Code)
+		problem.Detail = document.Detail
+		problem.RequestID = document.RequestID
+	} else {
+		problem.Code = HTTPCode(response.StatusCode)
+	}
+	if problem.Title == "" {
+		problem.Title = http.StatusText(response.StatusCode)
+		if problem.Title == "" {
+			problem.Title = "HTTP " + strconv.Itoa(response.StatusCode)
+		}
+	}
+	if problem.RequestID == "" {
+		problem.RequestID = response.Header.Get("X-Request-Id")
+	}
+	if problem.RequestID == "" {
+		problem.RequestID = sentRequestID
+	}
+	problem.RetryAfter = parseRetryAfter(response.Header.Get("Retry-After"))
+	return problem
+}
+
+// parseRetryAfter reads delay-seconds or an HTTP date.
+func parseRetryAfter(value string) time.Duration {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return 0
+	}
+	if seconds, err := strconv.ParseFloat(value, 64); err == nil {
+		if seconds <= 0 {
+			return 0
+		}
+		return time.Duration(seconds * float64(time.Second))
+	}
+	if date, err := http.ParseTime(value); err == nil {
+		return max(time.Until(date), 0)
+	}
+	return 0
+}
+
+func newRequestID() string {
+	var id [12]byte
+	_, _ = rand.Read(id[:])
+	return hex.EncodeToString(id[:])
+}

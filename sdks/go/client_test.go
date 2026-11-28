@@ -1,0 +1,370 @@
+package pressjet
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// testClient talks to a fake server with short backoff delays.
+func testClient(t *testing.T, handler http.HandlerFunc, opts ...Option) *Client {
+	t.Helper()
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+	client := NewClient(append([]Option{WithBaseURL(server.URL + "/"), WithAPIKey("pj_sk_unit")},
+		opts...)...)
+	client.baseDelay = time.Millisecond
+	return client
+}
+
+// hang answers only after the request context ends, or after a while so the test server can
+// close.
+func hang(started chan<- struct{}) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if started != nil {
+			close(started)
+		}
+		select {
+		case <-r.Context().Done():
+		case <-time.After(time.Second):
+		}
+	}
+}
+
+func writeProblem(w http.ResponseWriter, status int, code, detail string) {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"type": "https://example.test/" + code, "title": "Refused", "status": status,
+		"code": code, "detail": detail, "requestId": "req-1",
+	})
+}
+
+func TestRetriesRetryableStatusesThenSucceeds(t *testing.T) {
+	var calls atomic.Int32
+	statuses := []int{http.StatusServiceUnavailable, http.StatusBadGateway}
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		call := int(calls.Add(1))
+		if call <= len(statuses) {
+			writeProblem(w, statuses[call-1], "server_busy", "")
+			return
+		}
+		_, _ = w.Write([]byte("%PDF-1.7"))
+	})
+	pdf, err := client.Merge(context.Background(), []byte("a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(pdf) != "%PDF-1.7" || calls.Load() != 3 {
+		t.Fatalf("pdf %q after %d calls", pdf, calls.Load())
+	}
+}
+
+func TestStopsAfterMaxRetries(t *testing.T) {
+	var calls atomic.Int32
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		writeProblem(w, http.StatusTooManyRequests, "rate_limited", "")
+	}, WithMaxRetries(1))
+	_, err := client.Merge(context.Background(), []byte("a"))
+	var problem *Error
+	if !errors.As(err, &problem) || problem.Code != CodeRateLimited || !IsRetryable(err) {
+		t.Fatalf("unexpected error %v", err)
+	}
+	if calls.Load() != 2 {
+		t.Fatalf("%d calls, want 2", calls.Load())
+	}
+}
+
+func TestDoesNotRetryOtherRefusals(t *testing.T) {
+	var calls atomic.Int32
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		writeProblem(w, http.StatusBadRequest, "invalid_document", "/children/0: bad")
+	})
+	_, err := client.Generate(context.Background(), Document(DocumentProps{}))
+	if calls.Load() != 1 || IsRetryable(err) {
+		t.Fatalf("%d calls, err %v", calls.Load(), err)
+	}
+}
+
+func TestWaitsForRetryAfter(t *testing.T) {
+	var calls atomic.Int32
+	var gap time.Duration
+	var first time.Time
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			first = time.Now()
+			w.Header().Set("Retry-After", "1")
+			writeProblem(w, http.StatusServiceUnavailable, "server_busy", "")
+			return
+		}
+		gap = time.Since(first)
+		_, _ = w.Write([]byte("ok"))
+	})
+	if _, err := client.Merge(context.Background(), []byte("a")); err != nil {
+		t.Fatal(err)
+	}
+	if gap < 900*time.Millisecond {
+		t.Fatalf("retried after %v, want about 1s", gap)
+	}
+}
+
+func TestRetryAfterPastTheTimeoutFailsAtOnce(t *testing.T) {
+	var calls atomic.Int32
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.Header().Set("Retry-After", "30")
+		writeProblem(w, http.StatusServiceUnavailable, "server_busy", "")
+	}, WithTimeout(2*time.Second))
+	start := time.Now()
+	_, err := client.Merge(context.Background(), []byte("a"))
+	var problem *Error
+	if !errors.As(err, &problem) || problem.RetryAfter != 30*time.Second {
+		t.Fatalf("unexpected error %v", err)
+	}
+	if calls.Load() != 1 || time.Since(start) > time.Second {
+		t.Fatalf("%d calls in %v", calls.Load(), time.Since(start))
+	}
+}
+
+func TestBackoffIsJitteredAndCapped(t *testing.T) {
+	client := NewClient()
+	for attempt := 0; attempt < 8; attempt++ {
+		delay := client.backoff(attempt)
+		nominal := float64(baseRetryDelay) * float64(int(1)<<attempt)
+		low, high := time.Duration(nominal*0.75), time.Duration(nominal*1.25)
+		if delay < min(low, maxRetryDelay) || delay > min(high, maxRetryDelay) {
+			t.Fatalf("attempt %d: delay %v outside [%v, %v]", attempt, delay, low, high)
+		}
+	}
+}
+
+func TestParsesProblemDocuments(t *testing.T) {
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		writeProblem(w, http.StatusUnprocessableEntity, "invalid_document", "/children/0/type: unknown")
+	})
+	_, err := client.Generate(context.Background(), Document(DocumentProps{}))
+	var problem *Error
+	if !errors.As(err, &problem) {
+		t.Fatalf("not an *Error: %v", err)
+	}
+	if problem.Status != 422 || problem.Code != CodeInvalidDocument || problem.Title != "Refused" ||
+		problem.Detail != "/children/0/type: unknown" || problem.RequestID != "req-1" ||
+		problem.Type != "https://example.test/invalid_document" {
+		t.Fatalf("unexpected problem %+v", problem)
+	}
+	want := "Refused: /children/0/type: unknown (invalid_document, request req-1)"
+	if err.Error() != want {
+		t.Fatalf("message %q, want %q", err.Error(), want)
+	}
+	if !errors.Is(err, &Error{Code: CodeInvalidDocument}) || errors.Is(err, &Error{Code: CodeUnauthorized}) {
+		t.Fatal("errors.Is does not match by code")
+	}
+}
+
+func TestAnswersThatAreNotProblems(t *testing.T) {
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Request-Id", "proxy-7")
+		w.WriteHeader(http.StatusBadGateway)
+		_, _ = w.Write([]byte("<html>bad gateway</html>"))
+	}, WithMaxRetries(0))
+	_, err := client.Health(context.Background())
+	var problem *Error
+	if !errors.As(err, &problem) || problem.Code != "http_502" || problem.Status != 502 ||
+		problem.RequestID != "proxy-7" {
+		t.Fatalf("unexpected error %v", err)
+	}
+	if err.Error() != "Bad Gateway (http_502, request proxy-7)" {
+		t.Fatalf("message %q", err.Error())
+	}
+}
+
+func TestMaxResponseBytes(t *testing.T) {
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		flusher := w.(http.Flusher)
+		_, _ = w.Write([]byte(strings.Repeat("x", 600)))
+		flusher.Flush() // no Content-Length: the limit applies while reading
+		_, _ = w.Write([]byte(strings.Repeat("x", 600)))
+	}, WithMaxResponseBytes(1000))
+	if _, err := client.Merge(context.Background(), []byte("a")); !errors.Is(err, ErrResponseTooLarge) {
+		t.Fatalf("unexpected error %v", err)
+	}
+
+	announced := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(strings.Repeat("x", 1001)))
+	}, WithMaxResponseBytes(1000))
+	if _, err := announced.Merge(context.Background(), []byte("a")); !errors.Is(err, ErrResponseTooLarge) {
+		t.Fatalf("unexpected error %v", err)
+	}
+}
+
+func TestContextDeadline(t *testing.T) {
+	client := testClient(t, hang(nil))
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	_, err := client.Merge(ctx, []byte("a"))
+	var timeout *TimeoutError
+	if !errors.As(err, &timeout) || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("unexpected error %v", err)
+	}
+	if IsRetryable(err) {
+		t.Fatal("a timeout is not retryable")
+	}
+}
+
+func TestClientTimeout(t *testing.T) {
+	client := testClient(t, hang(nil), WithTimeout(50*time.Millisecond))
+	_, err := client.Merge(context.Background(), []byte("a"))
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("unexpected error %v", err)
+	}
+}
+
+func TestContextCancel(t *testing.T) {
+	started := make(chan struct{})
+	client := testClient(t, hang(started))
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		<-started
+		cancel()
+	}()
+	_, err := client.Merge(ctx, []byte("a"))
+	var timeout *TimeoutError
+	if !errors.Is(err, context.Canceled) || errors.As(err, &timeout) {
+		t.Fatalf("unexpected error %v", err)
+	}
+}
+
+func TestConnectionFailuresAreRetriedAndWrapped(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var accepted atomic.Int32
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			accepted.Add(1)
+			_ = conn.Close()
+		}
+	}()
+	t.Cleanup(func() { _ = listener.Close() })
+
+	client := NewClient(WithBaseURL("http://"+listener.Addr().String()), WithMaxRetries(2))
+	client.baseDelay = time.Millisecond
+	_, err = client.Health(context.Background())
+	var connection *ConnectionError
+	if !errors.As(err, &connection) || connection.Unwrap() == nil || !IsRetryable(err) {
+		t.Fatalf("unexpected error %v", err)
+	}
+	if accepted.Load() != 3 {
+		t.Fatalf("%d connections, want 3", accepted.Load())
+	}
+}
+
+func TestRequestShapeAndHeaders(t *testing.T) {
+	var request *http.Request
+	var body map[string]any
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		request = r
+		data, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(data, &body)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"pdfBase64": "JVBERg==", "totalPages": 1,
+			"pages": []any{map[string]any{
+				"pageNumber": 1, "width": 2, "height": 3, "dataUrl": "data:image/png;base64,iVBO",
+			}},
+		})
+	}, WithHeader("X-Tenant", "acme"))
+	ctx := ContextWithHeaders(context.Background(), http.Header{"X-Call": {"one"}})
+	preview, err := client.Preview(ctx, Document(DocumentProps{Title: "t"}), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(preview.PDF) != "%PDF" || preview.TotalPages != 1 || len(preview.Pages) != 1 ||
+		preview.Pages[0].Width != 2 || preview.Pages[0].Height != 3 ||
+		string(preview.Pages[0].PNG) != "\x89PN" {
+		t.Fatalf("unexpected preview %+v", preview)
+	}
+	if request.Method != http.MethodPost || request.URL.Path != "/v1/preview" {
+		t.Fatalf("sent %s %s", request.Method, request.URL.Path)
+	}
+	for header, want := range map[string]string{
+		"Authorization": "Bearer pj_sk_unit", "User-Agent": "pressjet-go/" + Version,
+		"Content-Type": "application/json", "X-Tenant": "acme", "X-Call": "one",
+	} {
+		if got := request.Header.Get(header); got != want {
+			t.Errorf("%s: %q, want %q", header, got, want)
+		}
+	}
+	if len(request.Header.Get("X-Request-Id")) == 0 {
+		t.Error("no X-Request-Id")
+	}
+	if body["version"] != float64(1) || body["layout"] == nil {
+		t.Fatalf("unexpected body %v", body)
+	}
+	if options, ok := body["options"].(map[string]any); !ok || len(options) != 0 {
+		t.Fatalf("options %v, want {}", body["options"])
+	}
+}
+
+func TestSignSendsUTCSigningTime(t *testing.T) {
+	var body struct {
+		PDF       string            `json:"pdf"`
+		Signature map[string]string `json:"signature"`
+	}
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		_, _ = w.Write([]byte("%PDF"))
+	})
+	when := time.Date(2026, 5, 1, 12, 0, 0, 0, time.FixedZone("x", -5*3600))
+	_, err := client.Sign(context.Background(), []byte("%PDF"),
+		SignatureDetails{Name: "Ada", Reason: "Approval", SigningTime: when})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body.PDF != "JVBERg==" || body.Signature["signingTime"] != "2026-05-01T17:00:00Z" ||
+		body.Signature["name"] != "Ada" || body.Signature["reason"] != "Approval" {
+		t.Fatalf("unexpected body %+v", body)
+	}
+}
+
+func TestEnvironmentFallbacks(t *testing.T) {
+	t.Setenv("PRESSJET_API_KEY", "pj_sk_env")
+	t.Setenv("PRESSJET_URL", "http://env.example:9/")
+	client := NewClient()
+	if client.apiKey != "pj_sk_env" || client.baseURL != "http://env.example:9" {
+		t.Fatalf("got %q %q", client.apiKey, client.baseURL)
+	}
+	client = NewClient(WithAPIKey("explicit"), WithBaseURL("http://x"))
+	if client.apiKey != "explicit" || client.baseURL != "http://x" {
+		t.Fatalf("options did not win: %q %q", client.apiKey, client.baseURL)
+	}
+	t.Setenv("PRESSJET_URL", "")
+	if NewClient().baseURL != DefaultBaseURL {
+		t.Fatal("default base URL not used")
+	}
+}
+
+func TestParseRetryAfter(t *testing.T) {
+	if parseRetryAfter("2") != 2*time.Second || parseRetryAfter("") != 0 ||
+		parseRetryAfter("soon") != 0 {
+		t.Fatal("seconds not parsed")
+	}
+	date := time.Now().Add(3 * time.Second).UTC().Format(http.TimeFormat)
+	if got := parseRetryAfter(date); got <= time.Second || got > 3*time.Second {
+		t.Fatalf("date parsed as %v", got)
+	}
+}

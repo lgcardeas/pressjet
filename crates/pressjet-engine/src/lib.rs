@@ -1,0 +1,48 @@
+//! Pressjet's rendering engine: documents described as a tree of pages, views, text and images,
+//! laid out with flexbox, paginated and written as PDF. It also draws flowing text, rasterizes,
+//! merges and signs PDFs.
+//!
+//! The engine is pure computation: it reads no files, opens no connections and starts no
+//! threads. Fonts are compiled in. Every input is validated against closed sets and bounded by
+//! [`Limits`], so it can run documents from untrusted callers.
+//!
+//! ```
+//! use pressjet_engine::{run, Limits, Operation};
+//!
+//! let body = br#"{"version":1,"layout":{"type":"document","properties":{},"children":[
+//!   {"type":"page","properties":{"size":"A4"},"children":[
+//!     {"type":"text","properties":{},"children":["Hello"]}]}]}}"#;
+//!
+//! let pdf = run(Operation::Generate, body, &Limits::default(), None).unwrap();
+//!
+//! assert!(pdf.starts_with(b"%PDF-"));
+//! ```
+
+mod dates;
+mod der;
+mod error;
+mod flow;
+mod fonts;
+mod images;
+mod job;
+mod layout;
+mod limits;
+mod merge;
+mod operation;
+mod raster;
+mod sign;
+
+pub use error::{Error, ErrorKind};
+pub use job::run;
+pub use limits::Limits;
+pub use operation::Operation;
+pub use sign::{Identity, Signer};
+
+/// The version of the request body format this engine reads (the `version` field).
+pub const PROTOCOL_VERSION: u32 = 1;
+
+/// The font families a style may name in `fontFamily`, each with a regular and a bold face.
+pub const FONT_FAMILIES: [&str; 4] = ["Helvetica", "Times-Roman", "Courier", "Archivo"];
+
+/// The page sizes a page may name in `size`. Without one a page is `LETTER`.
+pub const PAGE_SIZES: [&str; 4] = ["LETTER", "A4", "LEGAL", "A5"];

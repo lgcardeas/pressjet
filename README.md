@@ -1,0 +1,192 @@
+# Pressjet
+
+**PDF generation that keeps up.** Describe a document as pages, boxes, text and images, styled
+with flexbox; Pressjet lays it out, paginates it and writes the PDF in milliseconds. Run it
+yourself as one small container, and call it from any language.
+
+```text
+                     Pressjet     Gotenberg 8 (Chromium)
+100-page invoice     218 ms       1.19 s
+200-page invoice     493 ms       2.67 s
+1-page documents/s   544          1.6          (one CPU each)
+Docker image         60 MB        2.4 GB
+```
+
+<sub>One CPU and 1 GiB per engine, same machine, same invoice; see [Benchmarks](#benchmarks).</sub>
+
+## Why Pressjet
+
+- **Fast at every length.** About 2 ms of CPU per page, whether the document has 1 page or
+  500. Pagination lays out only what decides the next page break, so long documents do not slow
+  down quadratically.
+- **Small and self-contained.** One Rust binary, fonts compiled in, no browser, no LibreOffice, no
+  shell in the image. It starts in milliseconds and idles at under 20 MiB.
+- **Safe with untrusted input.** Every document is validated against a closed schema; nothing is
+  fetched from the network or read from disk; each job runs in a separate worker process with a
+  memory cap and a deadline.
+- **A real API.** API keys, per-key rate limits, browser keys locked to your origins, error
+  answers that say exactly what is wrong and where, Prometheus metrics, and key rotation without a
+  restart.
+- **Everything PDFs need.** Generate, preview as PNG, draw long flowing text, merge, rasterize and
+  sign (PAdES).
+- **SDKs everywhere.** TypeScript (with JSX, no React needed), Go, PHP and Python, all built from
+  one specification.
+
+## Quick start
+
+Run the server:
+
+```bash
+docker run --rm -p 8080:8080 -e PRESSJET_API_KEY=$(openssl rand -hex 24) ghcr.io/tonysantana1492/pressjet
+```
+
+Before the first release is published, build the image from this repository instead:
+`docker build -t ghcr.io/tonysantana1492/pressjet .`
+
+Render from TypeScript:
+
+```bash
+npm install pressjet
+```
+
+```ts
+import { Pressjet, document, page, text, view } from "pressjet";
+
+const pressjet = new Pressjet({ apiKey: process.env.PRESSJET_API_KEY });
+
+const pdf = await pressjet.generate(
+  document({ title: "Invoice 42" },
+    page({ size: "A4", style: { padding: 40, fontSize: 11 } },
+      view({ style: { flexDirection: "row", justifyContent: "space-between" } },
+        text({ style: { fontSize: 22, fontWeight: "bold" } }, "Invoice"),
+        text({}, "No. 42")),
+      text({ style: { marginTop: 24 } }, "Thank you for your business."))));
+```
+
+Or with JSX, by setting `"jsxImportSource": "pressjet"` in `tsconfig.json`:
+
+```tsx
+import { Document, Page, Text } from "pressjet";
+
+const invoice = (
+  <Document title="Invoice 42">
+    <Page size="A4" style={{ padding: 40 }}>
+      <Text style={{ fontSize: 22, fontWeight: "bold" }}>Invoice</Text>
+    </Page>
+  </Document>
+);
+```
+
+Or with plain HTTP:
+
+```bash
+curl -s http://localhost:8080/v1/generate \
+  -H "authorization: Bearer $PRESSJET_API_KEY" -H "content-type: application/json" \
+  -d '{"version":1,"layout":{"type":"document","properties":{},"children":[
+        {"type":"page","properties":{"size":"A4"},"children":[
+          {"type":"text","properties":{},"children":["Hello, PDF"]}]}]}}' > hello.pdf
+```
+
+## SDKs
+
+| Language | Install | Source |
+| --- | --- | --- |
+| TypeScript / JavaScript | `npm install pressjet` | [sdks/typescript](sdks/typescript) |
+| Go | `go get github.com/tonysantana1492/pressjet/sdks/go` | [sdks/go](sdks/go) |
+| PHP | `composer require pressjet/pressjet` | [sdks/php](sdks/php) |
+| Python | `pip install pressjet` | [sdks/python](sdks/python) |
+| Anything else | HTTP + JSON | [spec/openapi.yaml](spec/openapi.yaml) |
+
+Every SDK builds the same [conformance document](spec/fixtures/invoice.document.json) in its tests,
+so a document means the same thing in every language. How SDKs behave is fixed in
+[docs/sdk-design.md](docs/sdk-design.md).
+
+## The document format
+
+A document is a tree of five node kinds:
+
+| Node | Holds | Like |
+| --- | --- | --- |
+| `document` | pages; `title`, `author` | the file |
+| `page` | blocks; `size` (`LETTER`, `A4`, `LEGAL`, `A5`) | a page template that flows onto as many pages as it needs |
+| `view` | blocks | a `div` with `display: flex` |
+| `text` | strings, nested `text` spans, images | a paragraph |
+| `image` | PNG or JPEG as base64 | an `img` |
+
+Styles are a flexbox subset of CSS in camelCase (`flexDirection`, `justifyContent`, `padding`,
+`borderRadius`, `fontWeight`…) with points, `mm`, `cm`, `in`, `%`, `vw` and `vh`. `fixed` repeats a
+node on every page (headers and footers), `wrap: false` keeps a block on one page, `break` starts a
+new page, and `pageNumberText` prints "Page 3 of 12". The full guide is
+[docs/document-format.md](docs/document-format.md); the machine-readable schema is
+[spec/document.schema.json](spec/document.schema.json).
+
+If you know [react-pdf](https://react-pdf.org), you already know the format: the node kinds and
+style names are the same.
+
+## Self-hosting
+
+One image, configured with environment variables:
+
+```bash
+docker run -d -p 8080:8080 \
+  -e PRESSJET_API_KEYS_FILE=/keys/keys.json -v $PWD/keys:/keys:ro \
+  ghcr.io/tonysantana1492/pressjet
+```
+
+```bash
+docker run --rm ghcr.io/tonysantana1492/pressjet keys new --id my-backend
+```
+
+prints a new key and the line to add to the key file. The file is re-read when it changes, so keys
+rotate without a restart. Secret keys (`pj_sk_`) are for servers; publishable keys (`pj_pk_`) work
+only from the browser origins they list. Everything is in [docs/self-hosting.md](docs/self-hosting.md),
+including rate limits, signing certificates, metrics, scaling and the security model. A Compose
+file and a Kubernetes manifest are in [deploy/](deploy).
+
+## Benchmarks
+
+Measured on 2026-11-27 with [bench/bench.py](bench/bench.py), which anyone can rerun. Each engine ran
+in a container limited to 1 CPU and 1 GiB on the same machine. The document is a synthetic invoice
+(header, charge rows, totals, a page-number footer) sized to each page count; Gotenberg received the
+same invoice as HTML, which is how Chromium-based services are used. Every request was a different
+document, so no cache answered, and Pressjet ran with one worker.
+
+| Pages | Pressjet | Gotenberg 8 (Chromium) | Pressjet CPU per page |
+| --- | --- | --- | --- |
+| 1 | 2.6 ms | 410 ms | 2.4 ms |
+| 6 | 11 ms | 405 ms | 1.8 ms |
+| 50 | 94 ms | 714 ms | 1.9 ms |
+| 100 | 218 ms | 1.19 s | 2.1 ms |
+| 200 | 493 ms | 2.67 s | 2.4 ms |
+| 500 | 1.08 s | not run | 2.2 ms |
+
+With 8 concurrent clients and one CPU each, Pressjet rendered 544 one-page documents per second
+(p95 22 ms) and Gotenberg 1.6 (p95 7.5 s). Pressjet keeps no state between requests, so more
+instances behind a load balancer add capacity one for one.
+
+## Project layout
+
+```text
+crates/pressjet-engine   the engine: layout, pagination, PDF writing, raster, merge, sign
+crates/pressjet-server   the `pressjet` binary: HTTP server, worker pool, keys, CLI
+spec/                    JSON Schemas, OpenAPI, conformance fixtures
+sdks/                    typescript, go, php, python
+docs/                    guides and design notes
+deploy/                  Compose and Kubernetes examples
+bench/                   benchmark scripts
+```
+
+## License
+
+Pressjet is [fair source](https://fair.io): the engine and server are under the
+[Functional Source License 1.1](LICENSE.md) (FSL-1.1-ALv2), and the SDKs and specification are under
+[Apache 2.0](LICENSES/Apache-2.0.txt).
+
+In short: use, modify and self-host Pressjet for any purpose, commercial included, except offering it
+to others as a competing PDF rendering product or service. Each release becomes Apache 2.0 two years
+after it is published. [docs/licensing.md](docs/licensing.md) explains what is and is not allowed.
+
+## Contributing
+
+Issues and pull requests are welcome; read [CONTRIBUTING.md](CONTRIBUTING.md) first. Report security
+issues privately as described in [SECURITY.md](SECURITY.md).

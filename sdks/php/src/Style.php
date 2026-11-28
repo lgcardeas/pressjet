@@ -1,0 +1,157 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Pressjet;
+
+/**
+ * The style properties a node accepts (`#/$defs/style` in `spec/document.schema.json`).
+ *
+ * Styles are plain associative arrays. Import the shape in your own docblocks with
+ * `@phpstan-import-type StyleArray from \Pressjet\Style` so PHPStan and editors check keys and
+ * values. Lengths are points as numbers, or strings such as `"12mm"`, `"50%"` or `"auto"`.
+ *
+ * @phpstan-type StyleArray array{
+ *     flex?: int|float|string,
+ *     flexDirection?: 'column'|'row'|'column-reverse'|'row-reverse',
+ *     flexWrap?: 'nowrap'|'wrap'|'wrap-reverse',
+ *     alignSelf?: 'auto'|'flex-start'|'flex-end'|'center'|'stretch'|'baseline',
+ *     alignItems?: 'flex-start'|'flex-end'|'center'|'stretch'|'baseline',
+ *     justifyContent?: 'flex-start'|'flex-end'|'center'|'space-between'|'space-around'|'space-evenly',
+ *     gap?: int|float|string,
+ *     width?: int|float|string,
+ *     height?: int|float|string,
+ *     maxWidth?: int|float|string,
+ *     maxHeight?: int|float|string,
+ *     minWidth?: int|float|string,
+ *     minHeight?: int|float|string,
+ *     top?: int|float|string,
+ *     bottom?: int|float|string,
+ *     left?: int|float|string,
+ *     right?: int|float|string,
+ *     padding?: int|float|string,
+ *     paddingVertical?: int|float|string,
+ *     paddingHorizontal?: int|float|string,
+ *     paddingTop?: int|float|string,
+ *     paddingBottom?: int|float|string,
+ *     paddingLeft?: int|float|string,
+ *     paddingRight?: int|float|string,
+ *     margin?: int|float|string,
+ *     marginTop?: int|float|string,
+ *     marginBottom?: int|float|string,
+ *     marginLeft?: int|float|string,
+ *     marginRight?: int|float|string,
+ *     fontFamily?: 'Helvetica'|'Times-Roman'|'Courier'|'Archivo',
+ *     fontSize?: int|float|string,
+ *     fontWeight?: int|float|'thin'|'hairline'|'ultralight'|'extralight'|'light'|'normal'|'medium'|'semibold'|'demibold'|'bold'|'ultrabold'|'extrabold'|'heavy'|'black',
+ *     letterSpacing?: int|float|string,
+ *     lineHeight?: int|float|string,
+ *     textAlign?: 'left'|'right'|'center'|'justify',
+ *     color?: string,
+ *     backgroundColor?: string,
+ *     position?: 'relative'|'absolute',
+ *     borderRadius?: int|float|string,
+ *     borderWidth?: int|float|string,
+ *     borderColor?: string,
+ *     borderStyle?: 'solid'|'dashed'|'dotted',
+ *     borderTopWidth?: int|float|string,
+ *     borderBottomWidth?: int|float|string,
+ *     borderTopColor?: string,
+ *     borderBottomColor?: string,
+ *     objectFit?: 'fill'|'contain'|'cover'|'none'|'scale-down',
+ *     objectPosition?: string,
+ *     opacity?: int|float,
+ * }
+ */
+final class Style
+{
+    /**
+     * Every style key the document format allows, in schema order.
+     */
+    public const KEYS = [
+        'flex',
+        'flexDirection',
+        'flexWrap',
+        'alignSelf',
+        'alignItems',
+        'justifyContent',
+        'gap',
+        'width',
+        'height',
+        'maxWidth',
+        'maxHeight',
+        'minWidth',
+        'minHeight',
+        'top',
+        'bottom',
+        'left',
+        'right',
+        'padding',
+        'paddingVertical',
+        'paddingHorizontal',
+        'paddingTop',
+        'paddingBottom',
+        'paddingLeft',
+        'paddingRight',
+        'margin',
+        'marginTop',
+        'marginBottom',
+        'marginLeft',
+        'marginRight',
+        'fontFamily',
+        'fontSize',
+        'fontWeight',
+        'letterSpacing',
+        'lineHeight',
+        'textAlign',
+        'color',
+        'backgroundColor',
+        'position',
+        'borderRadius',
+        'borderWidth',
+        'borderColor',
+        'borderStyle',
+        'borderTopWidth',
+        'borderBottomWidth',
+        'borderTopColor',
+        'borderBottomColor',
+        'objectFit',
+        'objectPosition',
+        'opacity',
+    ];
+
+    private function __construct()
+    {
+    }
+
+    /**
+     * Checks that every key is a known style property and returns the style unchanged, without
+     * null values.
+     *
+     * @param array<mixed> $style
+     *
+     * @return array<string, mixed>
+     *
+     * @throws \InvalidArgumentException On an unknown key.
+     */
+    public static function validate(array $style): array
+    {
+        $valid = [];
+
+        foreach ($style as $key => $value) {
+            if (!is_string($key) || !in_array($key, self::KEYS, true)) {
+                throw new \InvalidArgumentException(sprintf(
+                    'Unknown style property "%s"; a style accepts: %s',
+                    $key,
+                    implode(', ', self::KEYS),
+                ));
+            }
+
+            if ($value !== null) {
+                $valid[$key] = $value;
+            }
+        }
+
+        return $valid;
+    }
+}

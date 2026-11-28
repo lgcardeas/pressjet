@@ -1,0 +1,206 @@
+/**
+ * The Pressjet client.
+ *
+ * @module
+ */
+
+import { readHealth, readInfo, parseJson, readPreview, readRaster } from "./answers.js";
+import { toBase64Input } from "./base64.js";
+import type { PressjetElement } from "./components.js";
+import { type FetchLike, type HttpRequest, type RequestOptions, send, type TransportConfig } from "./http.js";
+import { isBrowser, readEnvironment } from "./runtime.js";
+import type {
+  BinaryInput,
+  DocumentNode,
+  Flow,
+  HealthResult,
+  PreviewResult,
+  RasterOptions,
+  RasterResult,
+  ServerInfo,
+  SignatureOptions,
+} from "./types.js";
+import { VERSION } from "./version.js";
+
+/** The server origin used when neither `baseUrl` nor `PRESSJET_URL` is set. */
+export const DEFAULT_BASE_URL = "http://localhost:8080";
+/** The default timeout for a whole call, retries included: 60 seconds. */
+export const DEFAULT_TIMEOUT_MS = 60_000;
+/** The default number of retries. */
+export const DEFAULT_MAX_RETRIES = 2;
+/** The default answer size limit: 128 MiB. */
+export const DEFAULT_MAX_RESPONSE_BYTES = 128 * 1024 * 1024;
+
+const PROTOCOL_VERSION = 1;
+const PDF = "application/pdf";
+const JSON_TYPE = "application/json";
+
+/** Options of the {@link Pressjet} client. */
+export interface PressjetOptions {
+  /**
+   * Sent as `Authorization: Bearer <key>`. Defaults to `PRESSJET_API_KEY` where an environment
+   * exists. Use only publishable `pj_pk_` keys in browsers.
+   */
+  apiKey?: string | undefined;
+  /** The server origin. Defaults to `PRESSJET_URL`, else `http://localhost:8080`. */
+  baseUrl?: string | undefined;
+  /** Milliseconds for a whole call, retries included. Defaults to 60000. */
+  timeoutMs?: number | undefined;
+  /** Retries after 429, 502, 503, 504 and connection failures. Defaults to 2. */
+  maxRetries?: number | undefined;
+  /** Larger answers fail instead of filling memory. Defaults to 128 MiB. */
+  maxResponseBytes?: number | undefined;
+  /** Extra headers on every request. */
+  headers?: Record<string, string> | undefined;
+  /** A `fetch` implementation. Defaults to the global `fetch`. */
+  fetch?: FetchLike | undefined;
+}
+
+/** A document to render: a {@link DocumentNode} from the builders, or a `<Document>` JSX element. */
+export type DocumentInput = DocumentNode | PressjetElement;
+
+function positive(name: string, value: number): number {
+  if (!Number.isFinite(value) || value <= 0) {
+    throw new RangeError(`${name} must be a positive number, got ${value}`);
+  }
+  return value;
+}
+
+function retries(value: number): number {
+  if (!Number.isInteger(value) || value < 0) {
+    throw new RangeError(`maxRetries must be a whole number of zero or more, got ${value}`);
+  }
+  return value;
+}
+
+function defaultFetch(): FetchLike {
+  if (typeof fetch !== "function") {
+    throw new TypeError("This runtime has no global fetch; pass one with the fetch option");
+  }
+  return (input, init) => fetch(input, init);
+}
+
+/**
+ * The Pressjet client. Every operation is safe to retry and retried on transient failures;
+ * refusals are thrown as `PressjetError`.
+ *
+ * @example
+ * ```ts
+ * const pressjet = new Pressjet({ apiKey: process.env.PRESSJET_API_KEY });
+ * const pdf = await pressjet.generate(invoice);
+ * ```
+ */
+export class Pressjet {
+  readonly #config: TransportConfig;
+
+  /** Creates a client; options fall back to the environment, then to the defaults. */
+  constructor(options: PressjetOptions = {}) {
+    const baseUrl = options.baseUrl ?? readEnvironment("PRESSJET_URL") ?? DEFAULT_BASE_URL;
+    this.#config = {
+      baseUrl: baseUrl.replace(/\/+$/, ""),
+      apiKey: options.apiKey ?? readEnvironment("PRESSJET_API_KEY"),
+      timeoutMs: positive("timeoutMs", options.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+      maxRetries: retries(options.maxRetries ?? DEFAULT_MAX_RETRIES),
+      maxResponseBytes: positive("maxResponseBytes", options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES),
+      headers: { ...options.headers },
+      fetch: options.fetch ?? defaultFetch(),
+      userAgent: isBrowser() ? undefined : `pressjet-typescript/${VERSION}`,
+    };
+  }
+
+  /** The server origin this client talks to. */
+  get baseUrl(): string {
+    return this.#config.baseUrl;
+  }
+
+  async #bytes(path: string, body: Record<string, unknown>, options?: RequestOptions): Promise<Uint8Array> {
+    const answer = await send(this.#config, { method: "POST", path, accept: PDF, body }, options);
+    return answer.body;
+  }
+
+  async #json(
+    request: HttpRequest,
+    options?: RequestOptions,
+  ): Promise<{ value: unknown; requestId: string }> {
+    const answer = await send(this.#config, request, options);
+    return { value: parseJson(answer.body, answer.requestId), requestId: answer.requestId };
+  }
+
+  /** Renders a document to PDF bytes (`POST /v1/generate`). */
+  generate(document: DocumentInput, options?: RequestOptions): Promise<Uint8Array> {
+    return this.#bytes("/v1/generate", { version: PROTOCOL_VERSION, layout: document }, options);
+  }
+
+  /** Renders a document and returns the PDF with one PNG per page (`POST /v1/preview`). */
+  async preview(
+    document: DocumentInput,
+    rasterOptions: RasterOptions = {},
+    options?: RequestOptions,
+  ): Promise<PreviewResult> {
+    const body = { version: PROTOCOL_VERSION, layout: document, options: rasterOptions };
+    const { value, requestId } = await this.#json(
+      { method: "POST", path: "/v1/preview", accept: JSON_TYPE, body },
+      options,
+    );
+    return readPreview(value, requestId);
+  }
+
+  /** Draws a flow on fixed pages, optionally followed by the pages of other PDFs (`POST /v1/draw`). */
+  draw(flow: Flow, appendPdfs?: readonly BinaryInput[], options?: RequestOptions): Promise<Uint8Array> {
+    const body: Record<string, unknown> = { version: PROTOCOL_VERSION, flow };
+    if (appendPdfs !== undefined) body.appendPdfs = appendPdfs.map(toBase64Input);
+    return this.#bytes("/v1/draw", body, options);
+  }
+
+  /** Joins PDFs into one, in order (`POST /v1/merge`). */
+  merge(pdfs: readonly BinaryInput[], options?: RequestOptions): Promise<Uint8Array> {
+    return this.#bytes("/v1/merge", { version: PROTOCOL_VERSION, pdfs: pdfs.map(toBase64Input) }, options);
+  }
+
+  /** Turns a PDF's pages, or an image, into PNG images (`POST /v1/rasterize`). */
+  async rasterize(
+    bytes: BinaryInput,
+    rasterOptions: RasterOptions = {},
+    options?: RequestOptions,
+  ): Promise<RasterResult> {
+    const body = { version: PROTOCOL_VERSION, bytes: toBase64Input(bytes), options: rasterOptions };
+    const { value, requestId } = await this.#json(
+      { method: "POST", path: "/v1/rasterize", accept: JSON_TYPE, body },
+      options,
+    );
+    return readRaster(value, requestId);
+  }
+
+  /**
+   * Signs a PDF with the server's certificate (PAdES B-B, `POST /v1/sign`). A server without a
+   * certificate refuses with `signing_not_configured`.
+   */
+  sign(pdf: BinaryInput, signature: SignatureOptions, options?: RequestOptions): Promise<Uint8Array> {
+    const signingTime =
+      signature.signingTime instanceof Date ? signature.signingTime.toISOString() : signature.signingTime;
+    const body = {
+      version: PROTOCOL_VERSION,
+      pdf: toBase64Input(pdf),
+      signature: { name: signature.name, reason: signature.reason, signingTime },
+    };
+    return this.#bytes("/v1/sign", body, options);
+  }
+
+  /** What the server offers and its limits (`GET /v1/info`). */
+  async info(options?: RequestOptions): Promise<ServerInfo> {
+    const { value, requestId } = await this.#json(
+      { method: "GET", path: "/v1/info", accept: JSON_TYPE },
+      options,
+    );
+    return readInfo(value, requestId);
+  }
+
+  /** Liveness (`GET /health`). */
+  async health(options?: RequestOptions): Promise<HealthResult> {
+    const { value, requestId } = await this.#json(
+      { method: "GET", path: "/health", accept: JSON_TYPE },
+      options,
+    );
+    return readHealth(value, requestId);
+  }
+}

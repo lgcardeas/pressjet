@@ -1,0 +1,259 @@
+"""HTTP transport on ``urllib.request``: retries, deadlines, size limits and problem parsing."""
+
+import email.utils
+import json
+import random
+import socket
+import time
+import urllib.error
+import urllib.request
+import uuid
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from email.message import Message
+from http import HTTPStatus
+from http.client import HTTPException, HTTPResponse
+from typing import Any, Optional, Union
+
+from ._errors import (
+    APIError,
+    PressjetConnectionError,
+    PressjetTimeoutError,
+    ResponseTooLargeError,
+)
+from ._version import __version__
+
+DEFAULT_BASE_URL = "http://localhost:8080"
+DEFAULT_TIMEOUT = 60.0
+DEFAULT_MAX_RETRIES = 2
+DEFAULT_MAX_RESPONSE_BYTES = 128 * 1024 * 1024
+
+RETRY_STATUSES = frozenset({429, 502, 503, 504})
+USER_AGENT = f"pressjet-python/{__version__}"
+
+_BACKOFF_BASE = 0.5
+_BACKOFF_CAP = 8.0
+_JITTER = 0.25
+_READ_CHUNK = 64 * 1024
+
+# Indirection so tests can observe waits without sleeping.
+_sleep = time.sleep
+_monotonic = time.monotonic
+
+
+@dataclass(frozen=True)
+class Response:
+    status: int
+    headers: Message
+    body: bytes
+
+    def json(self) -> Any:
+        return json.loads(self.body)
+
+
+@dataclass(frozen=True)
+class Settings:
+    api_key: Optional[str]
+    base_url: str
+    timeout: float
+    max_retries: int
+    max_response_bytes: int
+    headers: Mapping[str, str]
+
+
+class Transport:
+    """Sends one logical request, retrying as ``docs/sdk-design.md`` describes."""
+
+    def __init__(self, settings: Settings) -> None:
+        self.settings = settings
+        self._opener = urllib.request.build_opener()
+
+    def send(
+        self,
+        method: str,
+        path: str,
+        body: Optional[Mapping[str, Any]] = None,
+        *,
+        timeout: Optional[float] = None,
+        headers: Optional[Mapping[str, str]] = None,
+    ) -> Response:
+        settings = self.settings
+        budget = settings.timeout if timeout is None else timeout
+        deadline = _monotonic() + budget
+        data = None if body is None else _encode_json(body)
+        url = settings.base_url + path
+        attempt = 0
+        while True:
+            remaining = deadline - _monotonic()
+            if remaining <= 0:
+                raise PressjetTimeoutError(f"{method} {path} timed out after {budget:g} s")
+            request = urllib.request.Request(
+                url,
+                data=data,
+                method=method,
+                headers=self._headers(data is not None, headers),
+            )
+            try:
+                response = self._attempt(request, deadline)
+            except PressjetTimeoutError:
+                raise
+            except PressjetConnectionError:
+                if attempt >= settings.max_retries:
+                    raise
+                if not self._wait(_backoff(attempt), deadline):
+                    raise
+                attempt += 1
+                continue
+            if response.status < 400:
+                return response
+            error = _problem(response)
+            if response.status in RETRY_STATUSES and attempt < settings.max_retries:
+                wait = error.retry_after if error.retry_after is not None else _backoff(attempt)
+                if self._wait(wait, deadline):
+                    attempt += 1
+                    continue
+            raise error
+
+    def _headers(self, has_body: bool, extra: Optional[Mapping[str, str]]) -> dict[str, str]:
+        merged: dict[str, tuple[str, str]] = {}
+
+        def put(name: str, value: str) -> None:
+            merged[name.lower()] = (name, value)
+
+        put("User-Agent", USER_AGENT)
+        put("Accept", "application/pdf, application/json, application/problem+json")
+        put("X-Request-Id", uuid.uuid4().hex)
+        if has_body:
+            put("Content-Type", "application/json")
+        if self.settings.api_key:
+            put("Authorization", f"Bearer {self.settings.api_key}")
+        for source in (self.settings.headers, extra or {}):
+            for name, value in source.items():
+                put(name, value)
+        return dict(merged.values())
+
+    def _attempt(self, request: urllib.request.Request, deadline: float) -> Response:
+        remaining = max(deadline - _monotonic(), 0.001)
+        try:
+            raw: Union[HTTPResponse, urllib.error.HTTPError]
+            try:
+                raw = self._opener.open(request, timeout=remaining)
+            except urllib.error.HTTPError as error:
+                raw = error
+            with raw:
+                status = raw.status if isinstance(raw, HTTPResponse) else raw.code
+                body = self._read(raw, deadline)
+                return Response(status=status, headers=raw.headers, body=body)
+        except (ResponseTooLargeError, PressjetTimeoutError):
+            raise
+        except (socket.timeout, TimeoutError) as error:
+            raise PressjetTimeoutError(f"{request.method} {request.full_url} timed out") from error
+        except urllib.error.URLError as error:
+            if isinstance(error.reason, (socket.timeout, TimeoutError)):
+                raise PressjetTimeoutError(
+                    f"{request.method} {request.full_url} timed out"
+                ) from error
+            raise PressjetConnectionError(
+                f"could not reach {request.full_url}: {error.reason}"
+            ) from error
+        except (OSError, HTTPException) as error:
+            raise PressjetConnectionError(
+                f"connection to {request.full_url} failed: {error}"
+            ) from error
+
+    def _read(self, raw: Union[HTTPResponse, urllib.error.HTTPError], deadline: float) -> bytes:
+        limit = self.settings.max_response_bytes
+        length = raw.headers.get("Content-Length")
+        if length is not None and length.strip().isdigit() and int(length) > limit:
+            raise ResponseTooLargeError(limit)
+        chunks: list[bytes] = []
+        size = 0
+        while True:
+            if _monotonic() >= deadline:
+                raise PressjetTimeoutError("timed out while reading the response")
+            chunk = raw.read(_READ_CHUNK)
+            if not chunk:
+                return b"".join(chunks)
+            size += len(chunk)
+            if size > limit:
+                raise ResponseTooLargeError(limit)
+            chunks.append(chunk)
+
+    @staticmethod
+    def _wait(seconds: float, deadline: float) -> bool:
+        """Waits before a retry; ``False`` when the wait would pass the deadline."""
+        if _monotonic() + seconds >= deadline:
+            return False
+        if seconds > 0:
+            _sleep(seconds)
+        return True
+
+
+def _encode_json(body: Mapping[str, Any]) -> bytes:
+    return json.dumps(body, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
+
+
+def _backoff(attempt: int) -> float:
+    base = _BACKOFF_BASE * (2.0**attempt)
+    jitter = random.uniform(1 - _JITTER, 1 + _JITTER)
+    return min(base * jitter, _BACKOFF_CAP)
+
+
+def parse_retry_after(value: Optional[str]) -> Optional[float]:
+    """Seconds from a ``Retry-After`` header: delta-seconds or an HTTP date."""
+    if value is None:
+        return None
+    value = value.strip()
+    try:
+        seconds = float(value)
+    except ValueError:
+        try:
+            when = email.utils.parsedate_to_datetime(value)
+        except (TypeError, ValueError):
+            return None
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=timezone.utc)
+        seconds = (when - datetime.now(timezone.utc)).total_seconds()
+    return max(seconds, 0.0)
+
+
+def _problem(response: Response) -> APIError:
+    status = response.status
+    retry_after = parse_retry_after(response.headers.get("Retry-After"))
+    header_id = response.headers.get("X-Request-Id") or ""
+    document: Any = None
+    try:
+        document = response.json()
+    except ValueError:
+        document = None
+    if (
+        isinstance(document, dict)
+        and isinstance(document.get("code"), str)
+        and isinstance(document.get("title"), str)
+    ):
+        detail = document.get("detail")
+        request_id = document.get("requestId")
+        return APIError(
+            status=status,
+            code=document["code"],
+            title=document["title"],
+            detail=detail if isinstance(detail, str) else None,
+            request_id=request_id if isinstance(request_id, str) else header_id,
+            retry_after=retry_after,
+        )
+    return APIError(
+        status=status,
+        code=f"http_{status}",
+        title=_reason(status),
+        detail=None,
+        request_id=header_id,
+        retry_after=retry_after,
+    )
+
+
+def _reason(status: int) -> str:
+    try:
+        return HTTPStatus(status).phrase
+    except ValueError:
+        return f"HTTP {status}"

@@ -1,0 +1,182 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Pressjet\Tests\Integration;
+
+use PHPUnit\Framework\TestCase;
+use Pressjet\Client;
+use Pressjet\ErrorCode;
+use Pressjet\Exception\ApiException;
+use Pressjet\Exception\ResponseTooLargeException;
+use Pressjet\Tests\Support\Fixtures;
+
+use function Pressjet\document;
+use function Pressjet\page;
+use function Pressjet\text;
+
+/**
+ * Runs against a real server when PRESSJET_TEST_URL and PRESSJET_TEST_API_KEY are set
+ * (see scripts/test-server.sh).
+ */
+final class ServerTest extends TestCase
+{
+    private static string $url;
+    private static string $apiKey;
+
+    protected function setUp(): void
+    {
+        $url = getenv('PRESSJET_TEST_URL');
+        $apiKey = getenv('PRESSJET_TEST_API_KEY');
+
+        if (!is_string($url) || $url === '' || !is_string($apiKey) || $apiKey === '') {
+            self::markTestSkipped('Set PRESSJET_TEST_URL and PRESSJET_TEST_API_KEY to run integration tests');
+        }
+
+        self::$url = $url;
+        self::$apiKey = $apiKey;
+    }
+
+    public function testHealth(): void
+    {
+        $health = self::client()->health();
+
+        self::assertSame('ok', $health['status']);
+        self::assertIsString($health['version']);
+    }
+
+    public function testInfo(): void
+    {
+        $info = self::client()->info();
+
+        self::assertSame('pressjet', $info['name']);
+        self::assertIsArray($info['operations']);
+        self::assertContains('generate', $info['operations']);
+    }
+
+    public function testGenerate(): void
+    {
+        $pdf = self::client()->generate(Fixtures::invoice());
+
+        self::assertStringStartsWith('%PDF-', $pdf);
+    }
+
+    public function testPreview(): void
+    {
+        $preview = self::client()->preview(Fixtures::invoice(), ['scale' => 0.5]);
+
+        self::assertStringStartsWith('%PDF-', $preview->pdf);
+        self::assertSame(2, $preview->totalPages);
+        self::assertCount(2, $preview->pages);
+        self::assertSame(1, $preview->pages[0]->pageNumber);
+        self::assertStringStartsWith("\x89PNG\r\n\x1a\n", $preview->pages[0]->png);
+        self::assertGreaterThan(0, $preview->pages[0]->width);
+        self::assertGreaterThan(0, $preview->pages[0]->height);
+    }
+
+    public function testDrawWithAppendedPdf(): void
+    {
+        $client = self::client();
+        $appended = $client->generate(Fixtures::invoice());
+
+        $pdf = $client->draw(Fixtures::terms(), [$appended]);
+
+        self::assertStringStartsWith('%PDF-', $pdf);
+        self::assertSame(4, $client->rasterize($pdf, ['scale' => 0.25, 'maximumPages' => 1])->totalPages);
+    }
+
+    public function testDrawFromTheFixtureArray(): void
+    {
+        $flow = json_decode((string) file_get_contents(Fixtures::path('terms.flow.json')), true, 64, JSON_THROW_ON_ERROR);
+        self::assertIsArray($flow);
+
+        /** @var array<string, mixed> $flow */
+        self::assertStringStartsWith('%PDF-', self::client()->draw($flow));
+    }
+
+    public function testMerge(): void
+    {
+        $client = self::client();
+        $invoice = $client->generate(Fixtures::invoice());
+        $terms = $client->draw(Fixtures::terms());
+
+        $merged = $client->merge([$invoice, $terms]);
+
+        self::assertStringStartsWith('%PDF-', $merged);
+        self::assertSame(4, $client->rasterize($merged, ['scale' => 0.25, 'maximumPages' => 1])->totalPages);
+    }
+
+    public function testRasterizePdf(): void
+    {
+        $client = self::client();
+        $raster = $client->rasterize($client->generate(Fixtures::invoice()), ['scale' => 0.5]);
+
+        self::assertSame(2, $raster->totalPages);
+        self::assertCount(2, $raster->pages);
+        self::assertStringStartsWith("\x89PNG", $raster->pages[1]->png);
+        self::assertSame(2, $raster->pages[1]->pageNumber);
+    }
+
+    public function testRasterizeImage(): void
+    {
+        $raster = self::client()->rasterize(Fixtures::logo(), ['mimeType' => 'image/png']);
+
+        self::assertSame(1, $raster->totalPages);
+        self::assertStringStartsWith("\x89PNG", $raster->pages[0]->png);
+    }
+
+    public function testSign(): void
+    {
+        $client = self::client();
+        $pdf = $client->generate(Fixtures::invoice());
+
+        $signed = $client->sign($pdf, 'Pressjet SDK', 'Integration test', new \DateTimeImmutable());
+
+        self::assertStringStartsWith('%PDF-', $signed);
+        self::assertStringContainsString('/ByteRange', $signed);
+        self::assertGreaterThan(strlen($pdf), strlen($signed));
+    }
+
+    public function testInvalidDocumentNamesAJsonPointer(): void
+    {
+        // @phpstan-ignore argument.type (an unsupported font is the point of the test)
+        $document = document([], page([], text(['style' => ['fontFamily' => 'Comic Sans']], 'Hello')));
+
+        try {
+            self::client()->generate($document);
+            self::fail('Expected an invalid_document refusal');
+        } catch (ApiException $error) {
+            self::assertTrue($error->is(ErrorCode::InvalidDocument), $error->getMessage());
+            self::assertSame(422, $error->status);
+            self::assertStringContainsString('/children/', (string) $error->detail);
+            self::assertNotNull($error->requestId);
+        }
+    }
+
+    public function testUnauthorized(): void
+    {
+        $client = new Client(apiKey: 'pj_sk_wrong_0000000000000000000000000000', baseUrl: self::$url);
+
+        try {
+            $client->generate(Fixtures::invoice());
+            self::fail('Expected an unauthorized refusal');
+        } catch (ApiException $error) {
+            self::assertSame(401, $error->status);
+            self::assertTrue($error->is(ErrorCode::Unauthorized), $error->getMessage());
+        }
+    }
+
+    public function testMaxResponseBytes(): void
+    {
+        $client = new Client(apiKey: self::$apiKey, baseUrl: self::$url, maxResponseBytes: 256);
+
+        $this->expectException(ResponseTooLargeException::class);
+
+        $client->generate(Fixtures::invoice());
+    }
+
+    private static function client(): Client
+    {
+        return new Client(apiKey: self::$apiKey, baseUrl: self::$url, timeout: 30.0);
+    }
+}

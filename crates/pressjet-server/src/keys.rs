@@ -1,0 +1,434 @@
+//! API keys: what each one may do, and the key file that lists them.
+//!
+//! A key is a random secret the caller sends as `Authorization: Bearer <key>`. The server keeps
+//! only the SHA-256 of each key, so a leaked key file or memory dump does not reveal a usable key.
+//!
+//! Two kinds exist, told apart by their prefix:
+//! - `pj_sk_` secret keys, for servers. They may call every operation the file allows.
+//! - `pj_pk_` publishable keys, for browsers. They work only from the origins they list, and by
+//!   default only for `generate` and `preview`, so one copied from a web page is of little use.
+//!
+//! The key file is JSON:
+//!
+//! ```json
+//! { "keys": [
+//!   { "id": "acme-backend", "hash": "sha256:…", "rateLimit": { "perMinute": 600, "burst": 100 } },
+//!   { "id": "acme-web", "hash": "sha256:…", "allowedOrigins": ["https://app.acme.com"] }
+//! ] }
+//! ```
+
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::Arc;
+
+use base64::Engine;
+use pressjet_engine::Operation;
+use serde_json::{Map, Value};
+use sha2::{Digest, Sha256};
+
+pub const SECRET_PREFIX: &str = "pj_sk_";
+pub const PUBLISHABLE_PREFIX: &str = "pj_pk_";
+const HASH_PREFIX: &str = "sha256:";
+const MAXIMUM_ID_LENGTH: usize = 64;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RateLimit {
+    pub per_minute: u32,
+    pub burst: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Secret,
+    Publishable,
+}
+
+/// One key as the server knows it, without its secret.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Key {
+    /// A stable name for logs, metrics and rate limits. Never the secret.
+    pub id: String,
+    pub kind: Kind,
+    /// The operations this key may call.
+    pub operations: Vec<Operation>,
+    /// Exact origins such as `https://app.example.com`. Required for a publishable key.
+    pub allowed_origins: Vec<String>,
+    pub rate_limit: Option<RateLimit>,
+    /// Requests this key may have admitted at once; `None` uses the server's default.
+    pub maximum_concurrent: Option<usize>,
+}
+
+impl Key {
+    pub fn allows(&self, operation: Operation) -> bool {
+        self.operations.contains(&operation)
+    }
+
+    pub fn allows_origin(&self, origin: &str) -> bool {
+        self.allowed_origins.iter().any(|allowed| allowed == origin)
+    }
+}
+
+pub type Digest32 = [u8; 32];
+
+/// Every key the server accepts, found by the digest of the presented secret.
+#[derive(Default)]
+pub struct KeyRing {
+    keys: HashMap<Digest32, Arc<Key>>,
+    /// File keys must start with the prefix of their kind; the single key may be any string.
+    require_prefix: bool,
+}
+
+pub fn digest(secret: &str) -> Digest32 {
+    Sha256::digest(secret.as_bytes()).into()
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn parse_hex(text: &str) -> Option<Digest32> {
+    if text.len() != 64 || !text.is_ascii() {
+        return None;
+    }
+
+    let mut digest = [0u8; 32];
+
+    for (index, slot) in digest.iter_mut().enumerate() {
+        *slot = u8::from_str_radix(&text[index * 2..index * 2 + 2], 16).ok()?;
+    }
+
+    Some(digest)
+}
+
+pub fn operation_name(operation: Operation) -> &'static str {
+    operation.path().trim_start_matches("/v1/")
+}
+
+fn operation_from_name(name: &str) -> Option<Operation> {
+    Operation::ALL.into_iter().find(|operation| operation_name(*operation) == name)
+}
+
+fn default_operations(kind: Kind) -> Vec<Operation> {
+    match kind {
+        Kind::Secret => Operation::ALL.to_vec(),
+        Kind::Publishable => vec![Operation::Generate, Operation::Preview],
+    }
+}
+
+fn read_rate_limit(value: Option<&Value>, at: &str) -> Result<Option<RateLimit>, String> {
+    let Some(value) = value else { return Ok(None) };
+    let fields = value.as_object().ok_or_else(|| format!("{at}: rateLimit must be an object"))?;
+    let number = |name: &str| {
+        fields
+            .get(name)
+            .and_then(Value::as_u64)
+            .filter(|number| *number >= 1 && *number <= 1_000_000)
+    };
+
+    let per_minute = number("perMinute")
+        .ok_or_else(|| format!("{at}: rateLimit.perMinute must be 1 to 1000000"))?;
+    let burst = match fields.get("burst") {
+        None => per_minute.div_ceil(6),
+        Some(_) => {
+            number("burst").ok_or_else(|| format!("{at}: rateLimit.burst must be 1 to 1000000"))?
+        }
+    };
+
+    if let Some(key) = fields.keys().find(|key| !["perMinute", "burst"].contains(&key.as_str())) {
+        return Err(format!("{at}: unknown rateLimit field \"{key}\""));
+    }
+
+    Ok(Some(RateLimit { per_minute: per_minute as u32, burst: burst as u32 }))
+}
+
+fn strings(value: Option<&Value>, at: &str, name: &str) -> Result<Option<Vec<String>>, String> {
+    let Some(value) = value else { return Ok(None) };
+    let items = value.as_array().ok_or_else(|| format!("{at}: {name} must be a list"))?;
+
+    items
+        .iter()
+        .map(|item| {
+            item.as_str().map(str::to_owned).ok_or_else(|| format!("{at}: {name} holds strings"))
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .map(Some)
+}
+
+fn valid_origin(origin: &str) -> bool {
+    let rest = origin.strip_prefix("https://").or_else(|| origin.strip_prefix("http://"));
+
+    rest.is_some_and(|host| {
+        !host.is_empty()
+            && !host.ends_with('/')
+            && host
+                .chars()
+                .all(|character| character.is_ascii_alphanumeric() || ".-:[]".contains(character))
+    })
+}
+
+fn read_key(entry: &Map<String, Value>, index: usize) -> Result<(Digest32, Key), String> {
+    let at = format!("keys[{index}]");
+    const FIELDS: [&str; 8] = [
+        "id",
+        "hash",
+        "kind",
+        "operations",
+        "allowedOrigins",
+        "rateLimit",
+        "maxConcurrent",
+        "disabled",
+    ];
+
+    if let Some(field) = entry.keys().find(|field| !FIELDS.contains(&field.as_str())) {
+        return Err(format!("{at}: unknown field \"{field}\""));
+    }
+
+    let id = entry
+        .get("id")
+        .and_then(Value::as_str)
+        .filter(|id| {
+            !id.is_empty()
+                && id.len() <= MAXIMUM_ID_LENGTH
+                && id
+                    .chars()
+                    .all(|character| character.is_ascii_alphanumeric() || "-_.".contains(character))
+        })
+        .ok_or_else(|| format!("{at}: id must be 1 to 64 letters, digits, '-', '_' or '.'"))?;
+
+    let digest = entry
+        .get("hash")
+        .and_then(Value::as_str)
+        .and_then(|hash| hash.strip_prefix(HASH_PREFIX))
+        .and_then(parse_hex)
+        .ok_or_else(|| format!("{at}: hash must be \"sha256:\" and 64 hex digits"))?;
+
+    let kind = match entry.get("kind").and_then(Value::as_str) {
+        None | Some("secret") => Kind::Secret,
+        Some("publishable") => Kind::Publishable,
+        Some(_) => return Err(format!("{at}: kind must be \"secret\" or \"publishable\"")),
+    };
+
+    let operations = match strings(entry.get("operations"), &at, "operations")? {
+        None => default_operations(kind),
+        Some(names) => names
+            .iter()
+            .map(|name| {
+                operation_from_name(name)
+                    .ok_or_else(|| format!("{at}: unknown operation \"{name}\""))
+            })
+            .collect::<Result<Vec<_>, _>>()?,
+    };
+
+    if kind == Kind::Publishable && operations.contains(&Operation::Sign) {
+        return Err(format!("{at}: a publishable key cannot sign"));
+    }
+
+    let allowed_origins =
+        strings(entry.get("allowedOrigins"), &at, "allowedOrigins")?.unwrap_or_default();
+
+    if let Some(origin) = allowed_origins.iter().find(|origin| !valid_origin(origin)) {
+        return Err(format!("{at}: \"{origin}\" is not an origin like https://app.example.com"));
+    }
+
+    if kind == Kind::Publishable && allowed_origins.is_empty() {
+        return Err(format!("{at}: a publishable key needs allowedOrigins"));
+    }
+
+    let rate_limit = read_rate_limit(entry.get("rateLimit"), &at)?;
+    let maximum_concurrent = match entry.get("maxConcurrent") {
+        None => None,
+        Some(value) => Some(
+            value
+                .as_u64()
+                .filter(|count| (1..=8192).contains(count))
+                .ok_or_else(|| format!("{at}: maxConcurrent must be 1 to 8192"))?
+                as usize,
+        ),
+    };
+
+    Ok((
+        digest,
+        Key {
+            id: id.to_owned(),
+            kind,
+            operations,
+            allowed_origins,
+            rate_limit,
+            maximum_concurrent,
+        },
+    ))
+}
+
+impl KeyRing {
+    /// One secret key allowed every operation, as `PRESSJET_API_KEY` configures it.
+    pub fn single(secret: &str, rate_limit: Option<RateLimit>) -> KeyRing {
+        let key = Key {
+            id: "default".into(),
+            kind: Kind::Secret,
+            operations: Operation::ALL.to_vec(),
+            allowed_origins: Vec::new(),
+            rate_limit,
+            maximum_concurrent: None,
+        };
+
+        KeyRing { keys: HashMap::from([(digest(secret), Arc::new(key))]), require_prefix: false }
+    }
+
+    pub fn parse(text: &str) -> Result<KeyRing, String> {
+        let root: Value =
+            serde_json::from_str(text).map_err(|error| format!("not valid JSON ({error})"))?;
+        let entries = root
+            .get("keys")
+            .and_then(Value::as_array)
+            .ok_or("the file must be an object with a \"keys\" list")?;
+        let mut keys = HashMap::new();
+        let mut ids = std::collections::HashSet::new();
+
+        for (index, entry) in entries.iter().enumerate() {
+            let entry =
+                entry.as_object().ok_or_else(|| format!("keys[{index}] must be an object"))?;
+
+            if entry.get("disabled").is_some_and(|value| !value.is_boolean()) {
+                return Err(format!("keys[{index}]: disabled must be true or false"));
+            }
+
+            let (digest, key) = read_key(entry, index)?;
+
+            if !ids.insert(key.id.clone()) {
+                return Err(format!("keys[{index}]: the id \"{}\" is used twice", key.id));
+            }
+
+            if keys.contains_key(&digest) {
+                return Err(format!("keys[{index}]: the same key is listed twice"));
+            }
+
+            if entry.get("disabled").and_then(Value::as_bool) != Some(true) {
+                keys.insert(digest, Arc::new(key));
+            }
+        }
+
+        Ok(KeyRing { keys, require_prefix: true })
+    }
+
+    pub fn read(path: &Path) -> Result<KeyRing, String> {
+        let text = std::fs::read_to_string(path)
+            .map_err(|error| format!("Cannot read the key file {}: {error}", path.display()))?;
+
+        KeyRing::parse(&text)
+            .map_err(|reason| format!("Invalid key file {}: {reason}", path.display()))
+    }
+
+    pub fn find(&self, secret: &str) -> Option<Arc<Key>> {
+        let key = self.keys.get(&digest(secret))?;
+        let expected = match key.kind {
+            Kind::Secret => SECRET_PREFIX,
+            Kind::Publishable => PUBLISHABLE_PREFIX,
+        };
+
+        (!self.require_prefix || secret.starts_with(expected)).then(|| key.clone())
+    }
+
+    pub fn len(&self) -> usize {
+        self.keys.len()
+    }
+}
+
+/// A new random key and the line the key file needs for it.
+pub fn generate(kind: Kind, id: &str) -> Result<(String, String), String> {
+    let mut random = [0u8; 32];
+
+    getrandom::fill(&mut random).map_err(|_| "The system random source failed".to_string())?;
+
+    let prefix = match kind {
+        Kind::Secret => SECRET_PREFIX,
+        Kind::Publishable => PUBLISHABLE_PREFIX,
+    };
+    let secret =
+        format!("{prefix}{}", base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(random));
+    let mut entry =
+        serde_json::json!({ "id": id, "hash": format!("{HASH_PREFIX}{}", hex(&digest(&secret))) });
+
+    if kind == Kind::Publishable {
+        entry["kind"] = "publishable".into();
+        entry["allowedOrigins"] = serde_json::json!(["https://app.example.com"]);
+    }
+
+    Ok((secret, entry.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn file(entries: &str) -> Result<KeyRing, String> {
+        KeyRing::parse(&format!("{{\"keys\":[{entries}]}}"))
+    }
+
+    #[test]
+    fn finds_a_generated_key_by_its_secret_only() {
+        let (secret, entry) = generate(Kind::Secret, "backend").expect("a key");
+        let ring = file(&entry).expect("a ring");
+        let key = ring.find(&secret).expect("the key");
+
+        assert!(secret.starts_with(SECRET_PREFIX) && secret.len() > 40);
+        assert_eq!(key.id, "backend");
+        assert!(key.allows(Operation::Sign));
+        assert!(ring.find(&format!("{secret}x")).is_none());
+        assert!(!entry.contains(&secret));
+    }
+
+    #[test]
+    fn publishable_keys_are_limited_to_their_origins_and_operations() {
+        let (secret, entry) = generate(Kind::Publishable, "web").expect("a key");
+        let ring = file(&entry).expect("a ring");
+        let key = ring.find(&secret).expect("the key");
+
+        assert_eq!(key.kind, Kind::Publishable);
+        assert!(key.allows(Operation::Generate) && !key.allows(Operation::Merge));
+        assert!(key.allows_origin("https://app.example.com"));
+        assert!(!key.allows_origin("https://evil.example.com"));
+    }
+
+    #[test]
+    fn a_secret_with_the_wrong_prefix_is_refused() {
+        let secret = format!("{PUBLISHABLE_PREFIX}abc");
+        let entry = format!("{{\"id\":\"a\",\"hash\":\"sha256:{}\"}}", hex(&digest(&secret)));
+
+        assert!(file(&entry).expect("a ring").find(&secret).is_none());
+    }
+
+    #[test]
+    fn refuses_unclear_key_files() {
+        let hash = format!("sha256:{}", "ab".repeat(32));
+        let refused = |entry: String| file(&entry).is_err();
+
+        assert!(refused(format!("{{\"id\":\"a\",\"hash\":\"{hash}\",\"extra\":1}}")));
+        assert!(refused("{\"id\":\"a\",\"hash\":\"md5:00\"}".into()));
+        assert!(refused(format!("{{\"id\":\"a b\",\"hash\":\"{hash}\"}}")));
+        assert!(refused(format!(
+            "{{\"id\":\"a\",\"hash\":\"{hash}\",\"operations\":[\"print\"]}}"
+        )));
+        assert!(refused(format!("{{\"id\":\"a\",\"hash\":\"{hash}\",\"kind\":\"publishable\"}}")));
+        assert!(refused(format!(
+            "{{\"id\":\"a\",\"hash\":\"{hash}\",\"kind\":\"publishable\",\"allowedOrigins\":[\"https://a.com/\"]}}"
+        )));
+        assert!(refused(format!(
+            "{{\"id\":\"a\",\"hash\":\"{hash}\",\"rateLimit\":{{\"perMinute\":0}}}}"
+        )));
+        assert!(refused(format!(
+            "{{\"id\":\"a\",\"hash\":\"{hash}\"}},{{\"id\":\"a\",\"hash\":\"sha256:{}\"}}",
+            "cd".repeat(32)
+        )));
+        assert!(KeyRing::parse("[]").is_err());
+    }
+
+    #[test]
+    fn disabled_keys_stay_valid_but_do_not_authenticate() {
+        let (secret, entry) = generate(Kind::Secret, "old").expect("a key");
+        let disabled = entry.replace('}', ",\"disabled\":true}");
+        let ring = file(&disabled).expect("a ring");
+
+        assert!(ring.find(&secret).is_none());
+        assert_eq!(ring.len(), 0);
+    }
+}

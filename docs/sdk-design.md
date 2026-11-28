@@ -1,0 +1,124 @@
+# SDK design
+
+Every Pressjet SDK offers the same two things, written the way its language expects:
+
+1. **Builders** that make a document tree (`spec/document.schema.json`) without writing JSON.
+2. **A client** that sends requests to a Pressjet server (`spec/openapi.yaml`) and turns answers and
+   refusals into values and typed errors.
+
+The HTTP API and the document format are the contract. SDKs add no behavior the server lacks and
+never hide a server refusal.
+
+## Package names
+
+| Language | Package | Import |
+| --- | --- | --- |
+| TypeScript / JavaScript | npm `pressjet` | `import { Pressjet, document, page } from "pressjet"` |
+| Go | `github.com/tonysantana1492/pressjet/sdks/go` | `import "github.com/tonysantana1492/pressjet/sdks/go"` (package `pressjet`) |
+| PHP | Composer `pressjet/pressjet` | `use Pressjet\Client;` |
+| Python | PyPI `pressjet` | `import pressjet` |
+
+## Dependencies and runtimes
+
+- No runtime dependencies beyond the language's standard library (PHP may require `ext-curl` and
+  `ext-json`). Users can inject their own HTTP client where the language has a standard interface.
+- TypeScript runs on Node 18+, Deno, Bun, browsers and edge runtimes: it uses `fetch`,
+  `Uint8Array` and `AbortSignal`, never Node-only APIs.
+- Go 1.22+. PHP 8.1+. Python 3.9+ with type hints and `py.typed`.
+
+## Client
+
+Configuration (names adapted to each language's style):
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `apiKey` | `PRESSJET_API_KEY` environment variable | Sent as `Authorization: Bearer <key>`. |
+| `baseUrl` | `PRESSJET_URL` environment variable, else `http://localhost:8080` | The server origin. |
+| `timeout` | 60 seconds | For the whole request, including retries. |
+| `maxRetries` | 2 | Retries after 429, 502, 503, 504 and connection failures. |
+| `maxResponseBytes` | 128 MiB | Larger answers fail instead of filling memory. |
+| `headers` | none | Extra headers on every request. |
+
+The environment fallbacks apply only where an environment exists (not in browsers).
+
+Rendering is a pure function of the request, so every operation is safe to retry. Retries wait for
+`Retry-After` when the server sends it, otherwise `0.5 s × 2^attempt` with ±25% jitter, capped at
+8 s, and never past the timeout. Every request sends `User-Agent: pressjet-<language>/<version>`
+(not in browsers, which forbid it) and a fresh `X-Request-Id`.
+
+Methods (each takes per-call options to override the timeout and add headers, where idiomatic):
+
+| Method | Request | Returns |
+| --- | --- | --- |
+| `generate(document)` | `POST /v1/generate` `{version, layout}` | PDF bytes |
+| `preview(document, options?)` | `POST /v1/preview` `{version, layout, options}` (options default `{}`) | `{ pdf: bytes, totalPages, pages: [{ pageNumber, width, height, png: bytes }] }` |
+| `draw(flow, appendPdfs?)` | `POST /v1/draw` `{version, flow, appendPdfs?}` | PDF bytes |
+| `merge(pdfs)` | `POST /v1/merge` `{version, pdfs}` | PDF bytes |
+| `rasterize(bytes, options?)` | `POST /v1/rasterize` `{version, bytes, options}` | `{ totalPages, pages }` as in preview |
+| `sign(pdf, { name, reason, signingTime })` | `POST /v1/sign` | PDF bytes |
+| `info()` | `GET /v1/info` | the server's capabilities |
+| `health()` | `GET /health` | `{ status, version }` |
+
+Binary inputs accept the language's byte type; the SDK base64-encodes them. A string input is
+passed through unchanged (it is already base64 or a `data:` URL). `signingTime` accepts the
+language's date-time type and is sent as RFC 3339 in UTC. The answer's page images are decoded from
+their `data:image/png;base64,` URLs into bytes.
+
+## Errors
+
+- `PressjetError` (or the idiomatic equivalent) for every problem answer, with `status`, `code`,
+  `title`, `detail` (optional), `requestId` and `retryAfter` (seconds, optional). Its message reads
+  `"<title>: <detail> (<code>, request <requestId>)"`. Constants or an enum list every `code` from
+  `spec/openapi.yaml`.
+- An answer that is not a problem document still produces a `PressjetError` with code
+  `http_<status>`.
+- A connection failure or timeout raises a distinct error type (`PressjetConnectionError`,
+  `PressjetTimeoutError` or the language's convention) that keeps the underlying cause.
+
+## Builders
+
+```text
+document({ title?, author? }, ...pages)
+page({ size?, style? }, ...children)
+view({ style?, fixed?, wrap?, break? }, ...children)
+text({ style?, fixed?, wrap?, break? }, ...children)   children: strings, numbers, text, image
+image({ src, style?, fixed?, wrap?, break? })           src: bytes, base64 or a data: URL
+pageNumber(template = "{pageNumber} / {totalPages}", { style?, fixed = true })  a text node
+```
+
+- Children that are null, undefined, false or the language's "nothing" are dropped, and nested
+  lists are flattened, so conditional content reads naturally.
+- Numbers inside text become strings.
+- Properties left unset are omitted, never sent as null.
+- Every node is a plain value of the shape `{ type, properties, children }` that serializes to the
+  schema without further work.
+- A `Style` type lists every style property with its allowed values (from
+  `spec/document.schema.json`), so editors complete and check them.
+
+## Conformance
+
+Every SDK has a test that builds `spec/fixtures/invoice.document.json` with its builders and checks
+that the result equals the fixture as JSON. The fixture uses every builder. It is built this way:
+
+```text
+document({ title: "Invoice INV-001", author: "Pressjet" },
+  page({ size: "A4", style: { padding: 40, fontFamily: "Helvetica", fontSize: 10, color: "#111827" } },
+    view({ fixed: true, style: { flexDirection: "row", justifyContent: "space-between", marginBottom: 24 } },
+      image({ src: <the PNG bytes of the fixture's base64>, style: { width: 48, height: 48 } }),
+      text({ style: { fontSize: 20, fontWeight: "bold" } }, "Invoice")),
+    text({}, "Billed to ", text({ style: { fontWeight: "bold" } }, "Acme Corp.")),
+    view({ wrap: false, style: { borderTopWidth: 1, borderTopColor: "#e5e7eb", paddingTop: 8, marginTop: 16 } },
+      view({ style: { flexDirection: "row" } },
+        text({ style: { flex: 1 } }, "Design work"),
+        text({ style: { width: 80, textAlign: "right" } }, "$1,200.00"))),
+    text({ break: true }, "Terms and conditions"),
+    pageNumber("Page {pageNumber} of {totalPages}",
+      { style: { position: "absolute", bottom: 20, right: 40, fontSize: 8 } })))
+```
+
+Passing the image as bytes proves the SDK encodes bytes as standard padded base64.
+
+Integration tests run against a real server when `PRESSJET_TEST_URL` and `PRESSJET_TEST_API_KEY`
+are set, and are skipped otherwise. They cover every operation with the fixtures, an
+`invalid_document` refusal whose `detail` names a JSON Pointer, and an `unauthorized` refusal.
+Unit tests cover retries and `Retry-After` against a local fake server.

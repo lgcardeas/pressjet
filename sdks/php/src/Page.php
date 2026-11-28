@@ -1,0 +1,26 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Pressjet;
+
+/**
+ * A page template; content that does not fit continues on new pages of the same size and style.
+ */
+final class Page extends Node
+{
+    public const PROPERTIES = ['size', 'style'];
+
+    /**
+     * @param array<mixed> $properties
+     * @param iterable<mixed> $children {@see View}, {@see Text} and {@see Image} nodes.
+     */
+    public function __construct(array $properties = [], iterable $children = [])
+    {
+        parent::__construct(
+            'page',
+            self::properties('page', $properties, self::PROPERTIES),
+            self::children('page', $children, [View::class, Text::class, Image::class], false),
+        );
+    }
+}

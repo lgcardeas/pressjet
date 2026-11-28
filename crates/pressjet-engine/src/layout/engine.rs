@@ -1,0 +1,680 @@
+//! One layout pass over a page: flexbox with Taffy, configured to behave as Yoga does under
+//! react-pdf (column direction, no automatic minimum size, shrink of one, no rounding), with
+//! text and images measured by this crate.
+
+use taffy::prelude::{
+    auto, length, percent, AlignContent, AlignItems, AvailableSpace, Dimension, Display,
+    FlexDirection, FlexWrap, JustifyContent, LengthPercentage, LengthPercentageAuto, NodeId,
+    Position, Rect, Size, TaffyTree,
+};
+use taffy::{compute_leaf_layout, Style as TaffyStyle};
+
+use crate::layout::style::{Align, Direction, Length, Style, Wrap, BOTTOM, LEFT, RIGHT, TOP};
+use crate::layout::text::Line;
+use crate::layout::tree::{Frame, Kind, Node};
+
+/// The height react-pdf keeps free below an image it sizes against the page.
+const IMAGE_SAFETY_HEIGHT: f32 = 10.0;
+
+fn dimension(value: Option<Length>) -> Dimension {
+    match value {
+        Some(Length::Points(points)) => length(points),
+        Some(Length::Fraction(fraction)) => percent(fraction),
+        Some(Length::Auto) | None => auto(),
+    }
+}
+
+fn limit(value: Option<Length>, fallback: LengthPercentageAuto) -> LengthPercentageAuto {
+    match value {
+        Some(Length::Points(points)) => length(points),
+        Some(Length::Fraction(fraction)) => percent(fraction),
+        Some(Length::Auto) | None => fallback,
+    }
+}
+
+fn inset(value: Length) -> LengthPercentageAuto {
+    limit(Some(value), auto())
+}
+
+fn spacing(value: Length) -> LengthPercentage {
+    match value {
+        Length::Points(points) => length(points),
+        Length::Fraction(fraction) => percent(fraction),
+        Length::Auto => length(0.0),
+    }
+}
+
+fn sides<T>(values: [T; 4]) -> Rect<T> {
+    let [top, right, bottom, left] = values;
+
+    Rect { left, right, top, bottom }
+}
+
+fn align_items(value: Align) -> AlignItems {
+    match value {
+        Align::Start => AlignItems::FLEX_START,
+        Align::Center => AlignItems::CENTER,
+        Align::End => AlignItems::FLEX_END,
+        Align::Baseline => AlignItems::BASELINE,
+        _ => AlignItems::STRETCH,
+    }
+}
+
+fn justify_content(value: Align) -> JustifyContent {
+    match value {
+        Align::Center => JustifyContent::CENTER,
+        Align::End => JustifyContent::FLEX_END,
+        Align::SpaceBetween => JustifyContent::SPACE_BETWEEN,
+        Align::SpaceAround => JustifyContent::SPACE_AROUND,
+        Align::SpaceEvenly => JustifyContent::SPACE_EVENLY,
+        _ => JustifyContent::FLEX_START,
+    }
+}
+
+fn taffy_style(style: &Style) -> TaffyStyle {
+    TaffyStyle {
+        display: Display::Flex,
+        position: if style.absolute { Position::Absolute } else { Position::Relative },
+        flex_direction: match style.direction {
+            Direction::Column => FlexDirection::Column,
+            Direction::ColumnReverse => FlexDirection::ColumnReverse,
+            Direction::Row => FlexDirection::Row,
+            Direction::RowReverse => FlexDirection::RowReverse,
+        },
+        flex_wrap: match style.wrap {
+            Wrap::Single => FlexWrap::NoWrap,
+            Wrap::Multiple => FlexWrap::Wrap,
+            Wrap::Reversed => FlexWrap::WrapReverse,
+        },
+        align_items: align_items(style.align_items),
+        align_self: style.align_self.map(align_items),
+        align_content: AlignContent::FLEX_START,
+        justify_content: justify_content(style.justify_content),
+        flex_grow: style.flex_grow,
+        flex_shrink: style.flex_shrink,
+        flex_basis: dimension(style.flex_basis),
+        gap: Size { width: spacing(style.column_gap), height: spacing(style.row_gap) },
+        size: Size { width: dimension(style.width), height: dimension(style.height) },
+        // Yoga has no content-based minimum size; zero turns Taffy's automatic minimum off.
+        min_size: Size {
+            width: limit(style.min_width, length(0.0)),
+            height: limit(style.min_height, length(0.0)),
+        },
+        max_size: Size {
+            width: limit(style.max_width, auto()),
+            height: limit(style.max_height, auto()),
+        },
+        margin: sides(style.margin.map(inset)),
+        padding: sides(style.padding.map(spacing)),
+        border: sides(style.border_width.map(length)),
+        inset: sides(style.inset.map(|value| value.map_or(auto(), inset))),
+        ..TaffyStyle::default()
+    }
+}
+
+/// How much of the remaining content a pass over it lays out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reach {
+    /// Every node, as react-pdf does.
+    Everything,
+    /// What can decide the next cut. A long column whose layout cannot depend on what follows
+    /// leaves out the children that start more than a page and a content area below its top;
+    /// they keep their place and are laid out by a later pass. This is the layout of the page
+    /// cut there, not an estimate: a pass that cannot prove it repeats itself with everything.
+    NextCut,
+}
+
+fn non_negative(value: Length) -> bool {
+    match value {
+        Length::Points(points) => points >= 0.0,
+        Length::Fraction(fraction) => fraction >= 0.0,
+        Length::Auto => true,
+    }
+}
+
+/// A lower bound of a length in points, for adding up how far a column reaches.
+fn points_at_least(value: Length) -> f32 {
+    match value {
+        Length::Points(points) => points.max(0.0),
+        _ => 0.0,
+    }
+}
+
+fn is_fraction(value: Option<Length>) -> bool {
+    matches!(value, Some(Length::Fraction(_)))
+}
+
+fn is_set(value: Option<Length>) -> bool {
+    matches!(value, Some(Length::Points(_) | Length::Fraction(_)))
+}
+
+/// Whether the child's width is fixed before its content is known: set, or stretched across a
+/// column. Only then can its height not depend on children a pass leaves out.
+fn width_is_settled(child: &Node, parent: &Node) -> bool {
+    let stretched = parent.style.direction == Direction::Column
+        && child.style.align_self.unwrap_or(parent.style.align_items) == Align::Stretch
+        && child.style.margin[LEFT] != Length::Auto
+        && child.style.margin[RIGHT] != Length::Auto;
+
+    is_set(child.style.width) || stretched
+}
+
+/// Whether an out-of-flow child sits where it does whatever the column's height. A repeated
+/// (`fixed`) child is laid out again on every page, so where a pass puts it does not matter.
+fn placed_from_top(child: &Node, parent: &Node) -> bool {
+    let style = &child.style;
+    let sized_by_parent =
+        is_fraction(style.height) || is_fraction(style.min_height) || is_fraction(style.max_height);
+    let bottom_free = matches!(style.inset[BOTTOM], None | Some(Length::Auto));
+
+    let anchored = match style.inset[TOP] {
+        Some(Length::Points(_)) => bottom_free,
+        None | Some(Length::Auto) => bottom_free && parent.style.justify_content == Align::Start,
+        Some(Length::Fraction(_)) => false,
+    };
+
+    child.is_fixed() || (anchored && !sized_by_parent)
+}
+
+/// Whether a column's children above a point are laid out the same with or without the children
+/// below it. True for a plain stack: a column that sizes itself to its content, whose children
+/// neither grow into nor share its height and are spaced by margins that never pull back up.
+fn can_leave_out_tail(node: &Node) -> bool {
+    let style = &node.style;
+    let root = node.kind == Kind::Page;
+
+    let sized_by_content = root
+        || (!is_set(style.height)
+            && style.min_height.is_none()
+            && style.max_height.is_none()
+            && matches!(style.flex_basis, None | Some(Length::Auto)));
+
+    let plain_stack = matches!(node.kind, Kind::Page | Kind::View)
+        && node.wrap
+        && style.direction == Direction::Column
+        && style.wrap == Wrap::Single
+        && non_negative(style.padding[TOP])
+        && non_negative(style.padding[BOTTOM])
+        && style.border_width[TOP] >= 0.0
+        && style.border_width[BOTTOM] >= 0.0
+        && non_negative(style.row_gap);
+
+    plain_stack
+        && sized_by_content
+        && node.children.iter().all(|child| {
+            if child.style.absolute {
+                return placed_from_top(child, node);
+            }
+
+            child.style.flex_grow == 0.0
+                && matches!(child.style.flex_basis, None | Some(Length::Auto))
+                && non_negative(child.style.margin[TOP])
+                && non_negative(child.style.margin[BOTTOM])
+        })
+}
+
+/// The number of leading children that reach `room` points down the column, at least. Heights
+/// come from earlier passes and count as zero where they may have changed since, so the sum never
+/// overstates the reach. Repeated and out-of-flow children are always in the window.
+fn window_end(node: &Node, room: f32) -> usize {
+    let gap = points_at_least(node.style.row_gap);
+
+    let pinned = node
+        .children
+        .iter()
+        .rposition(|child| child.is_fixed() || child.style.absolute)
+        .map_or(0, |index| index + 1);
+
+    let mut reached = 0.0;
+    let mut first = true;
+
+    for (index, child) in node.children.iter().enumerate() {
+        if child.style.absolute {
+            continue;
+        }
+
+        if reached >= room {
+            return index.max(pinned);
+        }
+
+        let known = child.measured && !child.numbered;
+        let height = if known { child.frame.height } else { 0.0 };
+
+        reached += if first { 0.0 } else { gap };
+        reached += points_at_least(child.style.margin[TOP]) + height;
+        reached += points_at_least(child.style.margin[BOTTOM]);
+        first = false;
+    }
+
+    node.children.len()
+}
+
+/// Decides, top down, which children the next pass lays out. `room` is `None` where everything
+/// must be laid out.
+fn plan_windows(node: &mut Node, room: Option<f32>, width_settled: bool) {
+    let room = room.filter(|_| width_settled && can_leave_out_tail(node));
+
+    node.window_end = match room {
+        Some(room) => window_end(node, room),
+        None => node.children.len(),
+    };
+
+    let end = node.window_end;
+    let settled: Vec<bool> =
+        node.children.iter().take(end).map(|child| width_is_settled(child, node)).collect();
+
+    for (child, settled) in node.children.iter_mut().zip(settled) {
+        let inner = if child.style.absolute { None } else { room };
+
+        plan_windows(child, inner, settled);
+    }
+}
+
+struct Pass<'a> {
+    tree: TaffyTree<usize>,
+    leaves: Vec<&'a Node>,
+    /// Taffy ids in the order the nodes are visited, which the frame assignment repeats.
+    order: Vec<NodeId>,
+    windowed: bool,
+}
+
+/// The children a pass lays out.
+fn laid_out(node: &Node, windowed: bool) -> usize {
+    if windowed {
+        node.window_end.min(node.children.len())
+    } else {
+        node.children.len()
+    }
+}
+
+impl<'a> Pass<'a> {
+    fn add(&mut self, node: &'a Node, style: TaffyStyle) -> Result<NodeId, String> {
+        let slot = self.order.len();
+
+        self.order.push(NodeId::new(0));
+
+        let id = if matches!(node.kind, Kind::Text | Kind::Image) {
+            self.leaves.push(node);
+            self.tree.new_leaf_with_context(style, self.leaves.len() - 1)
+        } else {
+            let end = laid_out(node, self.windowed);
+            let mut children = Vec::with_capacity(end);
+
+            for child in node.children.iter().take(end) {
+                children.push(self.add(child, taffy_style(&child.style))?);
+            }
+
+            self.tree.new_with_children(style, &children)
+        }
+        .map_err(|_| "Layout failed")?;
+
+        self.order[slot] = id;
+
+        Ok(id)
+    }
+}
+
+fn text_lines(node: &Node, width: f32) -> Vec<Line> {
+    if node.lines_kept {
+        return node.lines.clone();
+    }
+
+    node.text.as_ref().map_or_else(Vec::new, |text| text.lines(width, node.text_align()))
+}
+
+fn measure_text(
+    node: &Node,
+    known: Size<Option<f32>>,
+    available: Size<AvailableSpace>,
+) -> Size<f32> {
+    let width = known.width.unwrap_or(match available.width {
+        AvailableSpace::Definite(width) => width,
+        AvailableSpace::MaxContent => f32::INFINITY,
+        AvailableSpace::MinContent => 0.0,
+    });
+
+    let (natural_width, natural_height) = if node.lines_kept {
+        let widest = node.lines.iter().map(|line| line.width).fold(0.0, f32::max);
+
+        (widest, node.lines.iter().map(|line| line.height).sum())
+    } else {
+        node.text.as_ref().map_or((0.0, 0.0), |text| text.natural_size(width, node.text_align()))
+    };
+
+    Size {
+        width: if known.width.is_some() { width } else { natural_width.min(width) },
+        height: known.height.unwrap_or(natural_height),
+    }
+}
+
+/// The sizing rules of react-pdf's `measureImage`, by which of the two dimensions are known,
+/// bounded or free.
+fn measure_image(
+    node: &Node,
+    known: Size<Option<f32>>,
+    available: Size<AvailableSpace>,
+    page_height: Option<f32>,
+    page_padding: f32,
+) -> Size<f32> {
+    let Some(picture) = node.picture.as_ref() else { return Size::ZERO };
+    let ratio = picture.width / picture.height;
+
+    let page_area = page_height.map_or(f32::INFINITY, |height| {
+        let margin = |side: usize| match node.style.margin[side] {
+            Length::Points(points) => points,
+            _ => 0.0,
+        };
+
+        height - page_padding - margin(TOP) - margin(BOTTOM) - IMAGE_SAFETY_HEIGHT
+    });
+
+    let bound = |space: AvailableSpace| match space {
+        AvailableSpace::Definite(value) => Some(value),
+        _ => None,
+    };
+
+    let (at_most_width, at_most_height) = (bound(available.width), bound(available.height));
+
+    match (known.width, known.height) {
+        (Some(width), Some(height)) => Size { width, height },
+        (Some(width), None) => {
+            let scaled = (width / ratio).min(page_area);
+
+            Size { width, height: at_most_height.map_or(scaled, |height| scaled.min(height)) }
+        }
+        (None, Some(height)) => Size {
+            width: at_most_width.map_or(height * ratio, |width| (height * ratio).min(width)),
+            height,
+        },
+        (None, None) => match (at_most_width, at_most_height) {
+            (Some(width), Some(height)) if ratio > 1.0 => {
+                Size { width, height: (width / ratio).min(height) }
+            }
+            (Some(width), Some(height)) => Size { width: (height * ratio).min(width), height },
+            (Some(width), None) => Size { width, height: (width / ratio).min(page_area) },
+            (None, Some(height)) => Size { width: height * ratio, height },
+            (None, None) => Size { width: picture.width, height: picture.height },
+        },
+    }
+}
+
+/// What the frame assignment checks after a pass that left children out.
+struct Reached {
+    /// Where, on the page, the first child left out must start at the earliest.
+    threshold: f32,
+    proven: bool,
+}
+
+fn assign(
+    node: &mut Node,
+    tree: &TaffyTree<usize>,
+    order: &[NodeId],
+    cursor: &mut usize,
+    windowed: bool,
+    page_top: f32,
+    reached: &mut Reached,
+) {
+    let layout = tree.layout(order[*cursor]).expect("every node was laid out");
+
+    *cursor += 1;
+
+    node.frame = Frame {
+        left: layout.location.x,
+        top: layout.location.y,
+        width: layout.size.width,
+        height: layout.size.height,
+        padding: [
+            layout.padding.top,
+            layout.padding.right,
+            layout.padding.bottom,
+            layout.padding.left,
+        ],
+        border: [layout.border.top, layout.border.right, layout.border.bottom, layout.border.left],
+        margin_bottom: layout.margin.bottom,
+    };
+
+    node.measured = true;
+
+    if node.kind == Kind::Text && !node.lines_kept {
+        let frame = &node.frame;
+        let width = frame.width
+            - frame.padding[LEFT]
+            - frame.padding[RIGHT]
+            - frame.border[LEFT]
+            - frame.border[RIGHT];
+
+        node.lines = text_lines(node, width.max(0.0));
+    }
+
+    let top = page_top + node.frame.top;
+    let end = laid_out(node, windowed);
+
+    for child in node.children.iter_mut().take(end) {
+        assign(child, tree, order, cursor, windowed, top, reached);
+    }
+
+    if end < node.children.len() {
+        // The children left out follow the last one laid out, and nothing pulls them up.
+        let last = node.children.iter().take(end).rev().find(|child| !child.style.absolute);
+        let bottom = last
+            .map(|child| top + child.frame.top + child.frame.height + child.frame.margin_bottom);
+
+        if bottom.is_none_or(|bottom| bottom < reached.threshold) {
+            reached.proven = false;
+        }
+    }
+}
+
+/// The page's own vertical padding in points; a percentage is a share of the page height.
+fn page_padding(page: &Node, page_height: f32) -> (f32, f32) {
+    let side = |side: usize| match page.style.padding[side] {
+        Length::Points(points) => points,
+        Length::Fraction(fraction) => fraction * page_height,
+        Length::Auto => 0.0,
+    };
+
+    (side(TOP), side(BOTTOM))
+}
+
+/// One Taffy pass over the page. Returns false when it left children out and could not show
+/// that they start below the threshold.
+fn run_pass(
+    page: &mut Node,
+    width: f32,
+    page_height: f32,
+    height: Option<f32>,
+    windowed: bool,
+    threshold: f32,
+) -> Result<bool, String> {
+    let (padding_top, padding_bottom) = page_padding(page, page_height);
+
+    let (tree, order) = {
+        let mut pass =
+            Pass { tree: TaffyTree::new(), leaves: Vec::new(), order: Vec::new(), windowed };
+
+        pass.tree.disable_rounding();
+
+        let mut root_style = taffy_style(&page.style);
+
+        root_style.position = Position::Relative;
+        root_style.size = Size { width: length(width), height: height.map_or(auto(), length) };
+        root_style.min_size = Size { width: length(0.0), height: length(0.0) };
+        root_style.max_size = Size { width: auto(), height: auto() };
+        root_style.padding.top = length(padding_top);
+        root_style.padding.bottom = length(padding_bottom);
+
+        // A percentage height on a child of the page is a share of the page's content area.
+        let content_area = page_height - padding_top - padding_bottom;
+        let slot = pass.order.len();
+        let end = laid_out(page, windowed);
+
+        pass.order.push(NodeId::new(0));
+
+        let mut children = Vec::with_capacity(end);
+
+        for child in page.children.iter().take(end) {
+            let mut style = taffy_style(&child.style);
+
+            if let Some(Length::Fraction(fraction)) = child.style.height {
+                style.size.height = length(fraction * content_area);
+            }
+
+            children.push(pass.add(child, style)?);
+        }
+
+        let root =
+            pass.tree.new_with_children(root_style, &children).map_err(|_| "Layout failed")?;
+
+        pass.order[slot] = root;
+
+        let leaves = &pass.leaves;
+
+        let space = Size {
+            width: AvailableSpace::Definite(width),
+            height: height.map_or(AvailableSpace::MaxContent, AvailableSpace::Definite),
+        };
+
+        pass.tree
+            .compute_layout_with_measure(root, space, |input, _, context, style| {
+                compute_leaf_layout(
+                    input,
+                    style,
+                    |_, _| 0.0,
+                    |known, available| {
+                        let Some(leaf) = context.map(|leaf| *leaf) else { return Size::ZERO };
+                        let node = leaves[leaf];
+
+                        match node.kind {
+                            Kind::Image => measure_image(
+                                node,
+                                known,
+                                available,
+                                height,
+                                padding_top + padding_bottom,
+                            ),
+                            _ => measure_text(node, known, available),
+                        }
+                    },
+                )
+            })
+            .map_err(|_| "Layout failed")?;
+
+        (pass.tree, pass.order)
+    };
+
+    let mut cursor = 0;
+    let mut reached = Reached { threshold, proven: true };
+
+    assign(page, &tree, &order, &mut cursor, windowed, 0.0, &mut reached);
+
+    Ok(reached.proven)
+}
+
+/// Lays the page out with every node. With `height` unset the page grows with its content; with
+/// it set, the page is exactly that tall.
+pub fn layout_page(
+    page: &mut Node,
+    width: f32,
+    page_height: f32,
+    height: Option<f32>,
+) -> Result<(), String> {
+    run_pass(page, width, page_height, height, false, 0.0).map(|_| ())
+}
+
+/// Lays out the content still to be paginated, with no height limit, as far as `reach` asks, and
+/// fills in the page number it will carry first.
+pub fn layout_remaining(
+    page: &mut Node,
+    width: f32,
+    page_height: f32,
+    page_number: usize,
+    reach: Reach,
+) -> Result<(), String> {
+    let (padding_top, padding_bottom) = page_padding(page, page_height);
+    let content_area = page_height - padding_top - padding_bottom;
+    // Children left out must start below the cut by more than a page's content, so that nothing
+    // that decides this cut, or whether a part fits the next page, can involve them.
+    let threshold = (page_height - padding_bottom) + content_area;
+
+    if reach == Reach::Everything {
+        plan_windows(page, None, true);
+        page.resolve_page_numbers(page_number, page_number, false);
+
+        return run_pass(page, width, page_height, None, false, threshold).map(|_| ());
+    }
+
+    plan_windows(page, Some(page_height + content_area), true);
+    page.resolve_page_numbers(page_number, page_number, true);
+
+    if run_pass(page, width, page_height, None, true, threshold)? {
+        return Ok(());
+    }
+
+    layout_remaining(page, width, page_height, page_number, Reach::Everything)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::{layout_remaining, plan_windows, run_pass, Reach};
+    use crate::layout::tree::build;
+    use crate::limits::Limits;
+
+    const LIMITS: Limits = Limits {
+        maximum_pages: 10,
+        maximum_pixels: 1_000_000,
+        maximum_nodes: 5_000,
+        maximum_response_bytes: 1 << 24,
+    };
+
+    /// A LETTER page holding a table of 400 short rows, about seven pages long.
+    fn long_table() -> crate::layout::tree::Node {
+        let rows: Vec<_> = (0..400)
+            .map(|index| json!({ "type": "text", "properties": { "style": { "fontSize": 10 } }, "children": [format!("Row {index}")] }))
+            .collect();
+
+        let table = json!({ "type": "view", "properties": {}, "children": rows });
+        let page = json!({ "type": "page", "properties": { "style": { "padding": 32 } }, "children": [table] });
+        let document = json!({ "type": "document", "properties": {}, "children": [page] });
+
+        build(Some(&document), &LIMITS).expect("a valid layout").pages.remove(0).node
+    }
+
+    #[test]
+    fn a_pass_lays_out_a_long_column_only_as_far_as_the_next_cut() {
+        let mut page = long_table();
+
+        // The first pass knows no heights yet and lays out everything.
+        layout_remaining(&mut page, 612.0, 792.0, 1, Reach::NextCut).expect("layout");
+        assert_eq!(page.children[0].window_end, 400);
+
+        layout_remaining(&mut page, 612.0, 792.0, 1, Reach::NextCut).expect("layout");
+
+        let table = &page.children[0];
+
+        // About two pages of rows: enough to decide the cut and what fits the next page.
+        assert!(
+            table.window_end > 100 && table.window_end < 200,
+            "window ends at {}",
+            table.window_end
+        );
+        let last = &table.children[table.window_end - 1];
+
+        // The last row laid out reaches past the cut (760) by more than a page's content (728).
+        assert!(table.frame.top + last.frame.top + last.frame.height >= 760.0 + 728.0);
+    }
+
+    #[test]
+    fn a_window_that_cannot_be_proven_is_refused() {
+        let mut page = long_table();
+
+        layout_remaining(&mut page, 612.0, 792.0, 1, Reach::NextCut).expect("layout");
+
+        // A window that stops inside the first page leaves out children the cut needs.
+        plan_windows(&mut page, Some(1_520.0), true);
+        page.children[0].window_end = 10;
+
+        assert!(!run_pass(&mut page, 612.0, 792.0, None, true, 1_488.0).expect("layout"));
+    }
+}

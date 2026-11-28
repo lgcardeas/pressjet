@@ -1,0 +1,147 @@
+{
+  "type": "document",
+  "properties": {
+    "title": "Invoice INV-001",
+    "author": "Pressjet"
+  },
+  "children": [
+    {
+      "type": "page",
+      "properties": {
+        "size": "A4",
+        "style": {
+          "padding": 40,
+          "fontFamily": "Helvetica",
+          "fontSize": 10,
+          "color": "#111827"
+        }
+      },
+      "children": [
+        {
+          "type": "view",
+          "properties": {
+            "fixed": true,
+            "style": {
+              "flexDirection": "row",
+              "justifyContent": "space-between",
+              "marginBottom": 24
+            }
+          },
+          "children": [
+            {
+              "type": "image",
+              "properties": {
+                "src": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==",
+                "style": {
+                  "width": 48,
+                  "height": 48
+                }
+              },
+              "children": []
+            },
+            {
+              "type": "text",
+              "properties": {
+                "style": {
+                  "fontSize": 20,
+                  "fontWeight": "bold"
+                }
+              },
+              "children": [
+                "Invoice"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "properties": {},
+          "children": [
+            "Billed to ",
+            {
+              "type": "text",
+              "properties": {
+                "style": {
+                  "fontWeight": "bold"
+                }
+              },
+              "children": [
+                "Acme Corp."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "view",
+          "properties": {
+            "wrap": false,
+            "style": {
+              "borderTopWidth": 1,
+              "borderTopColor": "#e5e7eb",
+              "paddingTop": 8,
+              "marginTop": 16
+            }
+          },
+          "children": [
+            {
+              "type": "view",
+              "properties": {
+                "style": {
+                  "flexDirection": "row"
+                }
+              },
+              "children": [
+                {
+                  "type": "text",
+                  "properties": {
+                    "style": {
+                      "flex": 1
+                    }
+                  },
+                  "children": [
+                    "Design work"
+                  ]
+                },
+                {
+                  "type": "text",
+                  "properties": {
+                    "style": {
+                      "width": 80,
+                      "textAlign": "right"
+                    }
+                  },
+                  "children": [
+                    "$1,200.00"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "properties": {
+            "break": true
+          },
+          "children": [
+            "Terms and conditions"
+          ]
+        },
+        {
+          "type": "text",
+          "properties": {
+            "fixed": true,
+            "pageNumberText": "Page {pageNumber} of {totalPages}",
+            "style": {
+              "position": "absolute",
+              "bottom": 20,
+              "right": 40,
+              "fontSize": 8
+            }
+          },
+          "children": []
+        }
+      ]
+    }
+  ]
+}

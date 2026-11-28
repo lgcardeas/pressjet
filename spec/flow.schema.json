@@ -1,0 +1,244 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/tonysantana1492/pressjet/spec/flow.schema.json",
+  "title": "Pressjet flow",
+  "description": "Commands drawn top to bottom on fixed pages: long plain text such as terms or logs, without a layout tree. Text wraps and pages break automatically.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "page",
+    "defaults",
+    "commands"
+  ],
+  "properties": {
+    "page": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "width",
+        "height",
+        "margin"
+      ],
+      "properties": {
+        "width": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 2000,
+          "description": "Points."
+        },
+        "height": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 2000,
+          "description": "Points."
+        },
+        "margin": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 10000,
+          "description": "Points on every side."
+        }
+      }
+    },
+    "defaults": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "size",
+        "gap"
+      ],
+      "properties": {
+        "size": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 100,
+          "description": "Font size in points."
+        },
+        "gap": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 200,
+          "description": "Space after each text command."
+        },
+        "color": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "Red, green and blue from 0 to 1."
+        },
+        "keepTogether": {
+          "type": "boolean",
+          "description": "Move a text command whole to the next page instead of splitting it."
+        }
+      }
+    },
+    "commands": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "type",
+              "text"
+            ],
+            "properties": {
+              "type": {
+                "const": "text"
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 100000
+              },
+              "font": {
+                "type": "string",
+                "enum": [
+                  "regular",
+                  "bold"
+                ]
+              },
+              "size": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 100,
+                "description": "Font size."
+              },
+              "gap": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 200,
+                "description": "Space after."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "type",
+              "amount"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "space",
+                  "reserve"
+                ]
+              },
+              "amount": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 10000,
+                "description": "space moves down; reserve starts a new page unless this much room is left."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "page"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "type",
+              "src"
+            ],
+            "properties": {
+              "type": {
+                "const": "image"
+              },
+              "src": {
+                "type": "string"
+              },
+              "maximumHeight": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 10000,
+                "description": "Points."
+              },
+              "gapBefore": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 10000
+              },
+              "gapAfter": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 10000
+              }
+            }
+          }
+        ]
+      }
+    },
+    "title": {
+      "type": "string",
+      "maxLength": 1000
+    },
+    "creationDate": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "footer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "text",
+        "x",
+        "y",
+        "size",
+        "color"
+      ],
+      "description": "Drawn on every page; {pageNumber} and {totalPages} are filled in.",
+      "properties": {
+        "text": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "x": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10000
+        },
+        "y": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10000
+        },
+        "size": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 100,
+          "description": "Font size."
+        },
+        "color": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "Red, green and blue from 0 to 1."
+        }
+      }
+    }
+  }
+}

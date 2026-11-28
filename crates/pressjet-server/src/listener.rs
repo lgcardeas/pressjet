@@ -1,0 +1,77 @@
+//! Accepting connections: HTTP/1.1 with a deadline for request headers and a cap on open
+//! connections, so a caller that opens connections and sends nothing cannot hold them forever or
+//! exhaust the server's file descriptors.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::Router;
+use hyper::server::conn::http1;
+use hyper_util::rt::{TokioIo, TokioTimer};
+use hyper_util::server::graceful::GracefulShutdown;
+use hyper_util::service::TowerToHyperService;
+use tokio::net::TcpListener;
+use tokio::sync::Semaphore;
+
+/// How long in-flight requests may take to finish once the server is told to stop.
+const DRAIN: Duration = Duration::from_secs(30);
+
+pub struct Limits {
+    /// Connections open at once; further ones wait in the kernel's accept queue.
+    pub maximum_connections: usize,
+    /// How long a request's headers may take to arrive, which also bounds an idle keep-alive.
+    pub header_timeout: Duration,
+}
+
+/// Serves `router` until `stop` completes, then lets open requests finish for up to 30 seconds.
+pub async fn serve(
+    listener: TcpListener,
+    router: Router,
+    limits: Limits,
+    stop: impl std::future::Future<Output = ()>,
+) -> std::io::Result<()> {
+    let slots = Arc::new(Semaphore::new(limits.maximum_connections));
+    let graceful = GracefulShutdown::new();
+    let mut builder = http1::Builder::new();
+
+    builder.timer(TokioTimer::new()).header_read_timeout(limits.header_timeout).keep_alive(true);
+
+    tokio::pin!(stop);
+
+    loop {
+        let slot = tokio::select! {
+            _ = &mut stop => break,
+            slot = slots.clone().acquire_owned() => slot.expect("the connection limit stays open"),
+        };
+
+        let stream = tokio::select! {
+            _ = &mut stop => break,
+            accepted = listener.accept() => match accepted {
+                Ok((stream, _)) => stream,
+                // Running out of descriptors or a reset before accept: try again shortly.
+                Err(_) => {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    continue;
+                }
+            },
+        };
+
+        let _ = stream.set_nodelay(true);
+
+        let service = TowerToHyperService::new(router.clone());
+        let connection = builder.serve_connection(TokioIo::new(stream), service);
+        let watched = graceful.watch(connection);
+
+        tokio::spawn(async move {
+            let _ = watched.await;
+
+            drop(slot);
+        });
+    }
+
+    drop(listener);
+
+    let _ = tokio::time::timeout(DRAIN, graceful.shutdown()).await;
+
+    Ok(())
+}

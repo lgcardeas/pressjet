@@ -1,0 +1,338 @@
+openapi: 3.1.0
+info:
+  title: Pressjet API
+  version: "1"
+  summary: Fast PDF rendering from a document tree.
+  description: |
+    Pressjet renders documents described as a tree of pages, views, text and images into PDF,
+    and previews, rasterizes, merges and signs PDFs.
+
+    Every request body is JSON with `"version": 1`. Binary content (images, PDFs) travels as
+    base64 or a `data:` URL. Failures answer with an RFC 9457 problem document whose `code` is
+    stable; see `docs/errors.md`.
+  license:
+    name: Apache-2.0 (this specification)
+    identifier: Apache-2.0
+servers:
+  - url: http://localhost:8080
+    description: A server you run yourself
+security:
+  - apiKey: []
+paths:
+  /v1/generate:
+    post:
+      operationId: generate
+      summary: Render a document to PDF
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version, layout]
+              properties:
+                version: { $ref: "#/components/schemas/Version" }
+                layout: { $ref: "./document.schema.json" }
+      responses:
+        "200":
+          description: The PDF.
+          headers:
+            x-request-id: { $ref: "#/components/headers/RequestId" }
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        default: { $ref: "#/components/responses/Problem" }
+  /v1/preview:
+    post:
+      operationId: preview
+      summary: Render a document and return the PDF with page images
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version, layout, options]
+              properties:
+                version: { $ref: "#/components/schemas/Version" }
+                layout: { $ref: "./document.schema.json" }
+                options: { $ref: "#/components/schemas/RasterOptions" }
+      responses:
+        "200":
+          description: The PDF as base64 and one PNG per page.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Preview" }
+        default: { $ref: "#/components/responses/Problem" }
+  /v1/draw:
+    post:
+      operationId: draw
+      summary: Draw a flow of text and images on fixed pages, optionally followed by PDFs
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version, flow]
+              properties:
+                version: { $ref: "#/components/schemas/Version" }
+                flow: { $ref: "./flow.schema.json" }
+                appendPdfs:
+                  type: array
+                  description: PDFs whose pages follow the drawn pages, unchanged.
+                  items: { $ref: "#/components/schemas/Base64" }
+      responses:
+        "200":
+          description: The PDF.
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        default: { $ref: "#/components/responses/Problem" }
+  /v1/merge:
+    post:
+      operationId: merge
+      summary: Join PDFs into one, in order
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version, pdfs]
+              properties:
+                version: { $ref: "#/components/schemas/Version" }
+                pdfs:
+                  type: array
+                  minItems: 1
+                  items: { $ref: "#/components/schemas/Base64" }
+      responses:
+        "200":
+          description: The merged PDF.
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        default: { $ref: "#/components/responses/Problem" }
+  /v1/rasterize:
+    post:
+      operationId: rasterize
+      summary: Turn a PDF's pages, or an image, into PNG images
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version, bytes, options]
+              properties:
+                version: { $ref: "#/components/schemas/Version" }
+                bytes: { $ref: "#/components/schemas/Base64" }
+                options: { $ref: "#/components/schemas/RasterOptions" }
+      responses:
+        "200":
+          description: One image per page.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Raster" }
+        default: { $ref: "#/components/responses/Problem" }
+  /v1/sign:
+    post:
+      operationId: sign
+      summary: Sign a PDF with the server's certificate (PAdES B-B)
+      description: Answers 501 `signing_not_configured` when the server has no certificate.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version, pdf, signature]
+              properties:
+                version: { $ref: "#/components/schemas/Version" }
+                pdf: { $ref: "#/components/schemas/Base64" }
+                signature:
+                  type: object
+                  additionalProperties: false
+                  required: [name, reason, signingTime]
+                  properties:
+                    name: { type: string, minLength: 1, maxLength: 300 }
+                    reason: { type: string, minLength: 1, maxLength: 300 }
+                    signingTime: { type: string, format: date-time }
+      responses:
+        "200":
+          description: The signed PDF.
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        default: { $ref: "#/components/responses/Problem" }
+  /v1/info:
+    get:
+      operationId: info
+      summary: What this server offers and its limits
+      security: []
+      responses:
+        "200":
+          description: Server capabilities.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Info" }
+  /health:
+    get:
+      operationId: health
+      summary: Liveness
+      security: []
+      responses:
+        "200":
+          description: The server is up.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { const: ok }
+                  version: { type: string }
+components:
+  securitySchemes:
+    apiKey:
+      type: http
+      scheme: bearer
+      description: |
+        `pj_sk_…` secret keys for servers; `pj_pk_…` publishable keys for browsers, accepted only
+        from the origins the key lists. A server configured with `PRESSJET_API_KEY` accepts that
+        one key as given.
+  headers:
+    RequestId:
+      description: Echoes a safe caller-provided id, or a new one. Present on every answer.
+      schema: { type: string }
+  schemas:
+    Version:
+      type: integer
+      const: 1
+    Base64:
+      type: string
+      description: Base64 (standard alphabet, padded) or a `data:<type>;base64,` URL.
+    RasterOptions:
+      type: object
+      additionalProperties: false
+      properties:
+        scale:
+          type: number
+          exclusiveMinimum: 0
+          maximum: 4
+          default: 1.25
+          description: Pixels per point.
+        maximumPages:
+          type: integer
+          minimum: 1
+          description: Rasterize only the first pages; `totalPages` still counts all of them.
+        maximumInputPixels:
+          type: integer
+          minimum: 1
+        mimeType:
+          type: string
+          enum: [application/pdf, image/png, image/jpeg, image/webp]
+          default: application/pdf
+          description: What `bytes` holds, for rasterize.
+        maximumImageDimension:
+          type: number
+          exclusiveMinimum: 0
+          maximum: 4096
+          default: 1600
+          description: For an image input, the longest side of the output.
+    PageImage:
+      type: object
+      required: [pageNumber, dataUrl, width, height]
+      properties:
+        pageNumber: { type: integer, minimum: 1 }
+        dataUrl: { type: string, description: "A data:image/png;base64, URL." }
+        width: { type: integer }
+        height: { type: integer }
+    Raster:
+      type: object
+      required: [totalPages, pages]
+      properties:
+        totalPages: { type: integer, minimum: 1 }
+        pages:
+          type: array
+          items: { $ref: "#/components/schemas/PageImage" }
+    Preview:
+      allOf:
+        - $ref: "#/components/schemas/Raster"
+        - type: object
+          required: [pdfBase64]
+          properties:
+            pdfBase64: { type: string }
+    Info:
+      type: object
+      properties:
+        name: { const: pressjet }
+        version: { type: string }
+        protocolVersion: { type: integer }
+        operations:
+          type: array
+          items: { type: string, enum: [generate, draw, merge, preview, rasterize, sign] }
+        fonts: { type: array, items: { type: string } }
+        pageSizes: { type: array, items: { type: string } }
+        limits:
+          type: object
+          properties:
+            maxPages: { type: integer }
+            maxNodes: { type: integer }
+            maxPixels: { type: integer }
+            maxRequestBytes: { type: integer }
+            maxResponseBytes: { type: integer }
+            timeoutMs: { type: integer }
+    Problem:
+      type: object
+      required: [type, title, status, code, requestId]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer }
+        code:
+          type: string
+          enum:
+            - unauthorized
+            - forbidden
+            - origin_not_allowed
+            - not_found
+            - method_not_allowed
+            - unsupported_media_type
+            - payload_too_large
+            - request_timeout
+            - rate_limited
+            - server_busy
+            - shutting_down
+            - signing_not_configured
+            - invalid_request
+            - invalid_document
+            - limit_exceeded
+            - render_timeout
+            - render_failed
+            - internal_error
+        detail:
+          type: string
+          description: For invalid requests and documents, what is wrong and where (a JSON Pointer).
+        requestId: { type: string }
+  responses:
+    Problem:
+      description: A refusal.
+      headers:
+        retry-after:
+          description: Seconds to wait, on 429 and 503.
+          schema: { type: integer }
+        ratelimit-limit:
+          schema: { type: integer }
+        ratelimit-remaining:
+          schema: { type: integer }
+        ratelimit-reset:
+          schema: { type: integer }
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }

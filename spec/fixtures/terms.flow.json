@@ -1,0 +1,47 @@
+{
+  "page": {
+    "width": 612,
+    "height": 792,
+    "margin": 48
+  },
+  "defaults": {
+    "size": 11,
+    "gap": 6
+  },
+  "title": "Terms",
+  "commands": [
+    {
+      "type": "text",
+      "text": "Terms of service",
+      "font": "bold",
+      "size": 16,
+      "gap": 12
+    },
+    {
+      "type": "text",
+      "text": "These terms apply to every order."
+    },
+    {
+      "type": "space",
+      "amount": 12
+    },
+    {
+      "type": "page"
+    },
+    {
+      "type": "text",
+      "text": "Second page"
+    }
+  ],
+  "footer": {
+    "text": "Page {pageNumber} of {totalPages}",
+    "x": 48,
+    "y": 24,
+    "size": 8,
+    "color": [
+      0.4,
+      0.4,
+      0.4
+    ]
+  }
+}

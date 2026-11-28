@@ -1,0 +1,7 @@
+Pressjet
+Copyright 2026 Tony Santana
+
+The engine embeds these fonts, each under the SIL Open Font License 1.1:
+- Archivo, Copyright 2020 The Archivo Project Authors (crates/pressjet-engine/fonts/OFL.txt)
+- Liberation Sans, Serif and Mono, Copyright Red Hat, Inc.
+  (crates/pressjet-engine/fonts/LIBERATION-COPYRIGHT.txt)

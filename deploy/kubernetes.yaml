@@ -1,0 +1,61 @@
+# Pressjet on Kubernetes: a Deployment, a Service and the key file as a Secret.
+# Create the secret from your key file first:
+#   kubectl create secret generic pressjet-keys --from-file=keys.json=deploy/keys.json
+# The server re-reads the key file when Kubernetes updates the mounted secret.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pressjet
+  labels: { app: pressjet }
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: pressjet }
+  template:
+    metadata:
+      labels: { app: pressjet }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: pressjet
+          image: ghcr.io/tonysantana1492/pressjet:latest
+          ports:
+            - containerPort: 8080
+          env:
+            - name: PRESSJET_API_KEYS_FILE
+              value: /keys/keys.json
+            - name: PRESSJET_WORKERS
+              value: "2"
+          volumeMounts:
+            - name: keys
+              mountPath: /keys
+              readOnly: true
+          resources:
+            requests: { cpu: "1", memory: 512Mi }
+            limits: { cpu: "2", memory: 1Gi }
+          readinessProbe:
+            httpGet: { path: /health, port: 8080 }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /health, port: 8080 }
+            periodSeconds: 15
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+      volumes:
+        - name: keys
+          secret:
+            secretName: pressjet-keys
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pressjet
+spec:
+  selector: { app: pressjet }
+  ports:
+    - port: 80
+      targetPort: 8080

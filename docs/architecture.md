@@ -1,0 +1,73 @@
+# Architecture
+
+```text
+ client ──HTTP──▶ pressjet serve ──frames over stdin/stdout──▶ pressjet worker (×N)
+                  │ keys, rate limits, CORS                    │ pressjet-engine
+                  │ admission queue, deadlines                 │ validate → layout → paginate → paint
+                  │ result cache, in-flight dedup              │ raster, merge, sign
+                  ▼                                            ▼
+             access log, metrics                         PDF / PNG bytes
+```
+
+## Crates
+
+- **`pressjet-engine`** is a library and pure computation: it reads no files, opens no sockets,
+  starts no threads. `pressjet_engine::run(operation, body, limits, signer)` takes a request body
+  and returns bytes or a refusal with a kind (request, document, limit). Fonts are compiled in.
+- **`pressjet-server`** builds the `pressjet` binary: the HTTP server, the worker pool, keys, rate
+  limits, metrics and the command line.
+
+## The server
+
+`src/server.rs` authenticates (`keys.rs`), applies the key's origin and operation rules, spends a
+rate-limit token (`limiter.rs`), checks the content type and admission bound, reads the body up to
+its limit and submits it to the pool. Every answer gets a request id, no-store caching, CORS
+headers when an allowed origin asked, and rate-limit headers when the key has a limit.
+
+`src/pool.rs` runs jobs. Each worker is the same binary in `worker` mode, started without the
+server's environment and with `RLIMIT_DATA` set. A job frame (`protocol.rs`) carries the operation,
+limits, body and, for sign jobs only, the signing identity; a result frame carries a status byte and
+the output or the refusal. A job past its deadline has its process killed and replaced, so a
+document that loops or exhausts memory can only end its own worker. Results are cached by
+`(key id, operation, body)` with a byte bound and a time to live, and identical requests in flight
+share one render.
+
+## The engine
+
+**Validation** (`layout/tree.rs`) checks the tree against closed sets of node kinds, properties and
+style keys, with bounds on numbers, strings, depth, nodes, pages and pixels, and builds a typed
+tree. A refusal names the failing place as a JSON Pointer.
+
+**Styles** (`layout/style.rs`) resolve units, shorthands and inheritance the way react-pdf does.
+
+**Layout** (`layout/engine.rs`) uses [Taffy](https://github.com/DioxusLabs/taffy) configured to
+behave like Yoga. Text (`layout/text.rs`) is shaped once with
+[rustybuzz](https://github.com/RazrFalcon/rustybuzz) and broken into lines once per width.
+
+**Pagination** (`layout/paginate.rs`) lays the remaining content out without a height limit, cuts it
+at the page bottom, lays the part above the cut out again at the real height, and continues with
+the rest. Done literally, every page would lay out everything still to come, and a document would
+cost time in proportion to the square of its length. Instead:
+
+- A pass lays out only what can decide the next cut. A long column leaves out children that start
+  more than a page and a content area below its top. This applies only to columns whose layout
+  cannot depend on what follows (sized by their content, children that neither grow nor have a set
+  basis, no negative margins, nothing anchored to their bottom, a settled width), and the pass then
+  checks that what it laid out reaches far enough; a pass that cannot prove it is repeated with
+  everything.
+- A cut is planned on the laid-out tree and then applied by moving nodes, so what follows the cut is
+  never copied.
+- Page-number text is filled in only where a pass lays it out.
+
+The result is the same layout node for node (the tests paginate both ways and compare every box and
+line), at about 2 ms per page at any length. Chromium's LayoutNG block fragmentation follows the
+same idea: lay content out once and resume each page where the last stopped.
+
+**Painting** (`layout/paint.rs`) writes the PDF with [Krilla](https://github.com/LaurenzV/krilla),
+embedding font subsets. No creation date is written, so output is deterministic.
+
+**Other operations.** `flow.rs` draws text and images top to bottom on fixed pages. `raster.rs`
+renders pages to PNG with [hayro](https://github.com/LaurenzV/hayro). `merge.rs` copies pages with
+everything they reference, untouched. `sign.rs` writes a PAdES B-B signature: a CMS SignedData
+(SHA-256, RSA PKCS#1 v1.5, content type, message digest and signing-certificate-v2 attributes) over
+every byte outside its placeholder.

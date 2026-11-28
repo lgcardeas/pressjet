@@ -1,0 +1,449 @@
+/**
+ * Types for the Pressjet document tree (`spec/document.schema.json`), the flow format
+ * (`spec/flow.schema.json`) and the HTTP answers (`spec/openapi.yaml`).
+ *
+ * @module
+ */
+
+/** A unit accepted after a number in a {@link Length}. */
+export type LengthUnit = "pt" | "in" | "mm" | "cm" | "px" | "rem" | "vw" | "vh" | "%";
+
+/**
+ * Points as a number, or a string: a number followed by `pt`, `in`, `mm`, `cm`, `px`, `rem`,
+ * `vw`, `vh` or `%`, or `"auto"`. Numbers range from -100000 to 100000.
+ */
+export type Length = number | "auto" | `${number}` | `${number}${LengthUnit}`;
+
+/** A CSS color: a name, `#rgb`, `#rrggbb`, `#rrggbbaa`, `rgb()`, `rgba()` or `hsl()`. */
+export type Color = string;
+
+/** A number, or a CSS shorthand string for properties that take several values. */
+export type NumberOrShorthand = number | string;
+
+/** A named font weight. */
+export type FontWeightName =
+  | "thin"
+  | "hairline"
+  | "ultralight"
+  | "extralight"
+  | "light"
+  | "normal"
+  | "medium"
+  | "semibold"
+  | "demibold"
+  | "bold"
+  | "ultrabold"
+  | "extrabold"
+  | "heavy"
+  | "black";
+
+/** A font weight: a number from 1 to 1000, or a name. */
+export type FontWeight = number | FontWeightName;
+
+/** The fonts every Pressjet server ships. */
+export type FontFamily = "Helvetica" | "Times-Roman" | "Courier" | "Archivo";
+
+/** The page sizes a page accepts. */
+export type PageSize = "LETTER" | "A4" | "LEGAL" | "A5";
+
+/**
+ * The style of a page, view, text or image. Every property is optional; the server refuses
+ * unknown ones. Layout follows flexbox; the default direction is `column`.
+ */
+export interface Style {
+  /** A number n means grow n, shrink 1, basis 0. Also `"auto"`, `"none"`, `"initial"` or `"<grow> <shrink> <basis>"`. */
+  flex?: NumberOrShorthand;
+  /** The main axis. Defaults to `"column"`. */
+  flexDirection?: "column" | "row" | "column-reverse" | "row-reverse";
+  /** Whether children wrap onto new lines. */
+  flexWrap?: "nowrap" | "wrap" | "wrap-reverse";
+  /** Overrides the parent's `alignItems` for this node. */
+  alignSelf?: "auto" | "flex-start" | "flex-end" | "center" | "stretch" | "baseline";
+  /** Alignment of children on the cross axis. */
+  alignItems?: "flex-start" | "flex-end" | "center" | "stretch" | "baseline";
+  /** Distribution of children on the main axis. */
+  justifyContent?: "flex-start" | "flex-end" | "center" | "space-between" | "space-around" | "space-evenly";
+  /** Row gap, optionally followed by the column gap (`"8 16"`). */
+  gap?: NumberOrShorthand;
+  /** Width. */
+  width?: Length;
+  /** Height. */
+  height?: Length;
+  /** Maximum width. */
+  maxWidth?: Length;
+  /** Maximum height. */
+  maxHeight?: Length;
+  /** Minimum width. */
+  minWidth?: Length;
+  /** Minimum height. */
+  minHeight?: Length;
+  /** Offset from the top, for positioned nodes. */
+  top?: Length;
+  /** Offset from the bottom, for positioned nodes. */
+  bottom?: Length;
+  /** Offset from the left, for positioned nodes. */
+  left?: Length;
+  /** Offset from the right, for positioned nodes. */
+  right?: Length;
+  /** Space inside the border: a number, or one to four lengths in CSS order (top, right, bottom, left). */
+  padding?: NumberOrShorthand;
+  /** Top and bottom padding. */
+  paddingVertical?: NumberOrShorthand;
+  /** Left and right padding. */
+  paddingHorizontal?: NumberOrShorthand;
+  /** Top padding. */
+  paddingTop?: Length;
+  /** Bottom padding. */
+  paddingBottom?: Length;
+  /** Left padding. */
+  paddingLeft?: Length;
+  /** Right padding. */
+  paddingRight?: Length;
+  /** Space outside the border: a number, or one to four lengths (which may be `auto`) in CSS order. */
+  margin?: NumberOrShorthand;
+  /** Top margin. */
+  marginTop?: Length;
+  /** Bottom margin. */
+  marginBottom?: Length;
+  /** Left margin. */
+  marginLeft?: Length;
+  /** Right margin. */
+  marginRight?: Length;
+  /** The font. Inherited by descendants. */
+  fontFamily?: FontFamily;
+  /** The font size. Inherited by descendants. */
+  fontSize?: Length;
+  /** The font weight. Inherited by descendants. */
+  fontWeight?: FontWeight;
+  /** Extra space between letters. */
+  letterSpacing?: Length;
+  /** A bare number multiplies the font size set in the same style; a length is an absolute height. */
+  lineHeight?: NumberOrShorthand;
+  /** Horizontal alignment of text lines. */
+  textAlign?: "left" | "right" | "center" | "justify";
+  /** The text color. Inherited by descendants. */
+  color?: Color;
+  /** The background color. */
+  backgroundColor?: Color;
+  /** `"absolute"` takes the node out of the flow and places it with `top`, `right`, `bottom` and `left`. */
+  position?: "relative" | "absolute";
+  /** Corner radius. */
+  borderRadius?: Length;
+  /** A width, or the shorthand `"<width> <style> <color>"`. */
+  borderWidth?: NumberOrShorthand;
+  /** The border color. */
+  borderColor?: Color;
+  /** The border style. */
+  borderStyle?: "solid" | "dashed" | "dotted";
+  /** Top border width. */
+  borderTopWidth?: Length;
+  /** Bottom border width. */
+  borderBottomWidth?: Length;
+  /** Top border color. */
+  borderTopColor?: Color;
+  /** Bottom border color. */
+  borderBottomColor?: Color;
+  /** How an image fills its box. */
+  objectFit?: "fill" | "contain" | "cover" | "none" | "scale-down";
+  /** Keywords (`left`, `center`, `right`, `top`, `bottom`) or lengths, horizontal then vertical. */
+  objectPosition?: string;
+  /** Opacity from 0 to 1. */
+  opacity?: number;
+}
+
+/** Properties of the {@link DocumentNode}. */
+export interface DocumentProperties {
+  /** The PDF title. */
+  title?: string;
+  /** The PDF author. */
+  author?: string;
+}
+
+/** Properties of a {@link PageNode}. */
+export interface PageProperties {
+  /** The page size. */
+  size?: PageSize;
+  /** The page style; inherited text properties apply to its content. */
+  style?: Style;
+}
+
+/** Properties shared by views, text and images. */
+export interface BoxProperties {
+  /** Repeat on every page the parent spans (headers, footers). */
+  fixed?: boolean;
+  /** `false` keeps the node on one page, moving it whole to the next. Defaults to `true`. */
+  wrap?: boolean;
+  /** Start this node on a new page. */
+  break?: boolean;
+  /** The node's style. */
+  style?: Style;
+}
+
+/** Properties of a {@link TextNode}. */
+export interface TextProperties extends BoxProperties {
+  /** Replaces the children with this template; `{pageNumber}` and `{totalPages}` are filled in. */
+  pageNumberText?: string;
+}
+
+/** Properties of an {@link ImageNode}. */
+export interface ImageProperties extends BoxProperties {
+  /** PNG or JPEG bytes as base64, or a `data:` URL. Never fetched from a network. */
+  src: string;
+}
+
+/** The root of a document: one or more pages. */
+export interface DocumentNode {
+  /** The node kind. */
+  type: "document";
+  /** Document metadata. */
+  properties: DocumentProperties;
+  /** The pages. */
+  children: PageNode[];
+}
+
+/** A page template. Content that does not fit continues on new pages of the same size and style. */
+export interface PageNode {
+  /** The node kind. */
+  type: "page";
+  /** Page size and style. */
+  properties: PageProperties;
+  /** The page content. */
+  children: BlockNode[];
+}
+
+/** A flexbox container, like a `div`. */
+export interface ViewNode {
+  /** The node kind. */
+  type: "view";
+  /** Layout and pagination properties. */
+  properties: BoxProperties;
+  /** The view content. */
+  children: BlockNode[];
+}
+
+/** A paragraph. Strings are its text; nested text nodes are spans with their own style. */
+export interface TextNode {
+  /** The node kind. */
+  type: "text";
+  /** Layout, pagination and page-number properties. */
+  properties: TextProperties;
+  /** The text, spans and inline images. */
+  children: InlineNode[];
+}
+
+/** A raster image. Never split across pages. */
+export interface ImageNode {
+  /** The node kind. */
+  type: "image";
+  /** The image source and style. */
+  properties: ImageProperties;
+  /** Always empty. */
+  children: [];
+}
+
+/** A node that can sit inside a page or a view. */
+export type BlockNode = ViewNode | TextNode | ImageNode;
+
+/** A child of a text node. */
+export type InlineNode = string | TextNode | ImageNode;
+
+/** Any node of the document tree. */
+export type PressjetNode = DocumentNode | PageNode | ViewNode | TextNode | ImageNode;
+
+/** Binary input: bytes, or a string that is already base64 or a `data:` URL (sent unchanged). */
+export type BinaryInput = Uint8Array | ArrayBuffer | string;
+
+/** Red, green and blue from 0 to 1. */
+export type FlowColor = [number, number, number];
+
+/** The fixed page every flow command is drawn on. */
+export interface FlowPage {
+  /** Width in points. */
+  width: number;
+  /** Height in points. */
+  height: number;
+  /** Points on every side. */
+  margin: number;
+}
+
+/** Defaults for flow text commands. */
+export interface FlowDefaults {
+  /** Font size in points. */
+  size: number;
+  /** Space after each text command. */
+  gap: number;
+  /** Text color. */
+  color?: FlowColor;
+  /** Move a text command whole to the next page instead of splitting it. */
+  keepTogether?: boolean;
+}
+
+/** Draws wrapped text. */
+export interface FlowTextCommand {
+  /** The command kind. */
+  type: "text";
+  /** The text. */
+  text: string;
+  /** The font variant. */
+  font?: "regular" | "bold";
+  /** Font size. */
+  size?: number;
+  /** Space after. */
+  gap?: number;
+}
+
+/** `space` moves down; `reserve` starts a new page unless this much room is left. */
+export interface FlowSpaceCommand {
+  /** The command kind. */
+  type: "space" | "reserve";
+  /** Points. */
+  amount: number;
+}
+
+/** Starts a new page. */
+export interface FlowPageCommand {
+  /** The command kind. */
+  type: "page";
+}
+
+/** Draws an image. */
+export interface FlowImageCommand {
+  /** The command kind. */
+  type: "image";
+  /** PNG or JPEG as base64 or a `data:` URL. */
+  src: string;
+  /** Maximum height in points. */
+  maximumHeight?: number;
+  /** Space before. */
+  gapBefore?: number;
+  /** Space after. */
+  gapAfter?: number;
+}
+
+/** One flow command. */
+export type FlowCommand = FlowTextCommand | FlowSpaceCommand | FlowPageCommand | FlowImageCommand;
+
+/** Drawn on every page; `{pageNumber}` and `{totalPages}` are filled in. */
+export interface FlowFooter {
+  /** The template. */
+  text: string;
+  /** Points from the left. */
+  x: number;
+  /** Points from the bottom. */
+  y: number;
+  /** Font size. */
+  size: number;
+  /** Text color. */
+  color: FlowColor;
+}
+
+/**
+ * Commands drawn top to bottom on fixed pages: long plain text such as terms or logs, without a
+ * layout tree. Text wraps and pages break automatically.
+ */
+export interface Flow {
+  /** The page. */
+  page: FlowPage;
+  /** Text defaults. */
+  defaults: FlowDefaults;
+  /** The commands, in order. */
+  commands: FlowCommand[];
+  /** The PDF title. */
+  title?: string;
+  /** RFC 3339 creation date. */
+  creationDate?: string;
+  /** A footer on every page. */
+  footer?: FlowFooter;
+}
+
+/** Options for page images, used by preview and rasterize. */
+export interface RasterOptions {
+  /** Pixels per point, above 0 and up to 4. Server default 1.25. */
+  scale?: number | undefined;
+  /** Rasterize only the first pages; `totalPages` still counts all of them. */
+  maximumPages?: number | undefined;
+  /** Refuse inputs with more pixels than this. */
+  maximumInputPixels?: number | undefined;
+  /** What the rasterize input holds. Server default `application/pdf`. */
+  mimeType?: "application/pdf" | "image/png" | "image/jpeg" | "image/webp" | undefined;
+  /** For an image input, the longest side of the output, up to 4096. Server default 1600. */
+  maximumImageDimension?: number | undefined;
+}
+
+/** One page image. */
+export interface PageImage {
+  /** The page, from 1. */
+  pageNumber: number;
+  /** Width in pixels. */
+  width: number;
+  /** Height in pixels. */
+  height: number;
+  /** The PNG bytes. */
+  png: Uint8Array;
+}
+
+/** The answer of rasterize. */
+export interface RasterResult {
+  /** Pages in the input, even when fewer were rasterized. */
+  totalPages: number;
+  /** The page images. */
+  pages: PageImage[];
+}
+
+/** The answer of preview: the PDF and its page images. */
+export interface PreviewResult extends RasterResult {
+  /** The PDF bytes. */
+  pdf: Uint8Array;
+}
+
+/** The server's limits, as reported by {@link ServerInfo}. */
+export interface ServerLimits {
+  /** Maximum pages per document. */
+  maxPages?: number;
+  /** Maximum nodes per document. */
+  maxNodes?: number;
+  /** Maximum pixels per image. */
+  maxPixels?: number;
+  /** Maximum request body size. */
+  maxRequestBytes?: number;
+  /** Maximum response body size. */
+  maxResponseBytes?: number;
+  /** Render timeout in milliseconds. */
+  timeoutMs?: number;
+}
+
+/** What a server offers and its limits. */
+export interface ServerInfo {
+  /** Always `"pressjet"`. */
+  name?: string;
+  /** The server version. */
+  version?: string;
+  /** The protocol version requests use. */
+  protocolVersion?: number;
+  /** The operations enabled on this server. */
+  operations?: string[];
+  /** The fonts available. */
+  fonts?: string[];
+  /** The page sizes available. */
+  pageSizes?: string[];
+  /** The server limits. */
+  limits?: ServerLimits;
+}
+
+/** The answer of health. */
+export interface HealthResult {
+  /** `"ok"` when the server is up. */
+  status: string;
+  /** The server version. */
+  version: string;
+}
+
+/** The signature applied by sign. */
+export interface SignatureOptions {
+  /** The signer's name, 1 to 300 characters. */
+  name: string;
+  /** Why the document is signed, 1 to 300 characters. */
+  reason: string;
+  /** When it was signed. A `Date` is sent as RFC 3339 in UTC; a string is sent unchanged. */
+  signingTime: Date | string;
+}

@@ -1,0 +1,940 @@
+//! Pagination: cutting a page that grew past its height into as many pages as it needs.
+//!
+//! The rules are react-pdf's. The remaining content is laid out with no height limit, its
+//! children are cut at the bottom of the page, the part above the cut is laid out again at the
+//! real page height, and the rest becomes the next page. `fixed` nodes repeat on every page,
+//! `break` starts a new page, `wrap: false` keeps a node whole, and text keeps at least two lines
+//! on each side of a cut. One rule goes further than react-pdf: a row whose cells would be torn
+//! apart, some staying and some moving, moves whole to the next page when it fits there.
+//!
+//! The work per page is bounded by the page, not by what is left, so a document costs time in
+//! proportion to its length:
+//!
+//! - Each pass over the remaining content lays out only what can decide the next cut
+//!   ([`Reach::NextCut`]): long columns stop a page and a content area below the cut.
+//! - A cut is first decided on the laid-out tree ([`plan_cut`]) and then carried out by moving
+//!   nodes ([`apply_plan`]): what stays moves onto the page, what follows keeps its place, and
+//!   nothing is copied except the nodes that repeat.
+//! - A paragraph is shaped once and broken once per width, whichever page it lands on.
+
+use std::collections::VecDeque;
+
+use crate::layout::engine::{layout_page, layout_remaining, Reach};
+use crate::layout::style::{Length, BOTTOM, BOTTOM_LEFT, BOTTOM_RIGHT, TOP, TOP_LEFT, TOP_RIGHT};
+use crate::layout::tree::{Kind, Node, PageSource};
+
+/// Keeps a node from being cut by a rounding error.
+const SAFETY_THRESHOLD: f32 = 0.001;
+const WIDOWS: usize = 2;
+const ORPHANS: usize = 2;
+
+/// What happens to one child of a column at a cut.
+enum Fate {
+    /// It stays on this page.
+    Stays,
+    /// It is `fixed`: a copy stays and it moves on to repeat on the next page.
+    Repeats,
+    /// It moves on whole. `rearmed` when a break rule pushed it, which it then no longer applies.
+    MovesOn { rearmed: bool },
+    /// It is cut in two.
+    Cut(Cut),
+}
+
+enum Cut {
+    /// The first `kept` lines stay.
+    Text { kept: usize },
+    /// The view's own children are cut `available` points below its top.
+    View { available: f32, plan: Plan },
+}
+
+/// The cut of one list of children: a fate for each child up to where the cut was decided.
+/// Every later child moves on as it is.
+#[derive(Default)]
+struct Plan {
+    fates: Vec<Fate>,
+    /// Indices of later `fixed` children whose copies also stay on this page.
+    repeated_after: Vec<usize>,
+}
+
+impl Plan {
+    /// Whether nothing of the list stays on this page.
+    fn keeps_nothing(&self) -> bool {
+        self.repeated_after.is_empty()
+            && self.fates.iter().all(|fate| matches!(fate, Fate::MovesOn { .. }))
+    }
+}
+
+fn line_top(node: &Node, index: usize) -> f32 {
+    let Some(first) = node.lines.first() else { return 0.0 };
+
+    match node.lines.get(index) {
+        Some(line) => line.y - first.y,
+        None => node.lines.last().map_or(0.0, |last| last.y - first.y + last.height),
+    }
+}
+
+/// The number of lines that stay on the current page.
+fn line_break(node: &Node, height: f32) -> usize {
+    let count = node.lines.len();
+    let available = height - node.frame.top;
+
+    let sliced = (0..count)
+        .find(|index| line_top(node, *index) + node.lines[*index].height > available)
+        .unwrap_or(count);
+
+    if sliced == 0 {
+        0
+    } else if count < ORPHANS {
+        count
+    } else if sliced < ORPHANS || count < ORPHANS + WIDOWS {
+        0
+    } else if count == ORPHANS + WIDOWS {
+        ORPHANS
+    } else if count - sliced < WIDOWS {
+        count - WIDOWS
+    } else {
+        sliced
+    }
+}
+
+/// The part of a cut node that stays loses its bottom edge; the part that moves loses its top.
+fn open_bottom(node: &mut Node) {
+    node.style.margin[BOTTOM] = Length::ZERO;
+    node.style.padding[BOTTOM] = Length::ZERO;
+    node.style.border_width[BOTTOM] = 0.0;
+    node.style.radius[BOTTOM_LEFT] = Length::ZERO;
+    node.style.radius[BOTTOM_RIGHT] = Length::ZERO;
+}
+
+fn open_top(node: &mut Node) {
+    node.style.margin[TOP] = Length::ZERO;
+    node.style.padding[TOP] = Length::ZERO;
+    node.style.border_width[TOP] = 0.0;
+    node.style.radius[TOP_LEFT] = Length::ZERO;
+    node.style.radius[TOP_RIGHT] = Length::ZERO;
+    node.frame.top = 0.0;
+    // Its size is no longer the one its frame records.
+    node.measured = false;
+}
+
+fn has_content(node: &Node) -> bool {
+    match node.kind {
+        Kind::Text => !node.lines.is_empty(),
+        Kind::Image => true,
+        _ => {
+            node.children.is_empty()
+                || node.children.iter().any(|child| child.is_fixed() || has_content(child))
+        }
+    }
+}
+
+/// Whether the part of `node` that a cut keeps on this page has content.
+fn kept_has_content(node: &Node, cut: &Cut) -> bool {
+    match cut {
+        Cut::Text { kept } => *kept > 0,
+        Cut::View { plan, .. } => {
+            plan.keeps_nothing()
+                || !plan.repeated_after.is_empty()
+                || plan.fates.iter().zip(&node.children).any(|(fate, child)| match fate {
+                    Fate::Stays => child.is_fixed() || has_content(child),
+                    Fate::Repeats => true,
+                    Fate::Cut(cut) => kept_has_content(child, cut),
+                    Fate::MovesOn { .. } => false,
+                })
+        }
+    }
+}
+
+/// A row is torn when, after the cut, a cell with content keeps none of it on this page while
+/// another cell does.
+fn tears_row(row: &Node, cut: &Cut) -> bool {
+    let Cut::View { plan, .. } = cut else { return false };
+
+    if !row.style.is_row() {
+        return false;
+    }
+
+    let flows = |node: &Node| !node.is_fixed() && !node.style.absolute;
+    let cells = row.children.iter().filter(|cell| flows(cell) && has_content(cell)).count();
+
+    let staying = plan
+        .fates
+        .iter()
+        .zip(&row.children)
+        .filter(|(fate, cell)| {
+            flows(cell)
+                && match fate {
+                    Fate::Stays => has_content(cell),
+                    Fate::Cut(cut) => kept_has_content(cell, cut),
+                    Fate::Repeats | Fate::MovesOn { .. } => false,
+                }
+        })
+        .count();
+
+    staying > 0 && staying < cells
+}
+
+/// Whether the node, though it fits, should start the next page. `furthest_after` is the lowest
+/// point any later child without a `fixed` property reaches.
+fn should_break(
+    child: &Node,
+    furthest_after: Option<f32>,
+    height: f32,
+    page_has_flow: bool,
+) -> bool {
+    if child.fixed.is_some() {
+        return false;
+    }
+
+    let bottom = child.frame.top + child.frame.height;
+    let should_split = height < bottom;
+    let own_end = bottom + child.frame.margin_bottom;
+    let end_of_presence = furthest_after.map_or(own_end, |end| end.min(own_end));
+
+    child.page_break
+        || (should_split && !child.wrap)
+        || (!should_split && end_of_presence > height && page_has_flow)
+}
+
+fn plan_split(child: &Node, height: f32, content_area: f32) -> Cut {
+    match child.kind {
+        Kind::Text => Cut::Text { kept: line_break(child, height) },
+        _ => {
+            let available = height - child.frame.top;
+            let plan = plan_cut(available, content_area, &child.children, child.window_end);
+
+            Cut::View { available, plan }
+        }
+    }
+}
+
+/// Decides how `height` points of a list of children divide between this page and the next.
+/// Children from `window_end` on were left out of the last pass: they start well below the cut,
+/// so they move on untouched and reach further than anything the cut compares them with.
+fn plan_cut(height: f32, content_area: f32, nodes: &VecDeque<Node>, window_end: usize) -> Plan {
+    let end = window_end.min(nodes.len());
+    let mut plan = Plan::default();
+
+    // The lowest point reached by the children after each one, among those without `fixed`.
+    let mut furthest_after = vec![None; end + 1];
+
+    if end < nodes.len() {
+        furthest_after[end] = Some(f32::INFINITY);
+    }
+
+    for index in (0..end).rev() {
+        let node = &nodes[index];
+        let reach = node.frame.top + node.frame.height;
+        let own = if node.fixed.is_none() { Some(reach) } else { None };
+
+        furthest_after[index] = match (furthest_after[index + 1], own) {
+            (Some(after), Some(own)) => Some(after.max(own)),
+            (after, own) => after.or(own),
+        };
+    }
+
+    let repeated_from = |start: usize| -> Vec<usize> {
+        (start..end).filter(|index| nodes[*index].is_fixed()).collect()
+    };
+
+    // Overlays (fixed and absolute) sit first for layout but were written elsewhere; a node too
+    // tall for any page keeps only those written before it, as in the written order.
+    let is_overlay = |node: &Node| node.is_fixed() && node.style.absolute;
+    let mut page_has_flow = false;
+
+    for (index, child) in nodes.iter().enumerate().take(end) {
+        let top = child.frame.top;
+        let node_height = child.frame.height;
+
+        if child.is_fixed() {
+            plan.fates.push(Fate::Repeats);
+
+            continue;
+        }
+
+        if height <= top {
+            plan.fates.push(Fate::MovesOn { rearmed: false });
+
+            continue;
+        }
+
+        if node_height > content_area && !child.wrap {
+            // It can neither be cut nor fit on any page: it stays and overflows. Only the
+            // repeated nodes written before it are on this page.
+            plan.fates.push(Fate::Stays);
+
+            for (fate, overlay) in plan.fates.iter_mut().zip(nodes) {
+                if is_overlay(overlay) && overlay.paint_index > child.paint_index {
+                    *fate = Fate::MovesOn { rearmed: false };
+                }
+            }
+
+            return plan;
+        }
+
+        if should_break(child, furthest_after[index + 1], height, page_has_flow) {
+            plan.fates.push(Fate::MovesOn { rearmed: true });
+            plan.repeated_after = repeated_from(index + 1);
+
+            return plan;
+        }
+
+        if height + SAFETY_THRESHOLD < top + node_height {
+            let cut = plan_split(child, height, content_area);
+
+            let emptied = !child.children.is_empty()
+                && matches!(&cut, Cut::View { plan, .. } if plan.keeps_nothing());
+
+            let fits_next_page = node_height <= content_area;
+            let torn = tears_row(child, &cut) && fits_next_page && page_has_flow;
+
+            if emptied || torn {
+                // A node that would leave nothing of itself here stays and overflows when nothing
+                // else flows on this page: moving it on would give the same page again, because
+                // the repeated nodes come along.
+                let fate = if !page_has_flow && !torn {
+                    Fate::Stays
+                } else {
+                    Fate::MovesOn { rearmed: false }
+                };
+
+                plan.fates.push(fate);
+                plan.repeated_after = repeated_from(index + 1);
+
+                return plan;
+            }
+
+            plan.fates.push(Fate::Cut(cut));
+            page_has_flow = true;
+
+            continue;
+        }
+
+        plan.fates.push(Fate::Stays);
+        page_has_flow = true;
+    }
+
+    plan
+}
+
+/// Carries a cut out on a text node: the kept lines stay, the rest move on.
+fn cut_text(mut node: Node, kept: usize) -> (Node, Node) {
+    let kept_height = line_top(&node, kept);
+    let mut staying = node.clone();
+
+    open_bottom(&mut staying);
+    staying.frame.height = kept_height;
+    staying.lines.truncate(kept);
+    staying.lines_kept = true;
+
+    open_top(&mut node);
+    node.frame.height -= kept_height;
+    node.lines.drain(..kept);
+    node.lines_kept = true;
+
+    // The moved lines start again at the top of their box.
+    let offset = node.lines.first().map_or(0.0, |line| line.y);
+
+    for line in &mut node.lines {
+        line.y -= offset;
+    }
+
+    (staying, node)
+}
+
+/// Carries a cut out on a view: its children divide by their own plan.
+fn cut_view(mut node: Node, available: f32, plan: Plan) -> (Node, Node) {
+    let children = std::mem::take(&mut node.children);
+    let had_height = node.style.height.is_some();
+    let remaining = node.frame.height - available;
+    let mut staying = node.clone();
+
+    open_bottom(&mut staying);
+    staying.style.height = Some(Length::Points(available));
+    open_top(&mut node);
+
+    if had_height && remaining != 0.0 {
+        node.style.height = Some(Length::Points(remaining));
+    }
+
+    let (kept, moving) = apply_plan(children, plan);
+
+    staying.children = kept;
+    node.children = moving;
+
+    (staying, node)
+}
+
+/// Divides a list of children as planned: what stays, and what the next page starts with.
+fn apply_plan(mut rest: VecDeque<Node>, plan: Plan) -> (VecDeque<Node>, VecDeque<Node>) {
+    let decided = plan.fates.len();
+    let mut staying = VecDeque::new();
+    let mut moving = Vec::new();
+
+    for fate in plan.fates {
+        let Some(mut child) = rest.pop_front() else { break };
+
+        match fate {
+            Fate::Stays => staying.push_back(child),
+            Fate::Repeats => {
+                staying.push_back(child.clone());
+                moving.push(child);
+            }
+            Fate::MovesOn { rearmed } => {
+                if rearmed {
+                    child.wrap = true;
+                    child.page_break = false;
+                }
+
+                moving.push(child);
+            }
+            Fate::Cut(Cut::Text { kept }) => {
+                let (kept, rest) = cut_text(child, kept);
+
+                staying.push_back(kept);
+                moving.push(rest);
+            }
+            Fate::Cut(Cut::View { available, plan }) => {
+                let (kept, rest) = cut_view(child, available, plan);
+
+                staying.push_back(kept);
+                moving.push(rest);
+            }
+        }
+    }
+
+    for index in plan.repeated_after {
+        staying.push_back(rest[index - decided].clone());
+    }
+
+    // What moves on goes before the children nobody looked at, in the order it had.
+    for node in moving.into_iter().rev() {
+        rest.push_front(node);
+    }
+
+    (staying, rest)
+}
+
+pub struct LaidPage {
+    pub width: f32,
+    pub height: f32,
+    pub node: Node,
+}
+
+/// Lays out one source page and returns the pages it becomes.
+pub fn paginate(
+    source: PageSource,
+    first_page_number: usize,
+    maximum_pages: usize,
+) -> Result<Vec<LaidPage>, String> {
+    paginate_with(source, first_page_number, maximum_pages, Reach::NextCut)
+}
+
+pub(crate) fn paginate_with(
+    source: PageSource,
+    first_page_number: usize,
+    maximum_pages: usize,
+    reach: Reach,
+) -> Result<Vec<LaidPage>, String> {
+    let PageSource { width, height, node } = source;
+    let mut pages = Vec::new();
+    let mut pending = Some(node);
+
+    while let Some(mut page) = pending.take() {
+        if pages.len() >= maximum_pages {
+            return Err("PDF page budget exceeded".into());
+        }
+
+        let page_number = first_page_number + pages.len();
+
+        if !page.wrap {
+            page.resolve_page_numbers(page_number, page_number, false);
+            layout_page(&mut page, width, height, Some(height))?;
+            pages.push(LaidPage { width, height, node: page });
+
+            break;
+        }
+
+        // Page-number text is measured with the number it will carry; the total is not known yet.
+        layout_remaining(&mut page, width, height, page_number, reach)?;
+
+        let padding_top = page.frame.padding[TOP];
+        let padding_bottom = page.frame.padding[BOTTOM];
+        let wrap_area = height - padding_bottom;
+        let content_area = height - padding_bottom - padding_top;
+        let children = std::mem::take(&mut page.children);
+        let plan = plan_cut(wrap_area, content_area, &children, page.window_end);
+        let (staying, moving) = apply_plan(children, plan);
+        let mut current = page.clone();
+
+        current.children = staying;
+        layout_page(&mut current, width, height, Some(height))?;
+        pages.push(LaidPage { width, height, node: current });
+
+        if !moving.is_empty() && !moving.iter().all(Node::is_fixed) {
+            page.children = moving;
+            pending = Some(page);
+        }
+    }
+
+    Ok(pages)
+}
+
+/// Fills in the final page numbers and lays the affected pages out once more.
+pub fn number_pages(pages: &mut [LaidPage]) -> Result<(), String> {
+    let total = pages.len();
+
+    for (index, page) in pages.iter_mut().enumerate() {
+        if page.node.resolve_page_numbers(index + 1, total, false) {
+            layout_page(&mut page.node, page.width, page.height, Some(page.height))?;
+        }
+    }
+
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{json, Value};
+
+    use super::{number_pages, paginate, paginate_with, LaidPage};
+    use crate::layout::engine::Reach;
+    use crate::layout::tree::{build, Kind, Node};
+    use crate::limits::Limits;
+
+    const LIMITS: Limits = Limits {
+        maximum_pages: 40,
+        maximum_pixels: 1_000_000,
+        maximum_nodes: 5_000,
+        maximum_response_bytes: 1 << 24,
+    };
+
+    fn node(kind: &str, properties: Value, children: Vec<Value>) -> Value {
+        json!({ "type": kind, "properties": properties, "children": children })
+    }
+
+    fn text(content: &str) -> Value {
+        node("text", json!({ "style": { "fontSize": 10 } }), vec![json!(content)])
+    }
+
+    /// A LETTER page with 32 points of padding: 728 points of content, cut at 760.
+    fn pages(children: Vec<Value>) -> Vec<LaidPage> {
+        let page = node("page", json!({ "size": "LETTER", "style": { "padding": 32 } }), children);
+        let document =
+            build(Some(&node("document", json!({}), vec![page])), &LIMITS).expect("a valid layout");
+        let source = document.pages.into_iter().next().expect("one page");
+
+        paginate(source, 1, LIMITS.maximum_pages).expect("pagination")
+    }
+
+    fn filler(height: f32) -> Value {
+        node("view", json!({ "style": { "height": height } }), vec![])
+    }
+
+    /// Everything a page shows: every node's kind and box, and every line's place and text.
+    fn fingerprint(pages: &[LaidPage]) -> Vec<String> {
+        fn walk(node: &Node, out: &mut Vec<String>) {
+            let frame = &node.frame;
+
+            out.push(format!(
+                "{:?} {} {} {} {} {:?} {:?}",
+                node.kind,
+                frame.left,
+                frame.top,
+                frame.width,
+                frame.height,
+                frame.padding,
+                frame.border
+            ));
+
+            for line in &node.lines {
+                out.push(format!(
+                    "  line {} {} {} {} {:?}",
+                    line.x, line.y, line.width, line.height, line.glyphs
+                ));
+            }
+
+            if let Some(text) = &node.text {
+                out.push(format!(
+                    "  text {:?}",
+                    text.spans.iter().map(|span| span.text.as_str()).collect::<Vec<_>>()
+                ));
+            }
+
+            for child in &node.children {
+                walk(child, out);
+            }
+        }
+
+        let mut out = Vec::new();
+
+        for (index, page) in pages.iter().enumerate() {
+            out.push(format!("page {index}"));
+            walk(&page.node, &mut out);
+        }
+
+        out
+    }
+
+    /// Paginates with both reaches and requires the same pages, node for node.
+    fn same_with_both_reaches(page_style: Value, children: Vec<Value>) -> usize {
+        let render = |reach: Reach| {
+            let page =
+                node("page", json!({ "size": "LETTER", "style": page_style }), children.clone());
+            let document = build(Some(&node("document", json!({}), vec![page])), &LIMITS)
+                .expect("a valid layout");
+            let source = document.pages.into_iter().next().expect("one page");
+            let mut pages =
+                paginate_with(source, 1, LIMITS.maximum_pages, reach).expect("pagination");
+
+            number_pages(&mut pages).expect("numbering");
+
+            fingerprint(&pages)
+        };
+
+        let (windowed, complete) = (render(Reach::NextCut), render(Reach::Everything));
+
+        assert_eq!(windowed.len(), complete.len());
+
+        for (line, (left, right)) in windowed.iter().zip(&complete).enumerate() {
+            assert_eq!(left, right, "first difference at fingerprint line {line}");
+        }
+
+        windowed.iter().filter(|line| line.starts_with("page ")).count()
+    }
+
+    fn lorem(index: usize) -> String {
+        format!("Item {index} carries a description long enough to wrap onto a second line in a narrow cell. ").repeat(1 + index % 3)
+    }
+
+    fn row(index: usize) -> Value {
+        node(
+            "view",
+            json!({ "style": { "flexDirection": "row", "paddingVertical": 4, "borderBottomWidth": 1 } }),
+            vec![
+                node(
+                    "text",
+                    json!({ "style": { "flex": 5, "fontSize": 9 } }),
+                    vec![json!(lorem(index))],
+                ),
+                node(
+                    "text",
+                    json!({ "style": { "flex": 2, "fontSize": 9, "textAlign": "right", "paddingTop": (index % 5) * 3 } }),
+                    vec![json!(format!("${index}.00"))],
+                ),
+            ],
+        )
+    }
+
+    fn footer() -> Value {
+        node(
+            "text",
+            json!({ "fixed": true, "pageNumberText": "Page {pageNumber} of {totalPages}", "style": { "position": "absolute", "bottom": 12, "left": 32, "fontSize": 8 } }),
+            vec![],
+        )
+    }
+
+    #[test]
+    fn leaving_out_the_tail_of_long_columns_changes_no_page() {
+        let padded = json!({ "padding": 32, "fontFamily": "Archivo" });
+        let table = |rows: usize| {
+            node(
+                "view",
+                json!({ "style": { "marginBottom": 8, "gap": 2 } }),
+                (0..rows).map(row).collect(),
+            )
+        };
+
+        // A long table inside the page, with a repeated header and a numbered footer.
+        let header = node(
+            "view",
+            json!({ "fixed": true, "style": { "height": 18, "marginBottom": 6 } }),
+            vec![text("Header")],
+        );
+        let pages = same_with_both_reaches(
+            padded.clone(),
+            vec![header, text("Title"), table(160), text("Totals"), footer()],
+        );
+
+        assert!(pages > 6);
+
+        // Rows straight under the page, unbreakable blocks and forced breaks among them.
+        let mut mixed: Vec<Value> = (0..150).map(row).collect();
+
+        for index in (0..150).step_by(13) {
+            mixed[index] = node(
+                "view",
+                json!({ "wrap": false, "break": index % 39 == 0, "style": { "padding": 6 } }),
+                vec![text(&lorem(index)), text(&lorem(index + 1))],
+            );
+        }
+
+        mixed.push(footer());
+        assert!(same_with_both_reaches(padded.clone(), mixed) > 4);
+
+        // Tables nested in bordered boxes, and paragraphs that split across pages.
+        let nested = node(
+            "view",
+            json!({ "style": { "padding": 8, "borderWidth": 1 } }),
+            vec![node("view", json!({ "style": { "gap": 3 } }), (0..120).map(row).collect())],
+        );
+        let paragraphs: Vec<Value> = (0..40)
+            .map(|index| {
+                node(
+                    "text",
+                    json!({ "style": { "marginBottom": 6, "lineHeight": 1.4 } }),
+                    vec![json!(lorem(index).repeat(6))],
+                )
+            })
+            .collect();
+
+        assert!(
+            same_with_both_reaches(
+                padded.clone(),
+                vec![nested, node("view", json!({}), paragraphs)]
+            ) > 4
+        );
+    }
+
+    #[test]
+    fn a_footer_written_last_leaves_the_page_windowed_and_painted_last() {
+        let footer = node(
+            "text",
+            json!({ "fixed": true, "pageNumberText": "{pageNumber}/{totalPages}", "style": { "position": "absolute", "bottom": 12, "left": 32, "fontSize": 8 } }),
+            vec![],
+        );
+        let mut children: Vec<Value> = (0..300).map(row).collect();
+
+        children.push(footer);
+
+        let page =
+            node("page", json!({ "size": "LETTER", "style": { "padding": 32 } }), children.clone());
+        let document =
+            build(Some(&node("document", json!({}), vec![page])), &LIMITS).expect("a valid layout");
+        let root = &document.pages[0].node;
+
+        // Layout keeps the footer first; painting still finds it last.
+        assert!(root.children[0].is_fixed());
+        assert_eq!(root.children[0].paint_index, 300);
+        assert_eq!(root.children[1].paint_index, 0);
+        assert!(same_with_both_reaches(json!({ "padding": 32 }), children) > 5);
+    }
+
+    /// A footer that repeats as an overlay, written wherever the test puts it.
+    fn overlay() -> Value {
+        node(
+            "view",
+            json!({ "fixed": true, "style": { "position": "absolute", "bottom": 12, "left": 32, "width": 40, "height": 4 } }),
+            vec![],
+        )
+    }
+
+    #[test]
+    fn repeated_nodes_never_push_a_block_onto_an_identical_page() {
+        // A block that empties its column at the cut stays on the page when nothing else flows
+        // there, wherever the repeated nodes were written.
+        let block = node(
+            "view",
+            json!({ "style": { "paddingTop": 40 } }),
+            vec![node("view", json!({ "wrap": false, "style": { "height": 700 } }), vec![])],
+        );
+
+        assert_eq!(pages(vec![block.clone(), overlay()]).len(), 1);
+        assert_eq!(pages(vec![overlay(), block.clone()]).len(), 1);
+
+        // The same with a header in the flow: moving the block on would repeat this page forever.
+        let header = node("view", json!({ "fixed": true, "style": { "height": 20 } }), vec![]);
+
+        assert_eq!(pages(vec![header, block]).len(), 1);
+
+        // A node too tall for any page keeps only what was written before it.
+        let tall = node("view", json!({ "wrap": false, "style": { "height": 900 } }), vec![]);
+        let laid = pages(vec![tall.clone(), text("after"), overlay()]);
+
+        assert_eq!(laid.len(), 2);
+        assert_eq!(laid[0].node.children.len(), 1);
+        assert_eq!(laid[1].node.children.len(), 2);
+        assert_eq!(pages(vec![overlay(), tall, text("after")])[0].node.children.len(), 2);
+    }
+
+    #[test]
+    fn columns_whose_layout_depends_on_their_tail_are_laid_out_whole() {
+        let padded = json!({ "padding": 32 });
+
+        // Negative margins, a box anchored to the bottom, children that grow, a fit-content
+        // column, a fixed-height column, page numbers inside the flow, and a two-column row.
+        let pulled: Vec<Value> = (0..120)
+            .map(|index| {
+                node(
+                    "view",
+                    json!({ "style": { "marginTop": if index % 4 == 0 { -3 } else { 2 } } }),
+                    vec![text(&lorem(index))],
+                )
+            })
+            .collect();
+        let anchored = node(
+            "view",
+            json!({ "style": { "position": "absolute", "bottom": 40, "right": 32, "width": 30, "height": 30 } }),
+            vec![],
+        );
+        let growing: Vec<Value> = (0..80)
+            .map(|index| node("view", json!({ "style": { "flex": 1 } }), vec![text(&lorem(index))]))
+            .collect();
+        let fitted =
+            node("view", json!({ "style": { "alignSelf": "center" } }), (0..80).map(row).collect());
+        let fixed_height =
+            node("view", json!({ "style": { "height": 900 } }), (0..60).map(row).collect());
+        let numbered: Vec<Value> = (0..60)
+            .map(|index| {
+                node(
+                    "view",
+                    json!({}),
+                    vec![
+                        node(
+                            "text",
+                            json!({ "pageNumberText": "On {pageNumber}/{totalPages}" }),
+                            vec![],
+                        ),
+                        text(&lorem(index)),
+                    ],
+                )
+            })
+            .collect();
+        let columns = node(
+            "view",
+            json!({ "style": { "flexDirection": "row", "gap": 12 } }),
+            vec![
+                node(
+                    "view",
+                    json!({ "style": { "flex": 1 } }),
+                    (0..90).map(|index| text(&lorem(index))).collect(),
+                ),
+                node(
+                    "view",
+                    json!({ "style": { "flex": 1, "justifyContent": "center" } }),
+                    (0..40).map(|index| text(&lorem(index))).collect(),
+                ),
+            ],
+        );
+
+        let mut first = pulled;
+
+        first.push(anchored);
+        assert!(same_with_both_reaches(padded.clone(), first) > 2);
+        assert!(same_with_both_reaches(padded.clone(), vec![node("view", json!({}), growing)]) > 1);
+        assert!(same_with_both_reaches(padded.clone(), vec![fitted, fixed_height]) > 2);
+        assert!(same_with_both_reaches(padded.clone(), numbered) > 1);
+        assert!(same_with_both_reaches(padded, vec![columns]) > 1);
+    }
+
+    #[test]
+    fn content_that_fits_stays_on_one_page_of_the_real_height() {
+        let pages = pages(vec![filler(700.0), text("fits")]);
+
+        assert_eq!(pages.len(), 1);
+        assert_eq!((pages[0].node.frame.width, pages[0].node.frame.height), (612.0, 792.0));
+    }
+
+    #[test]
+    fn a_node_below_the_page_moves_to_the_next_one() {
+        let pages = pages(vec![filler(700.0), filler(100.0), text("after")]);
+
+        assert_eq!(pages.len(), 2);
+        assert_eq!(pages[0].node.children.len(), 2);
+        // The cut view keeps what fits and continues at the top of the next page.
+        assert_eq!(pages[0].node.children[1].frame.height, 28.0);
+        assert_eq!(
+            (pages[1].node.children[0].frame.top, pages[1].node.children[0].frame.height),
+            (32.0, 72.0)
+        );
+    }
+
+    #[test]
+    fn an_unbreakable_node_moves_whole_and_break_starts_a_page() {
+        let whole = node("view", json!({ "wrap": false, "style": { "height": 100 } }), vec![]);
+        let broken = node("view", json!({ "break": true }), vec![text("new page")]);
+        let pages = pages(vec![filler(700.0), whole, broken]);
+
+        assert_eq!(pages.len(), 3);
+        assert_eq!(pages[0].node.children.len(), 1);
+        assert_eq!(pages[1].node.children[0].frame.height, 100.0);
+        assert_eq!(pages[2].node.children.len(), 1);
+    }
+
+    #[test]
+    fn fixed_nodes_repeat_and_carry_their_page_number() {
+        let footer = node(
+            "text",
+            json!({ "fixed": true, "pageNumberText": "{pageNumber}/{totalPages}", "style": { "fontSize": 8 } }),
+            vec![],
+        );
+        let mut pages = pages(vec![footer, filler(700.0), filler(700.0)]);
+
+        super::number_pages(&mut pages).expect("numbering");
+
+        assert_eq!(pages.len(), 2);
+
+        for (index, page) in pages.iter().enumerate() {
+            let footer = &page.node.children[0];
+
+            assert_eq!(
+                footer.text.as_ref().map(|text| text.spans[0].text.clone()),
+                Some(format!("{}/2", index + 1))
+            );
+            assert_eq!(footer.lines.len(), 1);
+        }
+    }
+
+    #[test]
+    fn text_keeps_two_lines_on_each_side_of_a_cut() {
+        let paragraph = node(
+            "text",
+            json!({ "style": { "fontSize": 10, "width": 60 } }),
+            vec![json!("one two three four five six seven eight nine ten eleven twelve")],
+        );
+        // Three of the paragraph's lines fit under the filler.
+        let pages = pages(vec![filler(690.0), paragraph]);
+        let (first, second) = (&pages[0].node.children[1], &pages[1].node.children[0]);
+
+        assert_eq!(pages.len(), 2);
+        assert_eq!(first.kind, Kind::Text);
+        assert!(first.lines.len() >= 2 && second.lines.len() >= 2);
+        assert_eq!(second.lines[0].y, 0.0);
+    }
+
+    #[test]
+    fn a_row_that_would_be_torn_moves_whole() {
+        let cell = |padding_top: f32, content: &str| {
+            node(
+                "view",
+                json!({ "style": { "flex": 1, "paddingTop": padding_top } }),
+                vec![text(content)],
+            )
+        };
+        let row = node(
+            "view",
+            json!({ "style": { "flexDirection": "row" } }),
+            vec![cell(0.0, "LINE-0112"), cell(20.0, "$238.75")],
+        );
+        // The first cell's line fits on the page; the second cell's does not.
+        let pages = pages(vec![filler(703.0), row]);
+
+        assert_eq!(pages.len(), 2);
+        assert_eq!(pages[0].node.children.len(), 1);
+
+        let moved = &pages[1].node.children[0];
+
+        assert_eq!(moved.children.len(), 2);
+        assert!(moved.children.iter().all(|cell| cell.children[0].lines.len() == 1));
+    }
+
+    #[test]
+    fn refuses_more_pages_than_the_budget() {
+        let page = node("page", json!({}), (0..30).map(|_| filler(700.0)).collect());
+        let document =
+            build(Some(&node("document", json!({}), vec![page])), &LIMITS).expect("a valid layout");
+        let source = document.pages.into_iter().next().expect("one page");
+
+        assert!(paginate(source, 1, 5).is_err());
+    }
+}

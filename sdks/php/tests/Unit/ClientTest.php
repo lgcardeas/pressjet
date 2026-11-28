@@ -1,0 +1,437 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Pressjet\Tests\Unit;
+
+use PHPUnit\Framework\TestCase;
+use Pressjet\Base64;
+use Pressjet\Client;
+use Pressjet\ErrorCode;
+use Pressjet\Exception\ApiException;
+use Pressjet\Exception\ConnectionException;
+use Pressjet\Exception\ResponseTooLargeException;
+use Pressjet\Exception\TimeoutException;
+use Pressjet\Exception\UnexpectedResponseException;
+use Pressjet\Http\Response;
+use Pressjet\RequestOptions;
+use Pressjet\Tests\Support\FakeTransport;
+use Pressjet\Tests\Support\Fixtures;
+use Pressjet\Tests\Support\RecordingClient;
+
+final class ClientTest extends TestCase
+{
+    private const PDF = "%PDF-1.7\n\x00\xff binary";
+
+    public function testGenerateSendsTheDocumentAndReturnsBytes(): void
+    {
+        $transport = new FakeTransport(self::pdf());
+        $client = self::client($transport, headers: ['X-Tenant' => 'acme']);
+
+        self::assertSame(self::PDF, $client->generate(Fixtures::invoice()));
+
+        $request = $transport->requests[0];
+        self::assertSame('POST', $request->method);
+        self::assertSame('http://pressjet.test/v1/generate', $request->url);
+        self::assertSame('Bearer pj_sk_test', $request->headers['Authorization']);
+        self::assertSame('application/json', $request->headers['Content-Type']);
+        self::assertSame('pressjet-php/' . Client::VERSION, $request->headers['User-Agent']);
+        self::assertSame('acme', $request->headers['X-Tenant']);
+        self::assertMatchesRegularExpression('/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/', $request->headers['X-Request-Id']);
+
+        $body = json_decode((string) $request->body, false, 512, JSON_THROW_ON_ERROR);
+        self::assertInstanceOf(\stdClass::class, $body);
+        self::assertSame(1, $body->version);
+        self::assertEquals(Fixtures::json('invoice.document.json'), $body->layout);
+    }
+
+    public function testEachCallGetsAFreshRequestId(): void
+    {
+        $transport = new FakeTransport(self::pdf(), self::pdf());
+        $client = self::client($transport);
+
+        $client->generate(Fixtures::invoice());
+        $client->generate(Fixtures::invoice());
+
+        self::assertNotSame($transport->requests[0]->headers['X-Request-Id'], $transport->requests[1]->headers['X-Request-Id']);
+    }
+
+    public function testPerCallOptionsOverrideHeadersAndTimeout(): void
+    {
+        $transport = new FakeTransport(self::json(['status' => 'ok', 'version' => '1.0.0']));
+        $client = self::client($transport, headers: ['x-tenant' => 'acme']);
+
+        $client->health(new RequestOptions(timeout: 5.0, headers: ['X-Tenant' => 'other', 'X-Request-Id' => 'mine']));
+
+        $request = $transport->requests[0];
+        self::assertSame('GET', $request->method);
+        self::assertNull($request->body);
+        self::assertArrayNotHasKey('Content-Type', $request->headers);
+        self::assertArrayNotHasKey('x-tenant', $request->headers);
+        self::assertSame('other', $request->headers['X-Tenant']);
+        self::assertSame('mine', $request->headers['X-Request-Id']);
+        self::assertLessThanOrEqual(5.0, $request->timeout);
+    }
+
+    public function testRetriesRetryableStatusesWithBackoff(): void
+    {
+        $transport = new FakeTransport(
+            self::problem(503, 'server_busy', 'Server busy'),
+            self::problem(502, 'internal_error', 'Bad gateway'),
+            self::pdf(),
+        );
+        $client = self::client($transport);
+
+        self::assertSame(self::PDF, $client->generate(Fixtures::invoice()));
+        self::assertCount(3, $transport->requests);
+        self::assertCount(2, $client->sleeps);
+        self::assertEqualsWithDelta(0.5, $client->sleeps[0], 0.125);
+        self::assertEqualsWithDelta(1.0, $client->sleeps[1], 0.25);
+        self::assertSame($transport->requests[0]->headers['X-Request-Id'], $transport->requests[2]->headers['X-Request-Id']);
+    }
+
+    public function testRetryAfterIsHonored(): void
+    {
+        $transport = new FakeTransport(
+            self::problem(429, 'rate_limited', 'Too many requests', headers: ['Retry-After' => '3']),
+            self::pdf(),
+        );
+        $client = self::client($transport);
+
+        $client->generate(Fixtures::invoice());
+
+        self::assertSame([3.0], $client->sleeps);
+    }
+
+    public function testRetryAfterPastTheTimeoutIsNotAwaited(): void
+    {
+        $transport = new FakeTransport(
+            self::problem(503, 'server_busy', 'Server busy', headers: ['Retry-After' => '120']),
+            self::pdf(),
+        );
+        $client = self::client($transport, timeout: 10.0);
+
+        try {
+            $client->generate(Fixtures::invoice());
+            self::fail('Expected an ApiException');
+        } catch (ApiException $error) {
+            self::assertSame(120, $error->retryAfter);
+            self::assertTrue($error->is(ErrorCode::ServerBusy));
+        }
+
+        self::assertCount(1, $transport->requests);
+        self::assertSame([], $client->sleeps);
+    }
+
+    public function testGivesUpAfterMaxRetries(): void
+    {
+        $transport = new FakeTransport(
+            self::problem(503, 'server_busy', 'Busy'),
+            self::problem(503, 'server_busy', 'Busy'),
+            self::problem(503, 'server_busy', 'Busy'),
+        );
+        $client = self::client($transport);
+
+        $this->expectException(ApiException::class);
+
+        try {
+            $client->generate(Fixtures::invoice());
+        } finally {
+            self::assertCount(3, $transport->requests);
+        }
+    }
+
+    public function testRefusalsThatAreNotRetryableFailAtOnce(): void
+    {
+        $transport = new FakeTransport(self::problem(
+            422,
+            'invalid_document',
+            'Invalid document',
+            detail: '/children/0/properties/size: not one of LETTER, A4',
+            requestId: 'req-1',
+        ));
+        $client = self::client($transport);
+
+        try {
+            $client->generate(Fixtures::invoice());
+            self::fail('Expected an ApiException');
+        } catch (ApiException $error) {
+            self::assertSame(422, $error->status);
+            self::assertSame(422, $error->getCode());
+            self::assertSame('invalid_document', $error->errorCode);
+            self::assertSame(ErrorCode::InvalidDocument, $error->errorCodeEnum());
+            self::assertSame('Invalid document', $error->title);
+            self::assertSame('/children/0/properties/size: not one of LETTER, A4', $error->detail);
+            self::assertSame('req-1', $error->requestId);
+            self::assertNull($error->retryAfter);
+            self::assertSame(
+                'Invalid document: /children/0/properties/size: not one of LETTER, A4 (invalid_document, request req-1)',
+                $error->getMessage(),
+            );
+        }
+
+        self::assertCount(1, $transport->requests);
+        self::assertSame([], $client->sleeps);
+    }
+
+    public function testMessageWithoutDetail(): void
+    {
+        $transport = new FakeTransport(self::problem(401, 'unauthorized', 'Unauthorized', requestId: 'r2'));
+
+        $this->expectExceptionMessage('Unauthorized (unauthorized, request r2)');
+
+        self::client($transport)->generate(Fixtures::invoice());
+    }
+
+    public function testAnswerThatIsNotAProblemUsesHttpStatusCode(): void
+    {
+        $transport = new FakeTransport(new Response(500, ['Content-Type' => 'text/html', 'X-Request-Id' => 'abc'], '<h1>oops</h1>'));
+
+        try {
+            self::client($transport)->generate(Fixtures::invoice());
+            self::fail('Expected an ApiException');
+        } catch (ApiException $error) {
+            self::assertSame('http_500', $error->errorCode);
+            self::assertSame(500, $error->status);
+            self::assertSame('abc', $error->requestId);
+            self::assertNull($error->errorCodeEnum());
+            self::assertSame('HTTP 500 (http_500, request abc)', $error->getMessage());
+        }
+    }
+
+    public function testConnectionFailuresAreRetried(): void
+    {
+        $transport = new FakeTransport(new ConnectionException('refused', 7), self::pdf());
+        $client = self::client($transport);
+
+        self::assertSame(self::PDF, $client->generate(Fixtures::invoice()));
+        self::assertCount(1, $client->sleeps);
+    }
+
+    public function testConnectionFailureIsThrownAfterRetries(): void
+    {
+        $failure = new ConnectionException('refused', 7);
+        $client = self::client(new FakeTransport($failure, $failure, $failure));
+
+        try {
+            $client->generate(Fixtures::invoice());
+            self::fail('Expected a ConnectionException');
+        } catch (ConnectionException $error) {
+            self::assertSame($failure, $error);
+        }
+
+        self::assertCount(2, $client->sleeps);
+    }
+
+    public function testTransportTimeoutIsNotRetried(): void
+    {
+        $cause = new TimeoutException('timed out', 28);
+        $client = self::client(new FakeTransport($cause, self::pdf()));
+
+        try {
+            $client->generate(Fixtures::invoice());
+            self::fail('Expected a TimeoutException');
+        } catch (TimeoutException $error) {
+            self::assertSame($cause, $error->getPrevious());
+        }
+
+        self::assertSame([], $client->sleeps);
+    }
+
+    public function testResponsesLargerThanTheLimitFail(): void
+    {
+        $transport = new FakeTransport(new Response(200, [], str_repeat('x', 11)));
+        $client = self::client($transport, maxResponseBytes: 10);
+
+        $this->expectException(ResponseTooLargeException::class);
+
+        $client->generate(Fixtures::invoice());
+    }
+
+    public function testTheLimitReachesTheTransport(): void
+    {
+        $transport = new FakeTransport(self::pdf());
+        self::client($transport, maxResponseBytes: 1024)->generate(Fixtures::invoice());
+
+        self::assertSame(1024, $transport->requests[0]->maxResponseBytes);
+    }
+
+    public function testPreviewDecodesThePdfAndImages(): void
+    {
+        $png = "\x89PNG\r\n\x1a\nimage";
+        $transport = new FakeTransport(self::json([
+            'pdfBase64' => base64_encode(self::PDF),
+            'totalPages' => 2,
+            'pages' => [['pageNumber' => 1, 'width' => 744, 'height' => 1052, 'dataUrl' => 'data:image/png;base64,' . base64_encode($png)]],
+        ]));
+        $client = self::client($transport);
+
+        $preview = $client->preview(Fixtures::invoice(), ['maximumPages' => 1]);
+
+        self::assertSame(self::PDF, $preview->pdf);
+        self::assertSame(2, $preview->totalPages);
+        self::assertCount(1, $preview->pages);
+        self::assertSame($png, $preview->pages[0]->png);
+        self::assertSame(744, $preview->pages[0]->width);
+        self::assertSame(['maximumPages' => 1], $transport->body()['options']);
+    }
+
+    public function testPreviewOptionsDefaultToAnEmptyObject(): void
+    {
+        $transport = new FakeTransport(self::json(['pdfBase64' => '', 'totalPages' => 1, 'pages' => []]));
+
+        self::client($transport)->preview(Fixtures::invoice());
+
+        self::assertStringContainsString('"options":{}', (string) $transport->requests[0]->body);
+    }
+
+    public function testMalformedAnswerThrows(): void
+    {
+        $transport = new FakeTransport(self::json(['totalPages' => 'two', 'pages' => []]));
+
+        $this->expectException(UnexpectedResponseException::class);
+
+        self::client($transport)->rasterize(self::PDF);
+    }
+
+    public function testBinaryInputsAreEncodedAndBase64PassesThrough(): void
+    {
+        $transport = new FakeTransport(self::pdf(), self::pdf(), self::json(['totalPages' => 1, 'pages' => []]));
+        $client = self::client($transport);
+
+        $client->merge([self::PDF, new Base64('data:application/pdf;base64,AAAA')]);
+        $client->draw(Fixtures::terms(), [self::PDF]);
+        $client->rasterize(Base64::encode(self::PDF), ['mimeType' => 'application/pdf']);
+
+        self::assertSame([base64_encode(self::PDF), 'data:application/pdf;base64,AAAA'], $transport->body(0)['pdfs']);
+        self::assertSame([base64_encode(self::PDF)], $transport->body(1)['appendPdfs']);
+        self::assertSame(base64_encode(self::PDF), $transport->body(2)['bytes']);
+    }
+
+    public function testDrawWithoutAppendedPdfsOmitsTheField(): void
+    {
+        $transport = new FakeTransport(self::pdf());
+
+        self::client($transport)->draw(['page' => ['width' => 100, 'height' => 100, 'margin' => 10], 'defaults' => ['size' => 10, 'gap' => 2], 'commands' => []]);
+
+        self::assertArrayNotHasKey('appendPdfs', $transport->body());
+        self::assertSame('http://pressjet.test/v1/draw', $transport->requests[0]->url);
+    }
+
+    public function testSignSendsTheTimeInUtc(): void
+    {
+        $transport = new FakeTransport(self::pdf());
+        $time = new \DateTimeImmutable('2026-03-01T10:30:00+02:00');
+
+        self::client($transport)->sign(self::PDF, 'Ada Lovelace', 'Approved', $time);
+
+        self::assertSame([
+            'version' => 1,
+            'pdf' => base64_encode(self::PDF),
+            'signature' => ['name' => 'Ada Lovelace', 'reason' => 'Approved', 'signingTime' => '2026-03-01T08:30:00Z'],
+        ], $transport->body());
+    }
+
+    public function testEnvironmentFallbacks(): void
+    {
+        putenv('PRESSJET_API_KEY=pj_sk_env');
+        putenv('PRESSJET_URL=http://env.test/');
+
+        try {
+            $transport = new FakeTransport(self::json(['status' => 'ok']));
+            (new Client(transport: $transport))->health();
+        } finally {
+            putenv('PRESSJET_API_KEY');
+            putenv('PRESSJET_URL');
+        }
+
+        self::assertSame('http://env.test/health', $transport->requests[0]->url);
+        self::assertSame('Bearer pj_sk_env', $transport->requests[0]->headers['Authorization']);
+    }
+
+    public function testDefaultsWithoutEnvironment(): void
+    {
+        if (getenv('PRESSJET_API_KEY') !== false || getenv('PRESSJET_URL') !== false) {
+            self::markTestSkipped('PRESSJET_API_KEY or PRESSJET_URL is set in this environment');
+        }
+
+        $transport = new FakeTransport(self::json(['status' => 'ok']));
+        (new Client(transport: $transport))->health();
+
+        self::assertSame('http://localhost:8080/health', $transport->requests[0]->url);
+        self::assertArrayNotHasKey('Authorization', $transport->requests[0]->headers);
+    }
+
+    public function testHeaderInjectionIsRefused(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+
+        new Client(headers: ['X-Bad' => "a\r\nInjected: yes"], transport: new FakeTransport());
+    }
+
+    public function testRetryAfterAcceptsAnHttpDate(): void
+    {
+        $date = gmdate('D, d M Y H:i:s \G\M\T', time() + 30);
+
+        self::assertEqualsWithDelta(30, ApiException::parseRetryAfter($date), 2);
+        self::assertSame(7, ApiException::parseRetryAfter(' 7 '));
+        self::assertNull(ApiException::parseRetryAfter('soon'));
+        self::assertNull(ApiException::parseRetryAfter(null));
+    }
+
+    /**
+     * @param array<string, string> $headers
+     */
+    private static function client(
+        FakeTransport $transport,
+        float $timeout = 60.0,
+        int $maxResponseBytes = Client::DEFAULT_MAX_RESPONSE_BYTES,
+        array $headers = [],
+    ): RecordingClient {
+        return new RecordingClient(
+            apiKey: 'pj_sk_test',
+            baseUrl: 'http://pressjet.test/',
+            timeout: $timeout,
+            maxResponseBytes: $maxResponseBytes,
+            headers: $headers,
+            transport: $transport,
+        );
+    }
+
+    private static function pdf(): Response
+    {
+        return new Response(200, ['Content-Type' => 'application/pdf'], self::PDF);
+    }
+
+    /**
+     * @param array<string, mixed> $body
+     */
+    private static function json(array $body): Response
+    {
+        return new Response(200, ['Content-Type' => 'application/json'], json_encode($body, JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * @param array<string, string> $headers
+     */
+    private static function problem(
+        int $status,
+        string $code,
+        string $title,
+        ?string $detail = null,
+        string $requestId = 'req',
+        array $headers = [],
+    ): Response {
+        $problem = ['type' => 'https://pressjet.dev/errors/' . $code, 'title' => $title, 'status' => $status, 'code' => $code, 'requestId' => $requestId];
+
+        if ($detail !== null) {
+            $problem['detail'] = $detail;
+        }
+
+        return new Response(
+            $status,
+            ['Content-Type' => 'application/problem+json'] + $headers,
+            json_encode($problem, JSON_THROW_ON_ERROR),
+        );
+    }
+}

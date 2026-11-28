@@ -1,0 +1,658 @@
+//! The server through its real HTTP and process boundary.
+
+use std::io::Read;
+use std::net::TcpListener;
+use std::process::{Child, Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde_json::{json, Value};
+
+const KEY: &str = "0123456789abcdef0123456789abcdef0123456789abcdef";
+const METRICS_TOKEN: &str = "metrics-0123456789abcdef0123456789abcdef";
+const MAXIMUM_REQUEST_BYTES: usize = 2 * 1024 * 1024;
+const BINARY: &str = env!("CARGO_BIN_EXE_pressjet");
+
+struct Server {
+    child: Child,
+    origin: String,
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+struct Reply {
+    status: u16,
+    headers: Vec<(String, String)>,
+    body: Vec<u8>,
+}
+
+impl Reply {
+    fn header(&self, name: &str) -> &str {
+        self.headers
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map_or("", |(_, value)| value.as_str())
+    }
+
+    fn json(&self) -> Value {
+        serde_json::from_slice(&self.body).expect("a JSON body")
+    }
+}
+
+impl Server {
+    /// Starts the binary on a free port with small limits and the given variables.
+    fn start(variables: &[(&str, &str)]) -> Server {
+        let port = TcpListener::bind("127.0.0.1:0")
+            .expect("a free port")
+            .local_addr()
+            .expect("an address")
+            .port();
+        let mut command = Command::new(BINARY);
+
+        command
+            .env_clear()
+            .env("PRESSJET_HOST", "127.0.0.1")
+            .env("PRESSJET_PORT", port.to_string())
+            .env("PRESSJET_WORKERS", "1")
+            .env("PRESSJET_MAX_QUEUE", "2")
+            .env("PRESSJET_MAX_REQUEST_BYTES", MAXIMUM_REQUEST_BYTES.to_string())
+            .env("PRESSJET_MAX_PAGES", "8")
+            .env("PRESSJET_MAX_PIXELS", "2000000")
+            .env("PRESSJET_MAX_NODES", "1000")
+            .env("PRESSJET_METRICS_TOKEN", METRICS_TOKEN)
+            .env("PRESSJET_ACCESS_LOG", "false")
+            .env("PRESSJET_MAX_CONCURRENT_PER_KEY", "64")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+
+        if !variables
+            .iter()
+            .any(|(name, _)| ["PRESSJET_API_KEYS_FILE", "PRESSJET_AUTH"].contains(name))
+        {
+            command.env("PRESSJET_API_KEY", KEY);
+        }
+
+        for (name, value) in variables {
+            command.env(name, value);
+        }
+
+        let server = Server {
+            child: command.spawn().expect("the server starts"),
+            origin: format!("http://127.0.0.1:{port}"),
+        };
+        let deadline = Instant::now() + Duration::from_secs(10);
+
+        while server.request("GET", "/health", None, &[]).status != 200 {
+            assert!(Instant::now() < deadline, "the server did not start");
+            thread::sleep(Duration::from_millis(20));
+        }
+
+        server
+    }
+
+    fn request(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&[u8]>,
+        headers: &[(&str, &str)],
+    ) -> Reply {
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .timeout_global(Some(Duration::from_secs(60)))
+            .build()
+            .into();
+        let url = format!("{}{path}", self.origin);
+        let mut builder = ureq::http::Request::builder().method(method).uri(&url);
+
+        for (name, value) in headers {
+            builder = builder.header(*name, *value);
+        }
+
+        let request = builder.body(body.unwrap_or_default().to_vec()).expect("a request");
+
+        let Ok(mut response) = agent.run(request) else {
+            return Reply { status: 0, headers: Vec::new(), body: Vec::new() };
+        };
+
+        let headers = response
+            .headers()
+            .iter()
+            .map(|(name, value)| (name.to_string(), value.to_str().unwrap_or_default().to_owned()))
+            .collect();
+        let status = response.status().as_u16();
+        let mut body = Vec::new();
+
+        response.body_mut().as_reader().read_to_end(&mut body).expect("a response body");
+
+        Reply { status, headers, body }
+    }
+
+    fn post_as(&self, key: &str, operation: &str, body: &Value, extra: &[(&str, &str)]) -> Reply {
+        let authorization = format!("Bearer {key}");
+        let mut headers =
+            vec![("authorization", authorization.as_str()), ("content-type", "application/json")];
+
+        headers.extend_from_slice(extra);
+        self.request("POST", operation, Some(body.to_string().as_bytes()), &headers)
+    }
+
+    fn post(&self, operation: &str, body: &Value) -> Reply {
+        self.post_as(KEY, operation, body, &[])
+    }
+
+    /// One value from `/metrics`, by its full sample name.
+    fn metric(&self, sample: &str) -> f64 {
+        let authorization = format!("Bearer {METRICS_TOKEN}");
+        let reply = self.request("GET", "/metrics", None, &[("authorization", &authorization)]);
+        let text = String::from_utf8(reply.body).expect("metrics text");
+
+        text.lines()
+            .find_map(|line| line.strip_prefix(sample)?.strip_prefix(' ')?.parse().ok())
+            .unwrap_or(0.0)
+    }
+}
+
+fn node(kind: &str, properties: Value, children: Vec<Value>) -> Value {
+    json!({ "type": kind, "properties": properties, "children": children })
+}
+
+fn layout(text: &str) -> Value {
+    let page = node(
+        "page",
+        json!({ "size": "LETTER", "style": { "fontFamily": "Archivo", "padding": 32 } }),
+        vec![
+            node("text", json!({}), vec![json!(text)]),
+            node(
+                "text",
+                json!({ "fixed": true, "pageNumberText": "Page {pageNumber} of {totalPages}" }),
+                vec![],
+            ),
+        ],
+    );
+
+    node("document", json!({ "title": "Fixture" }), vec![page])
+}
+
+fn generate_body(text: &str) -> Value {
+    json!({ "version": 1, "layout": layout(text) })
+}
+
+fn slow(label: &str, pages: usize) -> Value {
+    let views = (0..pages)
+        .map(|_| {
+            node(
+                "view",
+                json!({ "style": { "height": 700 } }),
+                vec![node("text", json!({}), vec![json!(label)])],
+            )
+        })
+        .collect();
+    let page = node("page", json!({ "size": "LETTER", "style": { "padding": 32 } }), views);
+
+    json!({ "version": 1, "layout": node("document", json!({}), vec![page]), "options": { "scale": 4 } })
+}
+
+#[test]
+fn renders_and_describes_every_refusal() {
+    let server = Server::start(&[]);
+    let health = server.request("GET", "/health", None, &[]).json();
+
+    assert_eq!(health["status"], "ok");
+    assert!(health.get("workers").is_none(), "health reveals nothing about load");
+
+    let info = server.request("GET", "/v1/info", None, &[]).json();
+
+    assert_eq!(info["protocolVersion"], 1);
+    assert_eq!(info["limits"]["maxPages"], 8);
+    assert!(info["operations"]
+        .as_array()
+        .is_some_and(|operations| !operations.contains(&json!("sign"))));
+
+    // A preview carries the document and one image per page.
+    let preview = server.post(
+        "/v1/preview",
+        &json!({ "version": 1, "layout": layout("Readable envío 123"), "options": { "scale": 1 } }),
+    );
+    let result = preview.json();
+
+    assert_eq!(
+        (preview.status, preview.header("content-type"), preview.header("cache-control")),
+        (200, "application/json", "private, no-store")
+    );
+    assert_eq!(result["totalPages"], 1);
+    assert_eq!(
+        (result["pages"][0]["width"].as_u64(), result["pages"][0]["height"].as_u64()),
+        (Some(612), Some(792))
+    );
+    assert!(result["pdfBase64"].as_str().is_some_and(|pdf| pdf.starts_with("JVBERi0")));
+    assert_eq!(preview.header("x-request-id").len(), 24);
+
+    // Identical concurrent work renders once, and its bytes answer the next identical request.
+    let before = server.metric("pressjet_jobs_completed_total");
+    let body = generate_body("Deduplicated output");
+
+    let (first, second) = thread::scope(|scope| {
+        let first = scope.spawn(|| server.post("/v1/generate", &body));
+        let second = scope.spawn(|| server.post("/v1/generate", &body));
+
+        (first.join().expect("a reply"), second.join().expect("a reply"))
+    });
+
+    assert_eq!((first.status, first.header("content-type")), (200, "application/pdf"));
+    assert!(first.body.starts_with(b"%PDF-"));
+    assert_eq!(first.body, second.body);
+    assert_eq!(server.post("/v1/generate", &body).body, first.body);
+    assert_eq!(server.metric("pressjet_jobs_completed_total") - before, 1.0);
+    assert!(server.metric("pressjet_cache_hits_total") > 0.0);
+    assert!(server.metric("pressjet_requests_total{operation=\"generate\",status=\"200\"}") >= 3.0);
+
+    // Every refusal is a problem document with a stable code.
+    let code = |reply: &Reply| {
+        (reply.status, reply.json()["code"].as_str().unwrap_or_default().to_owned())
+    };
+    let authorization = format!("Bearer {KEY}");
+    let authorized =
+        [("authorization", authorization.as_str()), ("content-type", "application/json")];
+
+    let missing = server.request("POST", "/v1/generate", Some(b"{}"), &[]);
+
+    assert_eq!(code(&missing), (401, "unauthorized".into()));
+    assert_eq!(missing.header("content-type"), "application/problem+json");
+    assert!(missing.header("www-authenticate").starts_with("Bearer"));
+    assert_eq!(
+        code(&server.post_as("wrong", "/v1/generate", &json!({}), &[])),
+        (401, "unauthorized".into())
+    );
+    assert_eq!(
+        code(&server.request("GET", "/v1/generate", None, &authorized)),
+        (405, "method_not_allowed".into())
+    );
+    assert_eq!(
+        code(&server.request("POST", "/v1/unknown", Some(b"{}"), &authorized)),
+        (404, "not_found".into())
+    );
+    assert_eq!(
+        code(&server.request(
+            "POST",
+            "/v1/generate",
+            Some(b"{}"),
+            &[("authorization", authorization.as_str()), ("content-type", "text/plain")]
+        )),
+        (415, "unsupported_media_type".into())
+    );
+    assert_eq!(code(&server.post("/v1/sign", &json!({}))), (501, "signing_not_configured".into()));
+    assert_eq!(server.request("GET", "/metrics", None, &[]).status, 401);
+
+    let unknown_field =
+        server.post("/v1/generate", &json!({ "version": 1, "layout": layout("x"), "script": 1 }));
+
+    assert_eq!(code(&unknown_field), (400, "invalid_request".into()));
+    assert_eq!(unknown_field.json()["detail"], "Unknown request field \"script\"");
+    assert_eq!(
+        code(&server.post("/v1/generate", &json!({ "version": 2 }))),
+        (400, "invalid_request".into())
+    );
+    assert_eq!(
+        code(&server.request("POST", "/v1/generate", Some(b"not json"), &authorized)),
+        (400, "invalid_request".into())
+    );
+
+    let mut bad_font = layout("x");
+
+    bad_font["children"][0]["children"][0]["properties"]["style"] =
+        json!({ "fontFamily": "Comic Sans" });
+
+    let refused = server.post("/v1/generate", &json!({ "version": 1, "layout": bad_font }));
+
+    assert_eq!(code(&refused), (422, "invalid_document".into()));
+    assert_eq!(
+        refused.json()["detail"],
+        "Invalid visual layout: unknown font family at /children/0/children/0/properties/style/fontFamily"
+    );
+    assert_eq!(refused.json()["requestId"], refused.header("x-request-id"));
+
+    let pages = (0..9).map(|_| node("page", json!({}), vec![])).collect();
+    let too_long = server.post(
+        "/v1/generate",
+        &json!({ "version": 1, "layout": node("document", json!({}), pages) }),
+    );
+
+    assert_eq!(code(&too_long), (422, "limit_exceeded".into()));
+
+    // A caller's request id is echoed; an unsafe one is replaced.
+    let traced = server.post_as(
+        KEY,
+        "/v1/generate",
+        &generate_body("traced"),
+        &[("x-request-id", "trace-42")],
+    );
+
+    assert_eq!(traced.header("x-request-id"), "trace-42");
+    assert_ne!(
+        server
+            .post_as(KEY, "/v1/generate", &generate_body("t"), &[("x-request-id", "a b")])
+            .header("x-request-id"),
+        "a b"
+    );
+
+    // An oversized body is refused before a worker sees it.
+    let count = server.metric("pressjet_jobs_completed_total");
+    let oversized = "x".repeat(MAXIMUM_REQUEST_BYTES + 1);
+
+    assert_eq!(
+        code(&server.request("POST", "/v1/generate", Some(oversized.as_bytes()), &authorized)),
+        (413, "payload_too_large".into())
+    );
+    assert_eq!(server.metric("pressjet_jobs_completed_total"), count);
+}
+
+/// Runs `pressjet keys new` and returns the secret and the key-file entry it printed.
+fn new_key(arguments: &[&str]) -> (String, Value) {
+    let output =
+        Command::new(BINARY).args(["keys", "new"]).args(arguments).output().expect("keys new runs");
+    let text = String::from_utf8(output.stdout).expect("text");
+    let lines: Vec<&str> = text.lines().map(str::trim).collect();
+    let secret = lines.iter().find(|line| line.starts_with("pj_")).expect("a secret").to_string();
+    let entry = lines.iter().find(|line| line.starts_with('{')).expect("an entry");
+
+    (secret, serde_json::from_str(entry).expect("an entry object"))
+}
+
+#[test]
+fn keys_from_a_file_carry_origins_operations_and_rate_limits() {
+    let directory = std::env::temp_dir().join(format!("pressjet-keys-{}", std::process::id()));
+
+    std::fs::create_dir_all(&directory).expect("a directory");
+
+    let file = directory.join("keys.json");
+    let (backend, mut backend_entry) = new_key(&["--id", "backend"]);
+    let (browser, mut browser_entry) = new_key(&["--id", "browser", "--publishable"]);
+    let (limited, mut limited_entry) = new_key(&["--id", "limited"]);
+
+    backend_entry["operations"] = json!(["generate", "merge"]);
+    browser_entry["allowedOrigins"] = json!(["https://app.example.com"]);
+    limited_entry["rateLimit"] = json!({ "perMinute": 60, "burst": 2 });
+
+    let write = |entries: Vec<&Value>| {
+        std::fs::write(&file, json!({ "keys": entries }).to_string()).expect("the key file");
+    };
+
+    write(vec![&backend_entry, &browser_entry, &limited_entry]);
+
+    let server = Server::start(&[("PRESSJET_API_KEYS_FILE", file.to_str().expect("a path"))]);
+    let body = generate_body("Keys");
+    let code = |reply: &Reply| {
+        (reply.status, reply.json()["code"].as_str().unwrap_or_default().to_owned())
+    };
+
+    assert_eq!(server.post_as(&backend, "/v1/generate", &body, &[]).status, 200);
+    assert_eq!(
+        code(&server.post_as(&backend, "/v1/preview", &body, &[])),
+        (403, "forbidden".into())
+    );
+
+    // A publishable key works only from its origins, and tells the browser so.
+    let origin = [("origin", "https://app.example.com")];
+    let from_browser = server.post_as(&browser, "/v1/generate", &body, &origin);
+
+    assert_eq!(from_browser.status, 200);
+    assert_eq!(from_browser.header("access-control-allow-origin"), "https://app.example.com");
+    assert!(from_browser.header("access-control-expose-headers").contains("x-request-id"));
+    assert_eq!(
+        code(&server.post_as(&browser, "/v1/generate", &body, &[])),
+        (403, "origin_not_allowed".into())
+    );
+    assert_eq!(
+        code(&server.post_as(
+            &browser,
+            "/v1/generate",
+            &body,
+            &[("origin", "https://evil.example.com")]
+        )),
+        (403, "origin_not_allowed".into())
+    );
+    assert_eq!(
+        code(&server.post_as(&browser, "/v1/merge", &json!({}), &origin)),
+        (403, "forbidden".into())
+    );
+
+    let preflight = server.request(
+        "OPTIONS",
+        "/v1/generate",
+        None,
+        &[("origin", "https://app.example.com"), ("access-control-request-method", "POST")],
+    );
+
+    assert_eq!(preflight.status, 204);
+    assert!(preflight.header("access-control-allow-headers").contains("authorization"));
+    // Every preflight gets the same answer, so it reveals nothing about which origins have keys;
+    // the real answer is what grants or withholds access.
+    let other = [("origin", "https://evil.example.com")];
+
+    assert_eq!(server.request("OPTIONS", "/v1/generate", None, &other).status, 204);
+
+    // A secret key's origin is not echoed unless the key lists it.
+    assert_eq!(
+        server
+            .post_as(&backend, "/v1/generate", &body, &origin)
+            .header("access-control-allow-origin"),
+        ""
+    );
+
+    // The rate limit spends its burst, then answers 429 with when to retry.
+    let first = server.post_as(&limited, "/v1/generate", &body, &[]);
+
+    assert_eq!(
+        (first.status, first.header("ratelimit-limit"), first.header("ratelimit-remaining")),
+        (200, "2", "1")
+    );
+    assert_eq!(server.post_as(&limited, "/v1/generate", &body, &[]).status, 200);
+
+    let limited_reply = server.post_as(&limited, "/v1/generate", &body, &[]);
+
+    assert_eq!(code(&limited_reply), (429, "rate_limited".into()));
+    assert_eq!(limited_reply.header("retry-after"), "1");
+    assert_eq!(
+        server.post_as(&backend, "/v1/generate", &body, &[]).status,
+        200,
+        "other keys are unaffected"
+    );
+
+    // Rewriting the file rotates keys without a restart.
+    backend_entry["disabled"] = json!(true);
+    thread::sleep(Duration::from_millis(1100));
+    write(vec![&backend_entry, &browser_entry, &limited_entry]);
+
+    let deadline = Instant::now() + Duration::from_secs(15);
+
+    while server.post_as(&backend, "/v1/generate", &body, &[]).status != 401 {
+        assert!(Instant::now() < deadline, "the key file was not reloaded");
+        thread::sleep(Duration::from_millis(250));
+    }
+
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn bounds_queued_work_ends_expired_jobs_and_recovers() {
+    // Rasterizing eight pages at four times their size takes far longer than this deadline.
+    let server = Server::start(&[
+        ("PRESSJET_MAX_QUEUE", "1"),
+        ("PRESSJET_TIMEOUT_MS", "150"),
+        ("PRESSJET_MAX_PIXELS", "24000000"),
+    ]);
+
+    let bodies =
+        [slow("Expired active work", 8), slow("Expired queued work", 8), slow("Over capacity", 8)];
+
+    let mut statuses: Vec<u16> = thread::scope(|scope| {
+        let handles: Vec<_> = bodies
+            .iter()
+            .enumerate()
+            .map(|(index, body)| {
+                let server = &server;
+
+                scope.spawn(move || {
+                    // The requests arrive in order: one runs, one waits, one finds no room.
+                    thread::sleep(Duration::from_millis(index as u64 * 15));
+                    server.post("/v1/preview", body).status
+                })
+            })
+            .collect();
+
+        handles.into_iter().map(|handle| handle.join().expect("a reply")).collect()
+    });
+
+    let refused = statuses.pop();
+
+    assert_eq!(statuses, [504, 504]);
+    assert_eq!(refused, Some(503));
+
+    // The worker that ran out of time was replaced, and nothing is left running.
+    let recovered = server.post("/v1/generate", &generate_body("Recovered work"));
+
+    assert_eq!(recovered.status, 200);
+    assert!(recovered.body.starts_with(b"%PDF-"));
+    assert_eq!(
+        (server.metric("pressjet_jobs_active"), server.metric("pressjet_jobs_queued")),
+        (0.0, 0.0)
+    );
+}
+
+#[test]
+fn refuses_requests_beyond_its_admission_limit() {
+    // One worker and a queue of one: the third request in flight is told to come back.
+    let server = Server::start(&[("PRESSJET_MAX_QUEUE", "1"), ("PRESSJET_MAX_PIXELS", "24000000")]);
+    let bodies = [slow("first", 6), slow("second", 6), slow("third", 6), slow("fourth", 6)];
+
+    let replies: Vec<Reply> = thread::scope(|scope| {
+        let handles: Vec<_> = bodies
+            .iter()
+            .enumerate()
+            .map(|(index, body)| {
+                let server = &server;
+
+                scope.spawn(move || {
+                    thread::sleep(Duration::from_millis(index as u64 * 15));
+                    server.post("/v1/preview", body)
+                })
+            })
+            .collect();
+
+        handles.into_iter().map(|handle| handle.join().expect("a reply")).collect()
+    });
+
+    let statuses: Vec<u16> = replies.iter().map(|reply| reply.status).collect();
+
+    assert_eq!(statuses, [200, 200, 503, 503]);
+    assert_eq!(replies[2].header("retry-after"), "1");
+    assert_eq!(replies[2].json()["code"], "server_busy");
+}
+
+#[test]
+fn refuses_to_start_without_keys_and_renders_on_the_command_line() {
+    let status = Command::new(BINARY)
+        .env_clear()
+        .env("PRESSJET_PORT", "0")
+        .stderr(Stdio::null())
+        .status()
+        .expect("the binary runs");
+
+    assert!(!status.success(), "no keys means no server");
+
+    let short = Command::new(BINARY)
+        .env_clear()
+        .env("PRESSJET_API_KEY", "short")
+        .stderr(Stdio::null())
+        .status()
+        .expect("the binary runs");
+
+    assert!(!short.success(), "a short key is refused");
+
+    let directory = std::env::temp_dir().join(format!("pressjet-render-{}", std::process::id()));
+
+    std::fs::create_dir_all(&directory).expect("a directory");
+
+    let input = directory.join("document.json");
+    let output = directory.join("document.pdf");
+
+    std::fs::write(&input, layout("From the command line").to_string()).expect("the input");
+
+    let rendered = Command::new(BINARY)
+        .args(["render", input.to_str().expect("a path"), "-o", output.to_str().expect("a path")])
+        .status()
+        .expect("render runs");
+
+    assert!(rendered.success());
+    assert!(std::fs::read(&output).expect("the output").starts_with(b"%PDF-"));
+
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn speaks_plain_http_and_keeps_slow_callers_in_their_lane() {
+    use std::io::Write;
+    use std::net::TcpStream;
+
+    let server = Server::start(&[
+        ("PRESSJET_HEADER_TIMEOUT_MS", "300"),
+        ("PRESSJET_MAX_CONCURRENT_PER_KEY", "1"),
+        ("PRESSJET_BODY_TIMEOUT_MS", "2000"),
+    ]);
+    let address = server.origin.trim_start_matches("http://").to_owned();
+
+    // A connection that never finishes its headers is closed at the header deadline.
+    let mut idle = TcpStream::connect(&address).expect("a connection");
+
+    idle.write_all(b"POST /v1/generate HTTP/1.1\r\nHost: x\r\n").expect("a partial request");
+    idle.set_read_timeout(Some(Duration::from_secs(5))).expect("a timeout");
+
+    let started = Instant::now();
+    let mut rest = Vec::new();
+    let _ = idle.read_to_end(&mut rest);
+
+    assert!(started.elapsed() < Duration::from_secs(3), "the idle connection was closed");
+
+    // A key with one request in flight is refused a second one; other callers are not affected.
+    let mut slow = TcpStream::connect(&address).expect("a connection");
+
+    write!(
+        slow,
+        "POST /v1/generate HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {KEY}\r\n\
+         Content-Type: application/json\r\nContent-Length: 100\r\n\r\n{{"
+    )
+    .expect("a slow request");
+    thread::sleep(Duration::from_millis(200));
+
+    let second = server.post("/v1/generate", &generate_body("second"));
+
+    assert_eq!((second.status, second.json()["code"].as_str()), (429, Some("rate_limited")));
+    assert_eq!(second.header("retry-after"), "1");
+
+    // The slow body gives up its slot at the body deadline.
+    slow.set_read_timeout(Some(Duration::from_secs(5))).expect("a timeout");
+
+    let mut answer = String::new();
+    let _ = slow.read_to_string(&mut answer);
+
+    assert!(answer.starts_with("HTTP/1.1 408"), "{answer}");
+    assert_eq!(server.post("/v1/generate", &generate_body("after")).status, 200);
+
+    // Scheme names are case-insensitive, HEAD works where GET does, and /v1/info is read-only.
+    let lowercase = format!("bearer {KEY}");
+    let headers = [("authorization", lowercase.as_str()), ("content-type", "application/json")];
+    let body = generate_body("lowercase").to_string();
+
+    assert_eq!(server.request("POST", "/v1/generate", Some(body.as_bytes()), &headers).status, 200);
+    assert_eq!(server.request("HEAD", "/health", None, &[]).status, 200);
+
+    let info = server.request("POST", "/v1/info", Some(b"{}"), &[]);
+
+    assert_eq!((info.status, info.header("allow")), (405, "GET, HEAD, OPTIONS"));
+}

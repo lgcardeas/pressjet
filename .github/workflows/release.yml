@@ -1,0 +1,170 @@
+# Publishes a release when a tag vX.Y.Z is pushed:
+# - static Linux binaries (x86_64 and aarch64) attached to a GitHub release,
+# - the multi-architecture image to ghcr.io/<owner>/pressjet,
+# - the TypeScript SDK to npm (needs the NPM_TOKEN secret),
+# - the Python SDK to PyPI (trusted publishing: configure the project on pypi.org),
+# - the Go SDK as the tag sdks/go/vX.Y.Z,
+# - the PHP SDK to the split repository <owner>/pressjet-php that Packagist reads (needs the
+#   SPLIT_TOKEN secret: a token with contents:write on that repository).
+# Jobs whose secret is missing are skipped, so a fork can release only what it is set up for.
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+jobs:
+  binaries:
+    name: Binary (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-musl
+            runner: ubuntu-24.04
+          - target: aarch64-unknown-linux-musl
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.94
+        with:
+          targets: ${{ matrix.target }}
+      - run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - run: cargo build --release --locked -p pressjet-server --target ${{ matrix.target }}
+      - name: Package
+        run: |
+          name=pressjet-${GITHUB_REF_NAME}-${{ matrix.target }}
+          mkdir "$name"
+          cp target/${{ matrix.target }}/release/pressjet LICENSE.md NOTICE README.md "$name"/
+          tar czf "$name.tar.gz" "$name"
+          sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: binary-${{ matrix.target }}
+          path: pressjet-*.tar.gz*
+
+  github-release:
+    needs: binaries
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: binary-*
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --generate-notes pressjet-*
+
+  image:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/pressjet
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  npm:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+    defaults:
+      run:
+        working-directory: sdks/typescript
+    steps:
+      - uses: actions/checkout@v4
+        if: env.NPM_TOKEN != ''
+      - uses: pnpm/action-setup@v4
+        if: env.NPM_TOKEN != ''
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        if: env.NPM_TOKEN != ''
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - if: env.NPM_TOKEN != ''
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+          npm version "${GITHUB_REF_NAME#v}" --no-git-tag-version --allow-same-version
+          npm publish --provenance --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+  pypi:
+    runs-on: ubuntu-24.04
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - working-directory: sdks/python
+        run: |
+          sed -i "s/^__version__ = \".*\"/__version__ = \"${GITHUB_REF_NAME#v}\"/" src/pressjet/_version.py
+          python -m pip install build
+          python -m build
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: sdks/python/dist
+
+  go:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          git tag "sdks/go/${GITHUB_REF_NAME}"
+          git push origin "sdks/go/${GITHUB_REF_NAME}"
+
+  php:
+    runs-on: ubuntu-24.04
+    env:
+      SPLIT_TOKEN: ${{ secrets.SPLIT_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        if: env.SPLIT_TOKEN != ''
+        with:
+          fetch-depth: 0
+      - if: env.SPLIT_TOKEN != ''
+        run: |
+          git subtree split --prefix sdks/php -b php-split
+          remote="https://x-access-token:${SPLIT_TOKEN}@github.com/${{ github.repository_owner }}/pressjet-php.git"
+          git push "$remote" php-split:main --force
+          git push "$remote" "php-split:refs/tags/${GITHUB_REF_NAME}"

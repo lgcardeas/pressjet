@@ -1,0 +1,79 @@
+//! One request: reading its body and running its operation.
+
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
+use serde_json::Value;
+
+use crate::error::Error;
+use crate::flow::draw_flow;
+use crate::images::decode_base64;
+use crate::layout::generate;
+use crate::limits::Limits;
+use crate::merge::{merge_documents, read_pdf_list};
+use crate::operation::Operation;
+use crate::raster::rasterize;
+use crate::sign::{read_signature_details, sign_document, Signer};
+
+const REQUEST_KEYS: [&str; 9] =
+    ["version", "layout", "bytes", "options", "flow", "appendPdfs", "pdfs", "pdf", "signature"];
+
+const PROTOCOL_VERSION: f64 = 1.0;
+
+/// Runs one request body of `operation` within `limits`. `signer` is needed only to sign.
+///
+/// The error is a short reason meant for the caller: it never contains document content other
+/// than the names of the keys the caller wrote.
+pub fn run(
+    operation: Operation,
+    body: &[u8],
+    limits: &Limits,
+    signer: Option<&Signer>,
+) -> Result<Vec<u8>, Error> {
+    let request: Value = serde_json::from_slice(body)
+        .map_err(|_| Error::request("The request body is not valid JSON"))?;
+    let fields =
+        request.as_object().ok_or_else(|| Error::request("The request body must be an object"))?;
+
+    if fields.get("version").and_then(Value::as_f64) != Some(PROTOCOL_VERSION) {
+        return Err(Error::request("Unsupported protocol version: send \"version\": 1"));
+    }
+
+    if let Some(key) = fields.keys().find(|key| !REQUEST_KEYS.contains(&key.as_str())) {
+        let short: String = key.chars().take(40).collect();
+
+        return Err(Error::request(format!("Unknown request field \"{short}\"")));
+    }
+
+    render(operation, fields, limits, signer).map_err(Error::from_reason)
+}
+
+fn render(
+    operation: Operation,
+    fields: &serde_json::Map<String, Value>,
+    limits: &Limits,
+    signer: Option<&Signer>,
+) -> Result<Vec<u8>, String> {
+    match operation {
+        Operation::Draw => draw_flow(fields.get("flow"), fields.get("appendPdfs"), limits),
+        Operation::Merge => merge_documents(&read_pdf_list(fields.get("pdfs"), limits)?, limits),
+        Operation::Sign => {
+            let signing = signer.ok_or("No signing certificate")?;
+            let pdf = decode_base64(fields.get("pdf"))?;
+            let details = read_signature_details(fields.get("signature"))?;
+
+            sign_document(&pdf, &details, signing)
+        }
+        Operation::Rasterize => {
+            let bytes = decode_base64(fields.get("bytes"))?;
+
+            Ok(rasterize(&bytes, fields.get("options"), limits)?.finish(None))
+        }
+        Operation::Generate => generate(fields.get("layout"), limits),
+        Operation::Preview => {
+            let pdf = generate(fields.get("layout"), limits)?;
+            let preview = rasterize(&pdf, fields.get("options"), limits)?;
+
+            Ok(preview.finish(Some(&STANDARD.encode(&pdf))))
+        }
+    }
+}

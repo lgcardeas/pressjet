@@ -1,0 +1,43 @@
+# Errors
+
+Every refusal is an [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem document with the
+content type `application/problem+json`:
+
+```json
+{
+  "type": "https://github.com/tonysantana1492/pressjet/blob/main/docs/errors.md#invalid-document",
+  "title": "The document cannot be rendered",
+  "status": 422,
+  "code": "invalid_document",
+  "detail": "Invalid visual layout: unknown font family at /children/0/children/2/properties/style/fontFamily",
+  "requestId": "4f1c0e2a9b7d3c5e8f6a1b2c"
+}
+```
+
+Switch on `code`; it never changes meaning. `title` is for people, `detail` (present for
+`invalid_request`, `invalid_document` and `limit_exceeded`) says what is wrong and, for documents,
+where, as a [JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901) into the `layout`. Details describe
+structure only; they repeat no document content beyond key names the caller wrote, shortened.
+
+The SDKs raise these as typed errors with the same fields, and retry the ones marked *retried*.
+
+| Code | Status | Meaning | What to do |
+| --- | --- | --- | --- |
+| <a id="unauthorized"></a>`unauthorized` | 401 | No `Authorization: Bearer` key, or one the server does not know. | Check the key and that it is not disabled. |
+| <a id="forbidden"></a>`forbidden` | 403 | The key may not call this operation. | Add the operation to the key's `operations`. |
+| <a id="origin-not-allowed"></a>`origin_not_allowed` | 403 | A publishable key was used without an allowed `Origin`. | Add the origin to the key's `allowedOrigins`, or call from your server with a secret key. |
+| <a id="not-found"></a>`not_found` | 404 | No such endpoint. | See [spec/openapi.yaml](../spec/openapi.yaml). |
+| <a id="method-not-allowed"></a>`method_not_allowed` | 405 | Operations take `POST`. | |
+| <a id="unsupported-media-type"></a>`unsupported_media_type` | 415 | The body is not `application/json`. | Set `Content-Type: application/json`. |
+| <a id="payload-too-large"></a>`payload_too_large` | 413 | The body exceeds `PRESSJET_MAX_REQUEST_BYTES`. | Shrink images, or raise the limit on your server. |
+| <a id="request-timeout"></a>`request_timeout` | 408 | The body took longer than the deadline to arrive. | |
+| <a id="rate-limited"></a>`rate_limited` | 429 | The key spent its rate limit (`RateLimit-*` headers show the budget), or already has its share of requests in progress (`detail` says so). `Retry-After` says when to try again. | Retried. Slow down, or raise the key's `rateLimit` or `maxConcurrent`. |
+| <a id="server-busy"></a>`server_busy` | 503 | Every worker is busy and the queue is full. `Retry-After: 1`. | Retried. Add workers or instances. |
+| <a id="shutting-down"></a>`shutting_down` | 503 | The server is stopping. | Retried. |
+| <a id="signing-not-configured"></a>`signing_not_configured` | 501 | The server has no signing certificate. | Configure `PRESSJET_SIGNING_P12_BASE64`. |
+| <a id="invalid-request"></a>`invalid_request` | 400 | The body is not JSON, lacks `"version": 1`, or has an unknown field. | Read `detail`. |
+| <a id="invalid-document"></a>`invalid_document` | 422 | The document, flow, PDF or options cannot be rendered: an unknown style, a misplaced node, a corrupt image or PDF. | Read `detail`; validate against [the schema](../spec/document.schema.json). |
+| <a id="limit-exceeded"></a>`limit_exceeded` | 422 | The request is valid but exceeds a server limit: pages, nodes, pixels or output size. | Split the document or raise the limit on your server. |
+| <a id="render-timeout"></a>`render_timeout` | 504 | Rendering (with its wait in the queue) passed `PRESSJET_TIMEOUT_MS`. The worker was replaced. | Retried. Simplify the document or raise the deadline. |
+| <a id="render-failed"></a>`render_failed` | 502 | The worker stopped, usually by hitting its memory cap. | Retried. Raise `PRESSJET_WORKER_HEAP_MB` or shrink images. |
+| <a id="internal-error"></a>`internal_error` | 500 | A bug. | Report it with the `requestId`. |

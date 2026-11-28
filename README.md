@@ -4,15 +4,7 @@
 with flexbox; Pressjet lays it out, paginates it and writes the PDF in milliseconds. Run it
 yourself as one small container, and call it from any language.
 
-```text
-                     Pressjet     Gotenberg 8 (Chromium)
-100-page invoice     218 ms       1.19 s
-200-page invoice     493 ms       2.67 s
-1-page documents/s   544          1.6          (one CPU each)
-Docker image         60 MB        2.4 GB
-```
-
-<sub>One CPU and 1 GiB per engine, same machine, same invoice; see [Benchmarks](#benchmarks).</sub>
+On our 500-item native invoice benchmark, Pressjet took **85 ms**, Gotenberg **520 ms**, Browserless **1.04 s**, WeasyPrint **2.33 s** and react-pdf **3.02 s**. Each renderer used its supported input format. The public HTML endpoint has separate measurements below. [Benchmarks, resource use and reproduction](#benchmarks)
 
 ## Why Pressjet
 
@@ -21,9 +13,7 @@ Docker image         60 MB        2.4 GB
   down quadratically.
 - **Small and self-contained.** One Rust binary, fonts compiled in, no browser, no LibreOffice, no
   shell in the image. It starts in milliseconds and idles at under 20 MiB.
-- **Safe with untrusted input.** Every document is validated against a closed schema; nothing is
-  fetched from the network or read from disk; each job runs in a separate worker process with a
-  memory cap and a deadline.
+- **Bounded rendering.** The native engine validates JSON against a closed schema and reads no files during rendering. The optional HTML service runs without external network access and uses attached images and deployment-installed fonts. Both paths enforce admission, memory limits and deadlines.
 - **A real API.** API keys, per-key rate limits, browser keys locked to your origins, error
   answers that say exactly what is wrong and where, Prometheus metrics, and key rotation without a
   restart.

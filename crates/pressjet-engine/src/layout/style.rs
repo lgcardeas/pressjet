@@ -41,6 +41,17 @@ impl Length {
     pub const ZERO: Length = Length::Points(0.0);
 }
 
+/// One function of a CSS `transform` list.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TransformStep {
+    /// Radians, clockwise on the page.
+    Rotate(f32),
+    Scale(f32, f32),
+    Translate(Length, Length),
+    /// Radians along each axis.
+    Skew(f32, f32),
+}
+
 /// How a view lays out its children.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Display {
@@ -162,6 +173,9 @@ pub struct Style {
     pub radius: [Length; 4],
     pub background: Option<Color>,
     pub object_fit: ObjectFit,
+    /// Applied when painting, about `transform_origin`; layout ignores it, as CSS does.
+    pub transform: Vec<TransformStep>,
+    pub transform_origin: [Length; 2],
     pub object_position: [Option<Length>; 2],
     // Inherited by descendants when they do not set their own.
     pub color: Option<Color>,
@@ -215,6 +229,8 @@ impl Default for Style {
             radius: [Length::ZERO; 4],
             background: None,
             object_fit: ObjectFit::Fill,
+            transform: Vec::new(),
+            transform_origin: [Length::Fraction(0.5); 2],
             object_position: [None; 2],
             color: None,
             font_family: None,
@@ -581,6 +597,25 @@ impl Style {
                 }
             }
             "objectPosition" => self.apply_object_position(value, container),
+            "transform" => {
+                self.transform = transform(text.unwrap_or_default(), container)
+                    .ok_or("transform is a list of rotate, scale, translate and skew functions")?
+            }
+            "transformOrigin" => {
+                let parts = parts(value);
+                let resolve =
+                    |part: &String| position_keyword(part).or_else(|| length_text(part, container));
+                let horizontal = parts
+                    .first()
+                    .and_then(resolve)
+                    .ok_or("transformOrigin is one or two positions")?;
+                let vertical = parts
+                    .get(1)
+                    .map_or(Some(Length::Fraction(0.5)), resolve)
+                    .ok_or("transformOrigin is one or two positions")?;
+
+                self.transform_origin = [horizontal, vertical];
+            }
             "opacity" => self.opacity = number(value),
             _ => {}
         }
@@ -705,6 +740,69 @@ fn expand(sides: &[Length]) -> [Length; 4] {
 }
 
 /// A border style keyword, or `None` for `none` and `hidden`, which remove the border.
+/// An angle in degrees, radians or turns, as radians.
+fn angle(text: &str) -> Option<f32> {
+    let (number, unit) = number_prefix(text.trim())?;
+
+    Some(match unit.trim() {
+        "deg" => number.to_radians(),
+        "rad" => number,
+        "turn" => number * std::f32::consts::TAU,
+        "" if number == 0.0 => 0.0,
+        _ => return None,
+    })
+}
+
+/// A CSS transform list such as `rotate(-30deg) scale(1.2)`, or `none`.
+fn transform(text: &str, container: Container) -> Option<Vec<TransformStep>> {
+    let mut steps = Vec::new();
+    let mut rest = text.trim();
+
+    if rest == "none" {
+        return Some(steps);
+    }
+
+    while !rest.is_empty() {
+        let open = rest.find('(')?;
+        let close = rest.find(')')?;
+        let name = rest[..open].trim();
+        let arguments: Vec<&str> = rest[open + 1..close].split(',').map(str::trim).collect();
+        let number = |index: usize| {
+            arguments
+                .get(index)
+                .and_then(|part| part.parse::<f32>().ok())
+                .filter(|value| value.is_finite())
+        };
+        let distance =
+            |index: usize| arguments.get(index).and_then(|part| length_text(part, container));
+
+        steps.push(match (name, arguments.len()) {
+            ("rotate", 1) => TransformStep::Rotate(angle(arguments[0])?),
+            ("scale", 1) => TransformStep::Scale(number(0)?, number(0)?),
+            ("scale", 2) => TransformStep::Scale(number(0)?, number(1)?),
+            ("scaleX", 1) => TransformStep::Scale(number(0)?, 1.0),
+            ("scaleY", 1) => TransformStep::Scale(1.0, number(0)?),
+            ("translate", 1) => TransformStep::Translate(distance(0)?, Length::ZERO),
+            ("translate", 2) => TransformStep::Translate(distance(0)?, distance(1)?),
+            ("translateX", 1) => TransformStep::Translate(distance(0)?, Length::ZERO),
+            ("translateY", 1) => TransformStep::Translate(Length::ZERO, distance(0)?),
+            ("skew", 1) => TransformStep::Skew(angle(arguments[0])?, 0.0),
+            ("skew", 2) => TransformStep::Skew(angle(arguments[0])?, angle(arguments[1])?),
+            ("skewX", 1) => TransformStep::Skew(angle(arguments[0])?, 0.0),
+            ("skewY", 1) => TransformStep::Skew(0.0, angle(arguments[0])?),
+            _ => return None,
+        });
+
+        if steps.len() > 8 {
+            return None;
+        }
+
+        rest = rest[close + 1..].trim_start();
+    }
+
+    Some(steps)
+}
+
 fn border_style(name: &str) -> Option<BorderStyle> {
     match name {
         "dashed" => Some(BorderStyle::Dashed),

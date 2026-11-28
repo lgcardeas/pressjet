@@ -250,6 +250,36 @@ mod tests {
     }
 
     #[test]
+    fn a_transform_turns_the_painting_about_the_origin_and_leaves_layout_alone() {
+        let stamp = |transform: &str| {
+            node(
+                "text",
+                json!({ "style": { "width": 100, "height": 20, "transform": transform } }),
+                vec![json!("DRAFT")],
+            )
+        };
+        let turned =
+            generate(Some(&document(vec![stamp("rotate(90deg)"), stamp("none")])), None, &LIMITS)
+                .expect("a PDF");
+        let doc = lopdf::Document::load_mem(&turned).expect("a readable PDF");
+        let content = doc.get_and_decode_page_content(doc.get_pages()[&1]).expect("content");
+        let quarter_turn = content.operations.iter().any(|op| {
+            op.operator == "cm"
+                && op
+                    .operands
+                    .iter()
+                    .take(4)
+                    .map(|operand| operand.as_float().unwrap_or(9.0).round())
+                    .eq([0.0, -1.0, -1.0, 0.0])
+        });
+
+        // A quarter turn clockwise on the page, combined with the page's flip of the y axis.
+        assert!(quarter_turn);
+        assert!(generate(Some(&document(vec![stamp("spin(3)")])), None, &LIMITS).is_err());
+        assert!(generate(Some(&document(vec![stamp("rotate(10px)")])), None, &LIMITS).is_err());
+    }
+
+    #[test]
     fn draws_every_border_style_and_image_fit() {
         let mut bytes = Vec::new();
 

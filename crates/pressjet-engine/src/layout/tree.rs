@@ -84,6 +84,8 @@ pub(crate) const STYLE_KEYS: &[&str] = &[
     "objectFit",
     "objectPosition",
     "opacity",
+    "transform",
+    "transformOrigin",
     "orphans",
     "widows",
 ];

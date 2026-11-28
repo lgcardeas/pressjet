@@ -207,7 +207,7 @@ fn style_advice(key: &str) -> String {
         "whiteSpace" | "wordBreak" | "wordWrap" | "hyphens" => {
             "Line breaking is not configurable. Use \"\\n\" in a string for a forced break."
         }
-        "boxShadow" | "transform" | "aspectRatio" | "filter" | "backgroundImage" => {
+        "boxShadow" | "aspectRatio" | "filter" | "backgroundImage" => {
             "The format has no such style. Remove it."
         }
         "fixed" | "wrap" | "break" | "keepTogether" | "keepWithNext" | "pageNumberText" | "src" => {

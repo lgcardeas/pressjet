@@ -16,8 +16,8 @@ use krilla::text::{GlyphId, KrillaGlyph};
 use crate::fonts::fonts;
 use crate::layout::paginate::LaidPage;
 use crate::layout::style::{
-    BOTTOM, BOTTOM_LEFT, BOTTOM_RIGHT, BorderStyle, Color, LEFT, Length, ObjectFit, RIGHT, TOP,
-    TOP_LEFT, TOP_RIGHT,
+    BOTTOM, BOTTOM_LEFT, BOTTOM_RIGHT, BorderStyle, Color, LEFT, Length, ObjectFit, RIGHT, Style,
+    TOP, TOP_LEFT, TOP_RIGHT, TransformStep,
 };
 use crate::layout::tree::{Kind, Node};
 
@@ -684,6 +684,54 @@ fn paint_image(surface: &mut Surface, node: &Node, bounds: Bounds) {
     surface.pop();
 }
 
+/// The node's `transform` as one matrix `[a, b, c, d, e, f]` on the page, about its origin.
+fn transform_matrix(style: &Style, bounds: Bounds) -> Option<Transform> {
+    if style.transform.is_empty() {
+        return None;
+    }
+
+    let resolve = |length: Length, size: f32| match length {
+        Length::Points(points) => points,
+        Length::Fraction(fraction) => fraction * size,
+        Length::Auto => size / 2.0,
+    };
+    let multiply = |m: [f32; 6], n: [f32; 6]| {
+        [
+            m[0] * n[0] + m[2] * n[1],
+            m[1] * n[0] + m[3] * n[1],
+            m[0] * n[2] + m[2] * n[3],
+            m[1] * n[2] + m[3] * n[3],
+            m[0] * n[4] + m[2] * n[5] + m[4],
+            m[1] * n[4] + m[3] * n[5] + m[5],
+        ]
+    };
+    let origin_x = bounds.x + resolve(style.transform_origin[0], bounds.width);
+    let origin_y = bounds.y + resolve(style.transform_origin[1], bounds.height);
+    let mut matrix = [1.0, 0.0, 0.0, 1.0, origin_x, origin_y];
+
+    for step in &style.transform {
+        let next = match *step {
+            TransformStep::Rotate(angle) => {
+                let (sin, cos) = angle.sin_cos();
+                [cos, sin, -sin, cos, 0.0, 0.0]
+            }
+            TransformStep::Scale(x, y) => [x, 0.0, 0.0, y, 0.0, 0.0],
+            TransformStep::Translate(x, y) => {
+                [1.0, 0.0, 0.0, 1.0, resolve(x, bounds.width), resolve(y, bounds.height)]
+            }
+            TransformStep::Skew(x, y) => [1.0, y.tan(), x.tan(), 1.0, 0.0, 0.0],
+        };
+
+        matrix = multiply(matrix, next);
+    }
+
+    matrix = multiply(matrix, [1.0, 0.0, 0.0, 1.0, -origin_x, -origin_y]);
+
+    let [a, b, c, d, e, f] = matrix;
+
+    Some(Transform::from_row(a, b, c, d, e, f))
+}
+
 fn paint_node(surface: &mut Surface, node: &Node, parent_x: f32, parent_y: f32) {
     let bounds = Bounds {
         x: parent_x + node.frame.left,
@@ -691,6 +739,11 @@ fn paint_node(surface: &mut Surface, node: &Node, parent_x: f32, parent_y: f32) 
         width: node.frame.width,
         height: node.frame.height,
     };
+    let transform = transform_matrix(&node.style, bounds);
+
+    if let Some(transform) = &transform {
+        surface.push_transform(transform);
+    }
 
     if bounds.width > 0.0 && bounds.height > 0.0 {
         paint_background(surface, node, bounds);
@@ -710,6 +763,10 @@ fn paint_node(surface: &mut Surface, node: &Node, parent_x: f32, parent_y: f32) 
                 paint_node(surface, child, bounds.x, bounds.y);
             }
         }
+    }
+
+    if transform.is_some() {
+        surface.pop();
     }
 }
 

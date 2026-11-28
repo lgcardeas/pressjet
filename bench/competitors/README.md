@@ -1,5 +1,29 @@
 # Invoice rendering comparison
 
+## Measure the Rust HTML row engine
+
+Run both HTML configurations side by side from the same image. Each has its own private socket, API process and isolated worker. The compatibility deployment sets `PRESSJET_HTML_NATIVE_ROWS=0`. Both receive exactly the same input bytes, including the title, on each round. The driver checks every item, amount and total with Poppler, records page numbers and compares the two Pressjet HTML PDFs byte for byte. It also measures native JSON, Gotenberg, Browserless, WeasyPrint and react-pdf.
+
+Run these commands from the repository root on Linux with cgroup v2, Docker Compose 2.24.4+, Python 3.10+ and Poppler.
+
+```bash
+export PRESSJET_API_KEY=pj_sk_local_benchmark_fixture_only
+export PRESSJET_HTML_NATIVE_ROWS=1
+compose=(docker compose -f bench/competitors/compose.yaml -f bench/competitors/both-inputs.yaml --profile html-reference)
+"${compose[@]}" up -d --build
+python3 bench/compare.py --both-inputs --html-reference --rows 1 100 500 --samples 21 --resource-csv samples.csv
+"${compose[@]}" down -v
+python3 -m venv /tmp/pressjet-bench-plot
+/tmp/pressjet-bench-plot/bin/pip install matplotlib==3.10.8
+/tmp/pressjet-bench-plot/bin/python bench/plot_resources.py samples.csv --summary summary.csv --chart resources.png
+```
+
+The November 28 row-layout run used one logical CPU on an Intel Core i7-1265U and 1 GiB per deployment. The HTML API and worker split that allowance equally. Each size had one warm-up and 21 measured rounds in rotating order, with one client and result caching disabled. The summary reports the median and empirical p95 (the 20th sorted observation of 21). CPU and sampled peak RAM cover both containers for each HTML configuration. Each request used a fresh print child. The throughput and tail latency of concurrent clients require a separate workload.
+
+At 500 rows, the measured median was 236.93 ms with native rows, versus 2,022.92 ms with the compatibility renderer. The exploratory target of 183 ms remains open. These invoices use Flexbox rows and printed page counters. The one-row invoice uses the compatibility layout even when native rows are enabled. HTML tables, branded fonts and PDF/UA use the general print path. The deployment suite also exercises the Anvil and Sparksuite invoices and validates the tagged invoice with veraPDF.
+
+[Measurements](../results/native-html-rows.csv) · [Medians and p95](../results/native-html-rows-summary.csv) · [Chart](../results/native-html-rows.png)
+
 ## Compare native JSON and public HTML with the other renderers
 
 The November 28 run includes the public Pressjet endpoints `/v1/generate` and `/v1/html`, Gotenberg 9.10.3, Browserless Chromium 2.64.4, WeasyPrint 70.0 and react-pdf 4.9.2. The two Pressjet API containers used the same release binary built from commit `27b9343`. The JSON paths use the same tree generator (the react-pdf adapter builds React components). All four HTML paths use the same HTML and print CSS generator. Every request has a fresh title and the same item descriptions, amounts and total for its size.
@@ -10,7 +34,7 @@ One warm client sent requests sequentially. Each invoice size had one warm-up pe
 
 ### Reproduce the six-way run
 
-Use Linux with cgroup v2, Docker Compose 2.24.4 or newer, Python 3.10+ and Poppler. Run from the repository root. Set `BENCH_CPU` to an available logical CPU (default `0`).
+Use Linux with cgroup v2, Docker Compose 2.24.4 or newer, Python 3.10+ and Poppler. Run from the repository root. Set `BENCH_CPU` to an available logical CPU (default `0`). To reproduce the earlier HTML layout with the current checkout, set `PRESSJET_HTML_NATIVE_ROWS=0` before starting Compose.
 
 ```bash
 export PRESSJET_API_KEY=pj_sk_local_benchmark_fixture_only

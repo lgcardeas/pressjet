@@ -73,7 +73,9 @@ def plot(summary, target):
                 dark = 0.21 * red + 0.72 * green + 0.07 * blue < 0.53
                 ax.text(j, i, f"{value:,.1f}", ha="center", va="center",
                         color="white" if dark else "#152027", fontsize=11)
-    fig.subplots_adjust(left=.18 if "pressjet-html-reference" in engines else .13, right=.99, top=.85, bottom=.10, wspace=.33, hspace=.50)
+    has_reference = "pressjet-html-reference" in engines
+    fig.subplots_adjust(left=.18 if has_reference else .13, right=.99, top=.85,
+                        bottom=.10, wspace=.62 if has_reference else .33, hspace=.50)
     fig.suptitle("Invoice rendering under a 1 CPU / 1 GiB limit", x=.015, y=.98,
                  ha="left", fontsize=19, fontweight="bold")
     fig.text(.015, .91, "Warm sequential requests  |  Cell values are medians across measured requests.", fontsize=11)

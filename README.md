@@ -87,6 +87,10 @@ curl -s http://localhost:8080/v1/generate \
           {"type":"text","properties":{},"children":["Hello, PDF"]}]}]}}' > hello.pdf
 ```
 
+### Print an existing HTML invoice
+
+Enable the optional HTML service and call `await pressjet.html(populatedHtml)`. It supports print CSS, tables with repeated headers, attached logos, deployment-installed fonts and a PDF/UA-1 profile. The native JSON API continues to run in a single Rust container. [Deployment, supported inputs and examples](docs/self-hosting.md#print-existing-html-invoices)
+
 ## SDKs
 
 | Language | Install | Source |
@@ -165,7 +169,7 @@ Pressjet had the lowest latency and CPU time on this workload. react-pdf produce
 
 ### Identical HTML input
 
-A separate [local HTML importer](experiments/html-invoices/COMMON.md) computes print layout with WeasyPrint and writes the PDF with Pressjet. The [four-engine comparison](experiments/html-invoices/COMMON.md#reproduce-the-identical-html-benchmark) sends identical HTML to each service and times the full request. For an 18-item invoice with one warm client, median HTTP times were **48.85 ms** for Pressjet, **154.94 ms** for WeasyPrint, **422.43 ms** for Gotenberg and **906.05 ms** for Browserless.
+The [local HTML importer](experiments/html-invoices/COMMON.md) computes print layout with WeasyPrint and writes the PDF with Pressjet. The [four-engine comparison](experiments/html-invoices/COMMON.md#reproduce-the-identical-html-benchmark) sends identical HTML to each service and times the full request through the benchmark adapters. These measurements predate the public HTML endpoint. For an 18-item invoice with one warm client, median HTTP times were **48.85 ms** for Pressjet, **154.94 ms** for WeasyPrint, **422.43 ms** for Gotenberg and **906.05 ms** for Browserless.
 
 ### Page scaling and concurrent clients with Gotenberg 8
 

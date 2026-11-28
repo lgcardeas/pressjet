@@ -1,0 +1,119 @@
+"""Exercise a running HTML-enabled server. Set PRESSJET_TEST_URL and PRESSJET_TEST_API_KEY.
+
+The acceptance deployment enables a 256 KiB HTML limit and disables caching.
+Poppler checks page contents and repeated headers. Pass a directory for the PDF/UA sample.
+"""
+
+import base64
+import concurrent.futures
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+
+def post(payload, *, authenticated=True):
+    headers = {"Content-Type": "application/json"}
+    if authenticated:
+        headers["Authorization"] = "Bearer " + os.environ["PRESSJET_TEST_API_KEY"]
+    request = Request(
+        os.environ["PRESSJET_TEST_URL"] + "/v1/html",
+        json.dumps(payload).encode(),
+        headers,
+    )
+    try:
+        with urlopen(request, timeout=40) as res:
+            return res.status, res.read()
+    except HTTPError as error:
+        return error.code, error.read()
+
+
+def pdf(source, **options):
+    status, body = post({"version": 1, "html": source, **options})
+    assert status == 200 and body.startswith(b"%PDF-"), (status, body[:180])
+    return body
+
+
+def public_templates():
+    refs = Path(__file__).resolve().parents[2] / "experiments/html-invoices/references"
+    for family, image_url, image_file, total in [
+        ("sparksuite", "https://sparksuite.github.io/simple-html-invoice-template/images/logo.png", "logo.png", "$385.00"),
+        ("anvil", "https://github.com/anvilco/html-pdf-invoice-template/raw/main/img/heart.png", "heart.png", "$105.00"),
+    ]:
+        folder = refs / family
+        options = {"images": {image_url: base64.b64encode((folder / image_file).read_bytes()).decode()}}
+        if family == "anvil":
+            options["omitImages"] = ["https://app.useanvil.com/img/email-logo-black.png"]
+            options["stylesheets"] = [(folder / name).read_text() for name in ("invoice.css", "invoice-pdf.css", "page-margins.css")]
+        data = pdf((folder / "invoice.html").read_text(), **options)
+        assert total in subprocess.check_output(["pdftotext", "-", "-"], input=data).decode(), family
+
+
+def main():
+    public_templates()
+    out = Path(sys.argv[1])
+    out.mkdir(parents=True, exist_ok=True)
+    source = Path(__file__).with_name("invoice.ua.html").read_text()
+    assert post({"version": 1, "html": source}, authenticated=False)[0] == 401
+    for payload, code in [
+        ({"version": 1, "html": source, "extra": True}, "invalid_request"),
+        (
+            {"version": 1, "html": "<p>Invoice</p>", "profile": "pdf-ua-1"},
+            "invalid_document",
+        ),
+        ({"version": 1, "html": '<img src="unattached.png">'}, "invalid_document"),
+        ({"version": 1, "html": source, "images": {"x": "!"}}, "invalid_request"),
+        (
+            {"version": 1, "html": source, "fontFamily": "Unavailable"},
+            "invalid_document",
+        ),
+    ]:
+        status, body = post(payload)
+        assert status in (400, 422) and json.loads(body)["code"] == code, (status, body)
+    (out / "invoice.ua.pdf").write_bytes(
+        pdf(source, profile="pdf-ua-1", fontFamily="Archivo")
+    )
+    rows = "".join(
+        f"<tr><td>Item {i:04}</td><td>1.00 USD</td></tr>" for i in range(500)
+    )
+    large = (
+        source[: source.index("<tbody>") + 7]
+        + rows
+        + source[source.index("</tbody>") :]
+    )
+    large = large.replace("100.00 USD", "500.00 USD")
+    assert len(large.encode()) > 16384
+    result = pdf(large)
+    pages = (
+        subprocess.run(
+            ["pdftotext", "-layout", "-", "-"],
+            input=result,
+            stdout=subprocess.PIPE,
+            check=True,
+        )
+        .stdout.decode()
+        .split("\f")
+    )
+    pages = [page for page in pages if page.strip()]
+    assert len(pages) > 1 and all(
+        "Service" in page for page in pages if "Item " in page
+    )
+    text = "".join(pages)
+    assert (
+        all(text.count(f"Item {i:04}") == 1 for i in range(500))
+        and "500.00 USD" in pages[-1]
+    )
+    started = time.monotonic()
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        sizes = list(pool.map(lambda i: len(pdf(f"<p>Receipt {i}</p>")), range(16)))
+    print(
+        f"500 unique items on {len(pages)} pages; 16 PDFs at concurrency 2 in {time.monotonic() - started:.2f}s ({sum(sizes)} bytes)"
+    )
+
+
+if __name__ == "__main__":
+    main()

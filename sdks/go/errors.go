@@ -25,6 +25,7 @@ const (
 	CodeRateLimited          ErrorCode = "rate_limited"
 	CodeServerBusy           ErrorCode = "server_busy"
 	CodeShuttingDown         ErrorCode = "shutting_down"
+	CodeHtmlNotConfigured    ErrorCode = "html_not_configured"
 	CodeSigningNotConfigured ErrorCode = "signing_not_configured"
 	CodeInvalidRequest       ErrorCode = "invalid_request"
 	CodeInvalidDocument      ErrorCode = "invalid_document"

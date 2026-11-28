@@ -105,6 +105,11 @@ jobs:
           head -c 5 invoice.pdf | grep -q '%PDF-'
           docker inspect --format '{{.State.Health.Status}}' pressjet
 
+      - name: Exercise the isolated HTML deployment
+        run: |
+          sudo apt-get update && sudo apt-get install -y poppler-utils
+          services/html/check-deployment.sh pressjet:ci
+
   typescript:
     name: TypeScript SDK (Node ${{ matrix.node }})
     needs: binary

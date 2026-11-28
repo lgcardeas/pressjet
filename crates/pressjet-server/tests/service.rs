@@ -214,6 +214,11 @@ fn renders_and_describes_every_refusal() {
         .as_array()
         .is_some_and(|operations| !operations.contains(&json!("sign"))));
 
+    assert!(!info["operations"].as_array().unwrap().contains(&json!("html")));
+    let disabled = server.post("/v1/html", &json!({"version":1, "html":"<p>Invoice</p>"}));
+    assert_eq!(disabled.status, 501);
+    assert_eq!(disabled.json()["code"], "html_not_configured");
+
     // A preview carries the document and one image per page.
     let preview = server.post(
         "/v1/preview",
@@ -426,6 +431,15 @@ fn keys_from_a_file_carry_origins_operations_and_rate_limits() {
 
     // A publishable key works only from its origins, and tells the browser so.
     let origin = [("origin", "https://app.example.com")];
+    let html = json!({"version": 1, "html": "<p>Invoice</p>"});
+    assert_eq!(
+        code(&server.post_as(&browser, "/v1/html", &html, &origin)),
+        (403, "forbidden".into())
+    );
+    assert_eq!(
+        code(&server.post_as(&browser, "/v1/html", &html, &[])),
+        (403, "origin_not_allowed".into())
+    );
     let from_browser = server.post_as(&browser, "/v1/generate", &body, &origin);
 
     assert_eq!(from_browser.status, 200);
@@ -682,4 +696,38 @@ fn speaks_plain_http_and_keeps_slow_callers_in_their_lane() {
     let info = server.request("POST", "/v1/info", Some(b"{}"), &[]);
 
     assert_eq!((info.status, info.header("allow")), (405, "GET, HEAD, OPTIONS"));
+}
+
+#[test]
+fn html_translation_shares_the_deadline_and_recovers_from_a_lost_worker() {
+    use std::io::Write;
+    use std::os::unix::net::UnixListener;
+
+    let path = std::env::temp_dir().join(format!("pj-layout-{}.sock", std::process::id()));
+    let listener = UnixListener::bind(&path).unwrap();
+    let server = Server::start(&[
+        ("PRESSJET_HTML_SOCKET", path.to_str().unwrap()),
+        ("PRESSJET_TIMEOUT_MS", "300"),
+    ]);
+    let worker = thread::spawn(move || {
+        // Leave the first handshake pending while accepting the next request.
+        let (_pending, _) = listener.accept().unwrap();
+        for reply in [&[4, 0, 0, 0, 10, 1][..], &[4, 0, 0, 0, 5, 37, 80, 68, 70, 45]] {
+            let (mut socket, _) = listener.accept().unwrap();
+            socket.write_all(&[2]).unwrap();
+            let mut header = [0; 28];
+            socket.read_exact(&mut header).unwrap();
+            let length = u32::from_be_bytes(header[24..].try_into().unwrap());
+            let mut body = vec![0; length as usize];
+            socket.read_exact(&mut body).unwrap();
+            socket.write_all(reply).unwrap();
+        }
+    });
+
+    let body = json!({"version":1, "html":"<p>Invoice</p>"});
+    assert_eq!(server.post("/v1/html", &body).json()["code"], "render_timeout");
+    assert_eq!(server.post("/v1/html", &body).json()["code"], "render_failed");
+    assert_eq!(server.post("/v1/html", &body).status, 200);
+    worker.join().unwrap();
+    std::fs::remove_file(path).unwrap();
 }

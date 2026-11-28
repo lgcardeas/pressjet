@@ -17,6 +17,8 @@ All notable changes are listed here. The format follows
 
 ### Added
 
+- Optional isolated HTML invoice endpoint and clients in all four SDKs. Print populated templates with attached images, repeated table headers, deployment fonts and PDF/UA-1 output.
+
 - Engine: flexbox layout, windowed pagination, PDF writing, flow drawing, rasterization, merging and
   PAdES B-B signing, with four embedded font families.
 - Server: API keys (single key or a key file reloaded on change), secret and publishable keys,

@@ -222,27 +222,53 @@ def css_diagnostics(omissions):
         logger.removeHandler(handler)
 
 
-def compile_html(data, stylesheets=(), images=None, omissions=()):
-    check_size(data)
+def layout_html(
+    data,
+    stylesheets=(),
+    images=None,
+    omissions=(),
+    *,
+    byte_limit=MAX_BYTES,
+    opener_limit=256,
+    cell_limit=1024,
+    page_limit=32,
+    pixel_limit=4_000_000,
+    node_limit=12000,
+    font=None,
+):
+    check_size(data, byte_limit, opener_limit)
     if len(stylesheets) > 8 or sum(len(s.encode()) for s in stylesheets) > MAX_BYTES:
         raise ProfileError("attached stylesheet budget exceeded")
-    assets = Assets(images or {}, omissions)
+    assets = Assets(images or {}, omissions, pixel_limit)
     warnings = set()
     doc = HTML(file_obj=io.BytesIO(data), encoding="utf-8", base_url=BASE, url_fetcher=assets)
-    inspect_tree(doc.etree_element, assets, warnings)
+    inspect_tree(doc.etree_element, assets, warnings, cell_limit)
+    if sum(1 for _ in doc.etree_element.iter()) > node_limit:
+        raise ProfileError("document node budget exceeded")
     with css_diagnostics(assets.omissions):
         styles = []
         for source in stylesheets:
             check_css(source, warnings)
             styles.append(CSS(string=source, base_url=BASE, url_fetcher=assets))
+        if font is not None:
+            styles.append(CSS(string=f'html {{font-family:"{font}"}}'))
         layout = doc.render(stylesheets=styles)
-    if len(layout.pages) > 32:
+    if len(layout.pages) > page_limit:
         raise ProfileError("page budget exceeded")
+    return doc, layout, assets, warnings
+
+
+def compile_html(data, stylesheets=(), images=None, omissions=(), **limits):
+    doc, layout, assets, warnings = layout_html(data, stylesheets, images, omissions, **limits)
+    return document_tree(doc, layout, assets), sorted(warnings)
+
+
+def document_tree(doc, layout, assets):
     budget = {"nodes": 0, "images": 0}
     pages = [page_nodes(page, assets, budget) for page in layout.pages]
     title = doc.etree_element.findtext("head/title")
     tree = {"type": "document", "properties": {"title": title} if title else {}, "children": pages}
-    return tree, sorted(warnings)
+    return tree
 
 
 def read_file(path, limit):

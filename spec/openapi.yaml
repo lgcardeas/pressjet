@@ -43,6 +43,38 @@ paths:
             application/pdf:
               schema: { type: string, format: binary }
         default: { $ref: "#/components/responses/Problem" }
+  /v1/html:
+    post:
+      operationId: html
+      summary: Print populated HTML using the optional isolated layout service
+      description: The standard profile writes a PDF with embedded fonts. PDF/UA-1 requires semantic source content, a title and language. A server without an HTML service returns 501 html_not_configured.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version, html]
+              properties:
+                version: { $ref: "#/components/schemas/Version" }
+                html: { type: string }
+                stylesheets: { type: array, maxItems: 8, items: { type: string } }
+                images:
+                  type: object
+                  maxProperties: 16
+                  description: Resource names mapped to PNG or JPEG bytes. No URL is fetched.
+                  additionalProperties: { $ref: "#/components/schemas/Base64" }
+                omitImages: { type: array, maxItems: 16, items: { type: string } }
+                profile: { type: string, enum: [standard, pdf-ua-1], default: standard }
+                fontFamily: { type: string, description: Default family from the deployment's approved catalog. }
+      responses:
+        "200":
+          description: The PDF.
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        default: { $ref: "#/components/responses/Problem" }
   /v1/preview:
     post:
       operationId: preview
@@ -276,7 +308,7 @@ components:
         protocolVersion: { type: integer }
         operations:
           type: array
-          items: { type: string, enum: [generate, draw, merge, preview, rasterize, sign] }
+          items: { type: string, enum: [generate, draw, merge, preview, rasterize, sign, html] }
         fonts: { type: array, items: { type: string } }
         pageSizes: { type: array, items: { type: string } }
         limits:
@@ -309,6 +341,7 @@ components:
             - rate_limited
             - server_busy
             - shutting_down
+            - html_not_configured
             - signing_not_configured
             - invalid_request
             - invalid_document

@@ -9,16 +9,18 @@ pub enum Operation {
     Preview = 4,
     Rasterize = 5,
     Sign = 6,
+    Html = 7,
 }
 
 impl Operation {
-    pub const ALL: [Operation; 6] = [
+    pub const ALL: [Operation; 7] = [
         Operation::Generate,
         Operation::Draw,
         Operation::Merge,
         Operation::Preview,
         Operation::Rasterize,
         Operation::Sign,
+        Operation::Html,
     ];
 
     pub fn path(self) -> &'static str {
@@ -28,6 +30,7 @@ impl Operation {
             Operation::Merge => "/v1/merge",
             Operation::Preview => "/v1/preview",
             Operation::Rasterize => "/v1/rasterize",
+            Operation::Html => "/v1/html",
             Operation::Sign => "/v1/sign",
         }
     }

@@ -34,6 +34,7 @@ The SDKs raise these as typed errors with the same fields, and retry the ones ma
 | <a id="rate-limited"></a>`rate_limited` | 429 | The key spent its rate limit (`RateLimit-*` headers show the budget), or already has its share of requests in progress (`detail` says so). `Retry-After` says when to try again. | Retried. Slow down, or raise the key's `rateLimit` or `maxConcurrent`. |
 | <a id="server-busy"></a>`server_busy` | 503 | Every worker is busy and the queue is full. `Retry-After: 1`. | Retried. Add workers or instances. |
 | <a id="shutting-down"></a>`shutting_down` | 503 | The server is stopping. | Retried. |
+| <a id="html-not-configured"></a>`html_not_configured` | 501 | The HTML service is disabled. | Enable the HTML Compose overlay. |
 | <a id="signing-not-configured"></a>`signing_not_configured` | 501 | The server has no signing certificate. | Configure `PRESSJET_SIGNING_P12_BASE64`. |
 | <a id="invalid-request"></a>`invalid_request` | 400 | The body is not JSON, lacks `"version": 1`, or has an unknown field. | Read `detail`. |
 | <a id="invalid-document"></a>`invalid_document` | 422 | The document, flow, PDF or options cannot be rendered: an unknown style, a misplaced node, a corrupt image or PDF. | Read `detail`; validate against [the schema](../spec/document.schema.json). |

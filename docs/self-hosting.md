@@ -180,3 +180,36 @@ cargo build --release -p pressjet-server
 
 `pressjet render document.json -o document.pdf` renders a file without a server, which is handy for
 scripts and for checking a document.
+
+## Print existing HTML invoices
+
+The optional HTML service listens on a private Unix socket shared with the Rust server. From the repository root, configure the key file as described above and build both images from the same checkout.
+
+```sh
+docker compose -f deploy/docker-compose.yml -f deploy/html.compose.yml up -d --build
+```
+
+Check that `GET /v1/info` lists `html`. Send populated UTF-8 HTML to the same authenticated server used for native documents.
+
+```sh
+curl --fail-with-body http://localhost:8080/v1/html \
+  -H "Authorization: Bearer $PRESSJET_API_KEY" -H 'Content-Type: application/json' \
+  -d '{"version":1,"html":"<h1>Invoice 42</h1><p>Total due: 100 USD</p>"}' -o invoice.pdf
+```
+
+The print profile accepts paragraphs, headings, tables, repeated table headers, running headers and footers, inline print CSS and attached stylesheets. Supply PNG/JPEG bytes under `images` keyed by the exact resource name used in the document. External stylesheet links, scripts, event attributes, CSS imports and unattached resources are refused. See the [tested templates and fidelity measurements](../experiments/html-invoices/COMMON.md).
+
+Set `PRESSJET_HTML_MAX_BYTES` for Compose to select an HTML source limit between 16,384 (default) and 262,144 bytes. The JSON envelope is limited to the smaller of 4 MiB and the configured HTTP body limit. Up to eight stylesheets share 16 KiB. Up to 16 image attachments or explicit omissions share a 2 MB attachment budget. Images share four million pixels or the configured pixel limit, whichever is smaller. Admission, key permissions, tenant cache partitioning, page and node limits and the render deadline also apply. Publishable keys require an allowed origin and explicit permission for the HTML operation.
+
+Each conversion runs in a fresh subprocess with a ceiling of 512 MiB of virtual memory, lowered by `PRESSJET_WORKER_HEAP_MB`. One service instance can run two conversions concurrently. Compose gives it a read-only root filesystem, private writable temporary storage, a process cap and no network interface for external connections. Mount the socket volume only in its matching API container. Build and restart the pair together whenever updating the protocol, renderer or fonts.
+
+**Brand fonts.** Install trusted, static TrueType files read-only under `/usr/local/share/fonts` in the HTML container. Set `PRESSJET_HTML_FONTS` on that container to a comma-separated list of their family names. Select a default with the request's `fontFamily`. A CSS declaration on an element can override the default. The service checks the declared faces and embedding flags at startup. Supply only fonts licensed for every tenant of that deployment. Use a separate deployment for a private tenant catalog.
+
+**Accessible invoices.** Select `"profile":"pdf-ua-1"` to retain semantic HTML structure in the PDF. Include an HTML language, a document title, descriptive headings, meaningful table headers and image alternatives. Validate each template and review reading order, language and alternative text with assistive technology. The [reference invoice](../services/html/invoice.ua.html) is checked with veraPDF during CI.
+
+To reproduce the deployment check on Linux, install Docker, Python 3 and Poppler, build the server and run:
+
+```sh
+docker build -t pressjet:local .
+services/html/check-deployment.sh pressjet:local
+```

@@ -447,3 +447,12 @@ export interface SignatureOptions {
   /** When it was signed. A `Date` is sent as RFC 3339 in UTC; a string is sent unchanged. */
   signingTime: Date | string;
 }
+
+/** Attachments and print profile for an HTML request. */
+export interface HtmlOptions {
+  stylesheets?: readonly string[];
+  images?: Readonly<Record<string, BinaryInput>>;
+  omitImages?: readonly string[];
+  profile?: "standard" | "pdf-ua-1";
+  fontFamily?: string;
+}

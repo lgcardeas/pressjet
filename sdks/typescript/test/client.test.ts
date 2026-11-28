@@ -78,6 +78,19 @@ describe("requests", () => {
     expect(parseBody(request?.body ?? "{}")).toEqual({ version: 1, layout: buildInvoice() });
   });
 
+  it("encodes HTML image attachments", async () => {
+    const fake = await serve(ok(PDF_BYTES));
+    expect(
+      await client(fake.url).html("<p>Hi</p>", { images: { logo: new Uint8Array([97, 98, 99]) } }),
+    ).toEqual(PDF_BYTES);
+    expect(fake.requests[0]?.url).toBe("/v1/html");
+    expect(parseBody(fake.requests[0]?.body ?? "{}")).toEqual({
+      version: 1,
+      html: "<p>Hi</p>",
+      images: { logo: "YWJj" },
+    });
+  });
+
   it("encodes binary inputs and sends signing time as UTC RFC 3339", async () => {
     const fake = await serve(ok(PDF_BYTES));
     const pressjet = client(fake.url);

@@ -22,6 +22,7 @@ class ErrorCode(str, Enum):
     RATE_LIMITED = "rate_limited"
     SERVER_BUSY = "server_busy"
     SHUTTING_DOWN = "shutting_down"
+    HTML_NOT_CONFIGURED = "html_not_configured"
     SIGNING_NOT_CONFIGURED = "signing_not_configured"
     INVALID_REQUEST = "invalid_request"
     INVALID_DOCUMENT = "invalid_document"

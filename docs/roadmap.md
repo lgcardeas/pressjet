@@ -3,9 +3,13 @@
 Ordered by what unlocks the most users. Each item keeps the guarantees Pressjet has today:
 deterministic output, closed validation, no network access while rendering.
 
+## Available for HTML invoices
+
+The optional HTML endpoint supports print templates, repeated table headers, deployment-installed brand fonts and tagged PDF/UA-1 output. See [deployment and validation](self-hosting.md#print-existing-html-invoices).
+
 ## Next
 
-- **Custom fonts.** Register fonts per request (`fonts: [{ family, weight, style, src }]`) or per
+- **Custom fonts for native JSON.** Register fonts per request (`fonts: [{ family, weight, style, src }]`) or per
   server (a fonts directory), with subsetting and caching by digest. The most requested feature for
   branded documents.
 - **Links and outlines.** `link` nodes (URLs and internal anchors) and PDF bookmarks from headings.
@@ -23,12 +27,10 @@ deterministic output, closed validation, no network access while rendering.
 
 ## Later
 
-- **HTML subset.** Accept simple HTML with inline styles (flexbox, tables, text) and translate it
-  to the document tree, for teams that already have HTML templates.
-- **Tables** as a first-class node with header rows that repeat on every page.
+- **Native JSON tables** as a first-class node with header rows that repeat on every page.
 - **Right-to-left text and complex scripts** (Arabic, Hebrew, Indic) with bidi and shaping.
 - **Emoji and color fonts.**
-- **PDF/A-2b** output for archiving, and **PDF/UA** tagging for accessibility.
+- **PDF/A-2b** output for archiving, and **PDF/UA** tagging for native JSON documents.
 - **Long-term signatures** (PAdES B-T and B-LT with timestamping and revocation data) and signing
   with keys held in a KMS or HSM.
 - **Templates stored on the server**, rendered with data by id.

@@ -1,0 +1,8 @@
+*
+!services/
+!services/html/
+!services/html/worker.py
+!experiments/
+!experiments/html-invoices/
+!experiments/html-invoices/*.py
+!services/html/requirements.lock

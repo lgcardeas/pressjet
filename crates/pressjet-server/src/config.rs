@@ -52,6 +52,7 @@ pub struct Config {
     pub metrics_token: Option<String>,
     /// `None` when no certificate is configured: the sign operation then answers 501.
     pub signer: Option<Arc<Signer>>,
+    pub html_socket: Option<PathBuf>,
 }
 
 const MIB: usize = 1024 * 1024;
@@ -230,5 +231,6 @@ pub fn read() -> Result<Config, String> {
         access_log: flag("PRESSJET_ACCESS_LOG", true)?,
         metrics_token,
         signer: signer()?,
+        html_socket: env::var_os("PRESSJET_HTML_SOCKET").map(PathBuf::from),
     })
 }

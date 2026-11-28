@@ -108,7 +108,7 @@ PROPERTIES = {
 
 
 class Assets(URLFetcher):
-    def __init__(self, images, omissions):
+    def __init__(self, images, omissions, pixel_limit=4_000_000):
         super().__init__()
         self.images = {}
         self.omissions = {urljoin(BASE, url) for url in omissions}
@@ -121,7 +121,7 @@ class Assets(URLFetcher):
                 raise ProfileError("conflicting image attachments")
             with Image.open(io.BytesIO(data), formats=["PNG", "JPEG"]) as image:
                 pixels += image.width * image.height
-                if pixels > 4_000_000 or image.width > 4096 or image.height > 4096:
+                if pixels > min(pixel_limit, 4_000_000) or image.width > 4096 or image.height > 4096:
                     raise ProfileError("image pixel budget exceeded")
                 if getattr(image, "n_frames", 1) != 1 or image.getexif().get(274, 1) != 1:
                     raise ProfileError("expected a static, normally oriented image")
@@ -137,8 +137,8 @@ class Assets(URLFetcher):
         return URLFetcherResponse(url, data, {"Content-Type": mime})
 
 
-def check_size(data):
-    if len(data) > MAX_BYTES or data.count(b"<") > MAX_MARKUP_OPENERS:
+def check_size(data, byte_limit=MAX_BYTES, opener_limit=MAX_MARKUP_OPENERS):
+    if len(data) > byte_limit or data.count(b"<") > opener_limit:
         raise ProfileError("input exceeds pilot byte or markup budget")
     data.decode("utf-8", errors="strict")
 
@@ -214,7 +214,7 @@ def check_css(source, warnings, declarations=False):
     inspect(parse(source, skip_comments=True, skip_whitespace=True))
 
 
-def inspect_tree(root, assets, warnings):
+def inspect_tree(root, assets, warnings, cell_limit=1024):
     grid_budget = 0
     stack = [(root, 0)]
     while stack:
@@ -244,7 +244,7 @@ def inspect_tree(root, assets, warnings):
             ):
                 raise ProfileError("invalid table span")
             grid_budget += int(spans[0]) * int(spans[1])
-            if grid_budget > 1024:
+            if grid_budget > cell_limit:
                 raise ProfileError("logical cell budget exceeded")
         if e.tag == "img":
             key = urljoin(BASE, e.get("src", ""))

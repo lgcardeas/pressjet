@@ -8,7 +8,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from types import TracebackType
-from typing import Any, Callable, Generic, Optional, TypeVar, Union
+from typing import Any, Callable, Generic, Literal, Optional, TypedDict, TypeVar, Union
 
 from ._builders import BinaryData, encode_binary
 from ._errors import PressjetError
@@ -33,6 +33,17 @@ Flow = Mapping[str, Any]
 Binary = Union[BinaryData, str]
 """Bytes (encoded as base64 by the SDK), or a string that is already base64 or a ``data:`` URL."""
 Options = Union[RasterOptions, Mapping[str, Any]]
+
+
+class HtmlOptions(TypedDict, total=False):
+    """Attachments and optional print profile for an HTML invoice."""
+
+    stylesheets: Sequence[str]
+    images: Mapping[str, Binary]
+    omitImages: Sequence[str]
+    profile: Literal["standard", "pdf-ua-1"]
+    fontFamily: str
+
 
 T = TypeVar("T")
 S = TypeVar("S", bound="Client")
@@ -107,6 +118,16 @@ class _Operations:
     def generate(document: Document) -> _Call[bytes]:
         body = {"version": API_VERSION, "layout": document}
         return _Call("POST", "/v1/generate", body, _bytes)
+
+    @staticmethod
+    def html(html: str, settings: Optional[HtmlOptions]) -> _Call[bytes]:
+        body: dict[str, Any] = dict(settings or {})
+        if settings is not None and "images" in settings:
+            body["images"] = {
+                url: encode_binary(value) for url, value in settings["images"].items()
+            }
+        body.update(version=API_VERSION, html=html)
+        return _Call("POST", "/v1/html", body, _bytes)
 
     @staticmethod
     def preview(document: Document, options: Optional[Options]) -> _Call[Preview]:
@@ -198,6 +219,17 @@ class Client:
     ) -> bytes:
         """Renders a document to PDF and returns its bytes."""
         return self._run(_Operations.generate(document), timeout, headers)
+
+    def html(
+        self,
+        html: str,
+        settings: Optional[HtmlOptions] = None,
+        *,
+        timeout: Optional[float] = None,
+        headers: Optional[Mapping[str, str]] = None,
+    ) -> bytes:
+        """Prints populated HTML using the server's optional layout service."""
+        return self._run(_Operations.html(html, settings), timeout, headers)
 
     def preview(
         self,
@@ -341,6 +373,17 @@ class AsyncClient:
     ) -> bytes:
         """Renders a document to PDF and returns its bytes."""
         return await self._run(_Operations.generate(document), timeout, headers)
+
+    async def html(
+        self,
+        html: str,
+        settings: Optional[HtmlOptions] = None,
+        *,
+        timeout: Optional[float] = None,
+        headers: Optional[Mapping[str, str]] = None,
+    ) -> bytes:
+        """Prints populated HTML using the server's optional layout service."""
+        return await self._run(_Operations.html(html, settings), timeout, headers)
 
     async def preview(
         self,

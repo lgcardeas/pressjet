@@ -1,0 +1,49 @@
+name: pressjet-invoice-comparison
+
+x-limits: &limits
+  cpus: 1
+  mem_limit: 1g
+  memswap_limit: 1g
+  networks: [invoice]
+
+services:
+  pressjet:
+    <<: *limits
+    container_name: pj-bench-native
+    image: python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+    entrypoint: ["/bench/pressjet"]
+    user: "65534:65534"
+    volumes:
+      - ${PRESSJET_BINARY:-../../target/static/release/pressjet}:/bench/pressjet:ro
+    environment:
+      PRESSJET_API_KEY: ${PRESSJET_API_KEY:?Set a disposable local benchmark key}
+      PRESSJET_WORKERS: "1"
+      PRESSJET_CACHE_BYTES: "0"
+      PRESSJET_ACCESS_LOG: "false"
+  gotenberg:
+    <<: *limits
+    container_name: pj-bench-chrome
+    image: gotenberg/gotenberg:9.10.3@sha256:a7726e0f52a4344656031393f0f61fdf35cd28aaf697c7ac3aea9519d72d726e
+  browserless:
+    <<: *limits
+    container_name: pj-bench-browserless
+    image: ghcr.io/browserless/chromium@sha256:a3540acc0e67d5908e9d27fee3dbbcd8472215a72e90ba9e260dfb1762853550
+    environment:
+      TOKEN: local-benchmark-only
+  weasyprint:
+    <<: *limits
+    container_name: pj-bench-weasy
+    build:
+      context: .
+      dockerfile: WeasyPrint.Dockerfile
+  react-pdf:
+    <<: *limits
+    container_name: pj-bench-react
+    build:
+      context: .
+      dockerfile: ReactPdf.Dockerfile
+
+networks:
+  invoice:
+    name: pj-invoice-bench
+    internal: true

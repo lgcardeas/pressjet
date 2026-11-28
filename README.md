@@ -145,6 +145,8 @@ file and a Kubernetes manifest are in [deploy/](deploy).
 
 ## Benchmarks
 
+For the same invoice rendered by Pressjet, Gotenberg, Browserless, WeasyPrint and react-pdf, see the [fixed-row comparison, CPU and memory charts, raw data and reproduction steps](bench/competitors/README.md).
+
 Measured on 2026-11-27 with [bench/bench.py](bench/bench.py), which anyone can rerun. Each engine ran
 in a container limited to 1 CPU and 1 GiB on the same machine. The document is a synthetic invoice
 (header, charge rows, totals, a page-number footer) sized to each page count; Gotenberg received the

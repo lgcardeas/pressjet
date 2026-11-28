@@ -104,6 +104,24 @@ pub const TOP_RIGHT: usize = 1;
 pub const BOTTOM_RIGHT: usize = 2;
 pub const BOTTOM_LEFT: usize = 3;
 
+/// The height of a line of text.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum LineHeight {
+    /// A multiple of the font size of the text it applies to.
+    Multiple(f32),
+    Points(f32),
+}
+
+impl LineHeight {
+    /// The height in points for text of `font_size`.
+    pub fn points(self, font_size: f32) -> f32 {
+        match self {
+            LineHeight::Multiple(multiple) => multiple * font_size,
+            LineHeight::Points(points) => points,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Style {
     pub direction: Direction,
@@ -139,8 +157,9 @@ pub struct Style {
     pub font_size: Option<f32>,
     pub font_weight: Option<f32>,
     pub letter_spacing: Option<f32>,
-    /// In points after resolving a multiplier against the font size in the same style.
-    pub line_height: Option<f32>,
+    /// A multiple of the font size or a height in points. A multiple is inherited as a multiple,
+    /// as in CSS, so each text resolves it against its own font size.
+    pub line_height: Option<LineHeight>,
     pub text_align: Option<TextAlign>,
     pub opacity: Option<f32>,
 }
@@ -346,22 +365,15 @@ impl Style {
     ) -> Result<Style, String> {
         let mut style = Style::default();
         let Some(source) = source else { return Ok(style) };
-        let own_font_size = source.get("fontSize").and_then(|value| points(value, container));
 
         for (key, value) in source {
-            style.apply(key, value, container, own_font_size)?;
+            style.apply(key, value, container)?;
         }
 
         Ok(style)
     }
 
-    fn apply(
-        &mut self,
-        key: &str,
-        value: &Value,
-        container: Container,
-        own_font_size: Option<f32>,
-    ) -> Result<(), String> {
+    fn apply(&mut self, key: &str, value: &Value, container: Container) -> Result<(), String> {
         let text = value.as_str().map(str::trim);
 
         match key {
@@ -436,7 +448,7 @@ impl Style {
                 self.font_weight = Some(font_weight(value).ok_or("Unsupported font weight")?);
             }
             "letterSpacing" => self.letter_spacing = points(value, container),
-            "lineHeight" => self.line_height = line_height(value, container, own_font_size),
+            "lineHeight" => self.line_height = line_height(value, container),
             "textAlign" => {
                 self.text_align = match text {
                     Some("left") => Some(TextAlign::Left),
@@ -606,36 +618,35 @@ fn side_of(key: &str) -> usize {
     }
 }
 
-/// A bare number or a percentage multiplies the font size set in the same style (18 when it sets
-/// none); a value with a unit is an absolute height.
-fn line_height(value: &Value, container: Container, own_font_size: Option<f32>) -> Option<f32> {
-    let font_size = own_font_size.unwrap_or(DEFAULT_FONT_SIZE);
-
-    match value {
-        Value::Number(number) => number.as_f64().map(|number| number as f32 * font_size),
+/// A bare number or a percentage is a multiple of the font size of the text it reaches; a value
+/// with a unit is an absolute height.
+fn line_height(value: &Value, container: Container) -> Option<LineHeight> {
+    let height = match value {
+        Value::Number(number) => number.as_f64().map(|number| LineHeight::Multiple(number as f32)),
         Value::String(text) => {
             let text = text.trim();
 
-            if let Ok(multiplier) = text.parse::<f32>() {
-                return Some(multiplier * font_size);
+            if let Ok(multiple) = text.parse::<f32>() {
+                return (multiple > 0.0).then_some(LineHeight::Multiple(multiple));
             }
 
             match length_text(text, container)? {
-                Length::Points(points) => Some(points),
-                Length::Fraction(fraction) => Some(fraction * font_size),
+                Length::Points(points) => Some(LineHeight::Points(points)),
+                Length::Fraction(fraction) => Some(LineHeight::Multiple(fraction)),
                 Length::Auto => None,
             }
         }
         _ => None,
-    }
-    .filter(|height| *height > 0.0)
+    };
+
+    height.filter(|height| height.points(1.0) > 0.0)
 }
 
 #[cfg(test)]
 mod tests {
     use serde_json::json;
 
-    use super::{Color, Container, Length, Style, BOTTOM, LEFT, RIGHT, TOP};
+    use super::{Color, Container, Length, LineHeight, Style, BOTTOM, LEFT, RIGHT, TOP};
 
     fn resolve(style: serde_json::Value) -> Style {
         Style::resolve(style.as_object(), Container { width: 600.0, height: 800.0 })
@@ -692,13 +703,18 @@ mod tests {
     }
 
     #[test]
-    fn line_height_multiplies_the_size_set_beside_it() {
-        assert_eq!(resolve(json!({ "fontSize": 10, "lineHeight": 1.5 })).line_height, Some(15.0));
-        assert_eq!(resolve(json!({ "lineHeight": 1.5 })).line_height, Some(27.0));
+    fn line_height_is_a_multiple_of_the_text_it_reaches_or_a_height_in_points() {
+        let height = |style: serde_json::Value| resolve(style).line_height;
+
         assert_eq!(
-            resolve(json!({ "fontSize": 10, "lineHeight": "20pt" })).line_height,
-            Some(20.0)
+            height(json!({ "fontSize": 10, "lineHeight": 1.5 })),
+            Some(LineHeight::Multiple(1.5))
         );
+        assert_eq!(height(json!({ "lineHeight": "150%" })), Some(LineHeight::Multiple(1.5)));
+        assert_eq!(height(json!({ "lineHeight": "20pt" })), Some(LineHeight::Points(20.0)));
+        assert_eq!(height(json!({ "lineHeight": 0 })), None);
+        assert_eq!(LineHeight::Multiple(1.5).points(22.0), 33.0);
+        assert_eq!(LineHeight::Points(20.0).points(22.0), 20.0);
     }
 
     #[test]

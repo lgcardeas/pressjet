@@ -1,0 +1,15 @@
+Region,Loads delivered,On-time rate (%),Avg. transit (h),Revenue (k$)
+Northeast,412,96.4,38.2,1840
+Southeast,389,94.1,41.7,1725
+Midwest,530,97.8,35.9,2210
+Southwest,298,91.3,44.0,1390
+Mountain,176,93.6,47.5,905
+Pacific,455,95.2,39.8,2085
+Gulf Coast,241,90.7,42.6,1180
+Great Lakes,367,96.9,36.4,1650
+Mid-Atlantic,322,94.8,40.1,1495
+Plains,148,92.2,49.3,760
+New England,133,97.1,37.0,705
+Appalachia,119,89.9,45.8,590
+Cascadia,204,95.9,38.9,985
+Sun Belt,276,93.0,43.2,1320

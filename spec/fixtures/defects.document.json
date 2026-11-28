@@ -1,0 +1,99 @@
+{
+  "type": "document",
+  "properties": {
+    "title": "Layout report fixture"
+  },
+  "children": [
+    {
+      "type": "page",
+      "properties": {
+        "size": "LETTER",
+        "style": {
+          "padding": 36,
+          "fontSize": 10
+        }
+      },
+      "children": [
+        {
+          "type": "text",
+          "properties": {
+            "style": {
+              "fontSize": 16,
+              "fontWeight": "bold"
+            }
+          },
+          "children": [
+            "Defects on purpose"
+          ]
+        },
+        {
+          "type": "text",
+          "properties": {},
+          "children": [
+            "A check mark ✓ is drawn; 中 has no glyph."
+          ]
+        },
+        {
+          "type": "view",
+          "properties": {
+            "style": {
+              "flexDirection": "row",
+              "width": 700
+            }
+          },
+          "children": [
+            {
+              "type": "text",
+              "properties": {
+                "style": {
+                  "flex": 1
+                }
+              },
+              "children": [
+                "This row is wider than the page."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "text",
+          "properties": {
+            "style": {
+              "width": 30
+            }
+          },
+          "children": [
+            "Uncharacteristically"
+          ]
+        },
+        {
+          "type": "view",
+          "properties": {
+            "style": {
+              "height": 20,
+              "backgroundColor": "#eeeeee"
+            }
+          },
+          "children": [
+            {
+              "type": "text",
+              "properties": {},
+              "children": [
+                "one\ntwo\nthree\nfour"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "view",
+          "properties": {
+            "style": {
+              "flexDirection": "horizontal"
+            }
+          },
+          "children": []
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+# Pressjet
+
+> Pressjet renders PDFs from a JSON document tree (pages, views, text, images, flexbox styles) in
+> milliseconds, as one self-contained binary with no browser. It also says what is wrong with a
+> document's layout, as data: each problem with its place and its fix.
+
+If you are an AI agent asked to make a PDF and the `pressjet` binary is available, read the guide
+first (it is short), write the document as JSON or with a small script, then run
+`pressjet render doc.json -o out.pdf` and act on the report it prints. `pressjet guide` prints the
+same guide offline.
+
+## For agents
+
+- [Guide: making PDFs with Pressjet](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/crates/pressjet-server/src/guide.md): the format, the commands, the rules that prevent most mistakes, tables and footers, what each diagnostic means
+- [Agent Skill](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/skills/pressjet-pdf/SKILL.md): the same guide packaged as a `SKILL.md`
+- [Layout report](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/docs/layout-report.md): every diagnostic code and its exact definition
+
+## Reference
+
+- [Document format](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/docs/document-format.md): nodes, pagination, styles, fonts, limits
+- [Document schema](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/spec/document.schema.json): JSON Schema 2020-12
+- [Layout report schema](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/spec/check.schema.json): JSON Schema 2020-12
+- [HTTP API](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/spec/openapi.yaml): OpenAPI 3.1
+- [Errors](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/docs/errors.md): every error code and what to do
+
+## Optional
+
+- [Self-hosting](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/docs/self-hosting.md): keys, limits, deployment
+- [Architecture](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/docs/architecture.md): how the engine lays out and paginates
+- [Benchmark of agents making PDFs](https://raw.githubusercontent.com/tonysantana1492/pressjet/main/bench/agents/README.md): method and raw results

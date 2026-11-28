@@ -112,7 +112,7 @@ fn operation_from_name(name: &str) -> Option<Operation> {
 fn default_operations(kind: Kind) -> Vec<Operation> {
     match kind {
         Kind::Secret => Operation::ALL.to_vec(),
-        Kind::Publishable => vec![Operation::Generate, Operation::Preview],
+        Kind::Publishable => vec![Operation::Generate, Operation::Preview, Operation::Check],
     }
 }
 

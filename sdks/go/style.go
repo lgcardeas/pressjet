@@ -279,7 +279,11 @@ type Style struct {
 }
 
 // Bool returns a pointer to v, for the optional Fixed, Wrap and Break properties.
-func Bool(v bool) *bool { return &v }
+//
+//go:fix inline
+func Bool(v bool) *bool { return new(v) }
 
 // Float returns a pointer to v, for optional numbers such as Style.Opacity.
-func Float(v float64) *float64 { return &v }
+//
+//go:fix inline
+func Float(v float64) *float64 { return new(v) }

@@ -16,7 +16,7 @@ way.
 
 ## Working on the engine and server
 
-You need Docker, or Rust 1.92+.
+You need Docker, or Rust 1.100+.
 
 ```bash
 cargo fmt --all
@@ -27,7 +27,7 @@ cargo test --workspace
 Without a local Rust toolchain:
 
 ```bash
-docker run --rm -v "$PWD":/app -w /app rust:1.92-slim-bookworm cargo test --workspace
+docker run --rm -v "$PWD":/app -w /app rust:1.100-slim-trixie cargo test --workspace
 ```
 
 `scripts/build-binary.sh` builds a static binary and `scripts/test-server.sh` runs it with a test key

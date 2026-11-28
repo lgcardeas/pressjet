@@ -5,3 +5,7 @@ The engine embeds these fonts, each under the SIL Open Font License 1.1:
 - Archivo, Copyright 2020 The Archivo Project Authors (crates/pressjet-engine/fonts/OFL.txt)
 - Liberation Sans, Serif and Mono, Copyright Red Hat, Inc.
   (crates/pressjet-engine/fonts/LIBERATION-COPYRIGHT.txt)
+
+and DejaVu Sans 2.37, under the Bitstream Vera Fonts license, Copyright 2003 Bitstream, Inc. and
+2006 Tavmjong Bah, with DejaVu changes in the public domain
+(crates/pressjet-engine/fonts/DEJAVU-LICENSE.txt).

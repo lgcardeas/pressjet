@@ -396,6 +396,105 @@ export interface PreviewResult extends RasterResult {
   pdf: Uint8Array;
 }
 
+/** The codes a layout report can carry (`spec/check.schema.json`). */
+export const DiagnosticCode = {
+  /** A key, type or value the format does not have; all unknown keys are listed at once. */
+  InvalidDocument: "invalid_document",
+  /** The document passes a budget: pages, nodes or image pixels. */
+  LimitExceeded: "limit_exceeded",
+  /** A keyword style or a color whose value the format does not have; rendering ignores it. */
+  IgnoredValue: "ignored_value",
+  /** Characters no embedded font can draw; they would print as boxes. */
+  MissingGlyph: "missing_glyph",
+  /** Right-to-left text, which is not supported yet. */
+  UnsupportedScript: "unsupported_script",
+  /** A node reaches past the page edge and is cut off. */
+  OutsidePage: "outside_page",
+  /** A node is larger than the view that holds it and may cover what follows. */
+  OverflowsParent: "overflows_parent",
+  /** Lines are closer together than the text is tall and print over one another. */
+  CrampedLines: "cramped_lines",
+  /** A column is so narrow that words are split between letters. */
+  WordBroken: "word_broken",
+  /** The last page is nearly empty. */
+  SparseLastPage: "sparse_last_page",
+  /** A heading sits at the bottom of a page, apart from its content. */
+  StrandedHeading: "stranded_heading",
+  /** An image is drawn larger than its pixels allow. */
+  LowResolutionImage: "low_resolution_image",
+} as const;
+
+/** A known diagnostic code, or one added by a newer server. */
+export type DiagnosticCode = (typeof DiagnosticCode)[keyof typeof DiagnosticCode] | (string & {});
+
+/** How far a node reaches past each edge it passes, in points. */
+export interface Overflow {
+  top?: number;
+  right?: number;
+  bottom?: number;
+  left?: number;
+}
+
+/** One problem in a layout report. */
+export interface Diagnostic {
+  /** What kind of problem; see {@link DiagnosticCode}. */
+  code: DiagnosticCode;
+  /** `error`: content is missing or unreadable, or the document cannot be rendered. `warning`: it is complete but looks wrong. */
+  severity: "error" | "warning";
+  /** A JSON Pointer into the document; empty for the document itself. */
+  pointer: string;
+  /** The first page the problem appears on; absent for problems found before layout. */
+  page?: number;
+  /** What is wrong. */
+  message: string;
+  /** What to change. */
+  fix: string;
+  /** `missing_glyph`: the first distinct code points without a glyph, as `U+XXXX`. */
+  characters?: string[];
+  /** `missing_glyph`, `unsupported_script`: how many characters. */
+  count?: number;
+  /** `outside_page`, `overflows_parent`: how far past each edge. */
+  overflow?: Overflow;
+  /** `word_broken`: lines that end inside a word. */
+  lines?: number;
+  /** `word_broken`: the width of the text, in points. */
+  width?: number;
+  /** `sparse_last_page`: the share of the page used. */
+  filled?: number;
+  /** `low_resolution_image`: pixels per inch as drawn. */
+  dpi?: number;
+  /** `cramped_lines`: the distance between lines, in points. */
+  lineHeight?: number;
+  /** `cramped_lines`: the size of the text, in points. */
+  fontSize?: number;
+}
+
+/** One page of a checked document. */
+export interface CheckedPage {
+  /** The page, from 1. */
+  number: number;
+  /** Width in points. */
+  width: number;
+  /** Height in points. */
+  height: number;
+  /** The share of the page's content height its flowing content reaches, from 0 to 1. */
+  filled: number;
+}
+
+/** The answer of check: what is wrong with a document's layout. */
+export interface CheckResult {
+  /** True when no diagnostic is an error. */
+  ok: boolean;
+  /** The pages the document renders to; 0 when it cannot be rendered. */
+  pageCount: number;
+  /** One entry per page. */
+  pages: CheckedPage[];
+  /** The problems found, at most 50. */
+  diagnostics: Diagnostic[];
+  /** Problems found beyond the 50 listed; 0 when none were left out. */
+  dropped: number;
+}
+
 /** The server's limits, as reported by {@link ServerInfo}. */
 export interface ServerLimits {
   /** Maximum pages per document. */

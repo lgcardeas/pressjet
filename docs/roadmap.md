@@ -7,6 +7,26 @@ deterministic output, closed validation, no network access while rendering.
 
 The optional HTML endpoint supports print templates, repeated table headers, deployment-installed brand fonts and tagged PDF/UA-1 output. See [deployment and validation](self-hosting.md#print-existing-html-invoices).
 
+## Available for AI agents
+
+`pressjet render` and `pressjet check` report what is wrong with a document's layout as data, each
+problem with its place and its fix; the same report is at `POST /v1/check`. An
+[Agent Skill](../skills/README.md) teaches the format, and a [benchmark](../bench/agents/README.md)
+measures agents making PDFs with and without it. See [agents/README.md](agents/README.md).
+
+## Next for AI agents
+
+The full plan, with the decisions behind it, is [agents/plan.md](agents/plan.md).
+
+- **The binary on npm, PyPI and GitHub Releases**, so an agent's sandbox can install it.
+- **MCP inside the binary** (`pressjet mcp` and `POST /mcp`), with one tool per operation and
+  results returned as links, never as base64.
+- **Templates with data**: a document designed once and rendered with a small data object, so a
+  repeated document costs no layout tokens. Loops over rows belong here, so an agent does not need
+  a script to build a long table.
+- **An open specification** of the document format and the layout report, with a second
+  implementation and conformance fixtures for every diagnostic.
+
 ## Next
 
 - **Custom fonts for native JSON.** Register fonts per request (`fonts: [{ family, weight, style, src }]`) or per

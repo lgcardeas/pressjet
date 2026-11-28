@@ -6,6 +6,7 @@ namespace Pressjet\Tests\Integration;
 
 use PHPUnit\Framework\TestCase;
 use Pressjet\Client;
+use Pressjet\Diagnostic;
 use Pressjet\ErrorCode;
 use Pressjet\Exception\ApiException;
 use Pressjet\Exception\ResponseTooLargeException;
@@ -21,6 +22,8 @@ use function Pressjet\text;
  */
 final class ServerTest extends TestCase
 {
+    private const FIXTURES = __DIR__ . '/../../../../spec/fixtures/';
+
     private static string $url;
     private static string $apiKey;
 
@@ -72,6 +75,36 @@ final class ServerTest extends TestCase
         self::assertStringStartsWith("\x89PNG\r\n\x1a\n", $preview->pages[0]->png);
         self::assertGreaterThan(0, $preview->pages[0]->width);
         self::assertGreaterThan(0, $preview->pages[0]->height);
+    }
+
+    public function testCheck(): void
+    {
+        $client = self::client();
+
+        self::assertTrue($client->check(Fixtures::invoice())->ok);
+
+        $expected = self::fixture('defects.report.json');
+        $document = json_decode((string) file_get_contents(self::FIXTURES . 'defects.document.json'), false, 64, JSON_THROW_ON_ERROR);
+        self::assertInstanceOf(\stdClass::class, $document);
+        $report = $client->check($document);
+        $diagnostics = is_array($expected['diagnostics'] ?? null) ? $expected['diagnostics'] : [];
+
+        self::assertSame($expected['ok'] ?? null, $report->ok);
+        self::assertSame($expected['pageCount'] ?? null, $report->pageCount);
+        self::assertSame(
+            array_map(static fn (mixed $entry): array => is_array($entry) ? [$entry['code'] ?? null, $entry['pointer'] ?? null] : [], $diagnostics),
+            array_map(static fn (Diagnostic $entry): array => [$entry->code, $entry->pointer], $report->diagnostics),
+        );
+    }
+
+    /**
+     * @return array<mixed>
+     */
+    private static function fixture(string $name): array
+    {
+        $decoded = json_decode((string) file_get_contents(self::FIXTURES . $name), true, 64, JSON_THROW_ON_ERROR);
+
+        return is_array($decoded) ? $decoded : [];
     }
 
     public function testDrawWithAppendedPdf(): void

@@ -1,0 +1,108 @@
+{
+ "product": "TS-410 digital temperature sensor",
+ "tagline": "Calibrated, low-power temperature sensing for cold-chain and industrial use",
+ "revision": "Rev. C — November 2026",
+ "specifications": [
+  {
+   "parameter": "Measuring range",
+   "value": "−40 °C … +125 °C"
+  },
+  {
+   "parameter": "Accuracy",
+   "value": "±0.25 °C (0 °C … 70 °C)"
+  },
+  {
+   "parameter": "Resolution",
+   "value": "0.01 °C"
+  },
+  {
+   "parameter": "Supply voltage",
+   "value": "1.8 V … 5.5 V"
+  },
+  {
+   "parameter": "Standby current",
+   "value": "≤ 10 µA"
+  },
+  {
+   "parameter": "Pull-up resistor",
+   "value": "4.7 kΩ"
+  },
+  {
+   "parameter": "Response time τ₆₃",
+   "value": "≈ 1.2 s"
+  },
+  {
+   "parameter": "Sensing area",
+   "value": "2.5 mm × 2.5 mm = 6.25 mm²"
+  },
+  {
+   "parameter": "CO₂ cross-sensitivity",
+   "value": "< 0.1 % per 1000 ppm"
+  },
+  {
+   "parameter": "Thermal drift",
+   "value": "≤ 0.02 °C/year"
+  },
+  {
+   "parameter": "Interface",
+   "value": "I²C, 400 kHz → 1 MHz"
+  },
+  {
+   "parameter": "Housing",
+   "value": "IP67, ⌀ 12 mm"
+  }
+ ],
+ "contacts": [
+  {
+   "name": "Ελένη Παπαδοπούλου",
+   "location": "Αθήνα, Ελλάδα",
+   "role": "Τεχνική υποστήριξη"
+  },
+  {
+   "name": "Дмитрий Соколов",
+   "location": "Алматы, Казахстан",
+   "role": "Техническая поддержка"
+  },
+  {
+   "name": "Zoë Müller-Łukasiewicz",
+   "location": "Kraków, Polska",
+   "role": "Wsparcie techniczne"
+  },
+  {
+   "name": "João Conceição",
+   "location": "São Paulo, Brasil",
+   "role": "Suporte técnico"
+  },
+  {
+   "name": "Şebnem Yıldırım",
+   "location": "İstanbul, Türkiye",
+   "role": "Teknik destek"
+  },
+  {
+   "name": "Søren Ærøskøbing",
+   "location": "Ærø, Danmark",
+   "role": "Teknisk support"
+  }
+ ],
+ "prices": [
+  {
+   "quantity": "1 – 99",
+   "eur": "€ 4.80",
+   "gbp": "£ 4.10",
+   "jpy": "¥ 790"
+  },
+  {
+   "quantity": "100 – 999",
+   "eur": "€ 3.95",
+   "gbp": "£ 3.40",
+   "jpy": "¥ 650"
+  },
+  {
+   "quantity": "≥ 1000",
+   "eur": "€ 3.10",
+   "gbp": "£ 2.65",
+   "jpy": "¥ 510"
+  }
+ ],
+ "note": "Values at 25 °C ± 2 °C unless noted. Accuracy is 3σ. “Typical” means the median of 500 units — not a guarantee."
+}

@@ -3,7 +3,7 @@
 #
 # The build stage runs on the build machine's own CPU and compiles for the image's platform, so
 # the ARM64 image builds at native speed on an x86 runner instead of under emulation.
-FROM --platform=$BUILDPLATFORM rust:1.92-slim-bookworm AS build
+FROM --platform=$BUILDPLATFORM rust:1.100-slim-trixie AS build
 ARG TARGETARCH
 WORKDIR /app
 
@@ -43,7 +43,7 @@ RUN set -eu; export $(cat /cross.env); \
     cargo build --release --locked --target "$(cat /rust-target)" -p pressjet-server; \
     cp "target/$(cat /rust-target)/release/pressjet" /pressjet
 
-FROM gcr.io/distroless/cc-debian12:nonroot AS runtime
+FROM gcr.io/distroless/cc-debian13:nonroot AS runtime
 LABEL org.opencontainers.image.title="Pressjet" \
       org.opencontainers.image.description="Fast PDF rendering server" \
       org.opencontainers.image.source="https://github.com/tonysantana1492/pressjet" \

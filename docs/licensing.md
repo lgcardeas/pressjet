@@ -48,7 +48,9 @@ into fully open source software on a fixed schedule, whatever happens to the pro
 The fonts compiled into the engine are under the SIL Open Font License 1.1: Archivo
 (`crates/pressjet-engine/fonts/OFL.txt`) and the Liberation fonts
 (`crates/pressjet-engine/fonts/LIBERATION-COPYRIGHT.txt`). The OFL allows embedding them in
-software and in the PDFs it produces.
+software and in the PDFs it produces. DejaVu Sans, the fallback for symbols, is under the
+Bitstream Vera Fonts license (`crates/pressjet-engine/fonts/DEJAVU-LICENSE.txt`), which permits
+the same and asks that the font not be sold by itself.
 
 ## Third-party code
 

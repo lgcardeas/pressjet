@@ -17,7 +17,7 @@ use crate::layout::style::{Color, Container, Style, TextAlign, DEFAULT_FONT_SIZE
 use crate::layout::text::{Line, Shaped, Span};
 use crate::limits::Limits;
 
-const STYLE_KEYS: [&str; 49] = [
+pub(crate) const STYLE_KEYS: [&str; 49] = [
     "flex",
     "flexDirection",
     "flexWrap",
@@ -159,8 +159,23 @@ impl TextBlock {
     }
 }
 
+/// The properties a node of `kind` may carry, or `None` for a kind the format does not have.
+pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
+    Some(match kind {
+        "document" => &["title", "author"],
+        "page" => &["size", "style"],
+        "view" => &["fixed", "wrap", "break", "style"],
+        "text" => &["fixed", "wrap", "break", "style", "pageNumberText"],
+        "image" => &["fixed", "wrap", "break", "style", "src"],
+        _ => return None,
+    })
+}
+
 #[derive(Clone)]
 pub struct Node {
+    /// The node's place in the order the request was read, which names it in a layout report.
+    /// The parts a page break divides a node into share it.
+    pub id: u32,
     pub kind: Kind,
     pub style: Style,
     /// An omitted property is stored as `None`.
@@ -290,15 +305,16 @@ fn quoted(key: &str) -> String {
 fn span(style: &Style, text: String, background: Option<Color>) -> Span {
     let family = style.font_family.unwrap_or(Family::Helvetica);
     let weight = style.font_weight.unwrap_or(400.0);
+    let size = style.font_size.unwrap_or(DEFAULT_FONT_SIZE);
 
     Span {
         text,
         face: fonts().resolve(family, weight),
-        size: style.font_size.unwrap_or(DEFAULT_FONT_SIZE),
+        size,
         color: style.color.unwrap_or(Color::BLACK),
         opacity: style.opacity,
         letter_spacing: style.letter_spacing.unwrap_or(0.0),
-        line_height: style.line_height,
+        line_height: style.line_height.map(|height| height.points(size)),
         background,
     }
 }
@@ -313,16 +329,20 @@ struct Builder<'a> {
     pages: usize,
     /// The JSON Pointer of the node being read, one segment per entry.
     path: Vec<String>,
+    /// The JSON Pointer of every node read so far, by node id, when a report will need them.
+    pointers: Option<Vec<String>>,
 }
 
 const INVALID: &str = "Invalid visual layout";
 
 impl Builder<'_> {
+    fn pointer(&self) -> String {
+        self.path.iter().map(|segment| format!("/{segment}")).collect()
+    }
+
     /// A refusal that names where in the layout it happened, as a JSON Pointer.
     fn at(&self, reason: impl AsRef<str>, suffix: &str) -> String {
-        let pointer: String = self.path.iter().map(|segment| format!("/{segment}")).collect();
-
-        format!("{INVALID}: {} at {pointer}{suffix}", reason.as_ref())
+        format!("{INVALID}: {} at {}{suffix}", reason.as_ref(), self.pointer())
     }
 
     /// Runs `read` with the path pointing at child `index` of the current node.
@@ -344,6 +364,12 @@ impl Builder<'_> {
         depth: usize,
     ) -> Result<Inspected<'v>, String> {
         self.nodes += 1;
+
+        let pointer = self.pointers.is_some().then(|| self.pointer());
+
+        if let (Some(pointers), Some(pointer)) = (&mut self.pointers, pointer) {
+            pointers.push(pointer);
+        }
 
         if self.nodes > self.limits.maximum_nodes {
             return Err(self.at("node budget exceeded", ""));
@@ -367,14 +393,8 @@ impl Builder<'_> {
             .and_then(Value::as_array)
             .ok_or_else(|| self.at("missing children array", "/children"))?;
 
-        let properties_for_kind: &[&str] = match kind {
-            "document" => &["title", "author"],
-            "page" => &["size", "style"],
-            "view" => &["fixed", "wrap", "break", "style"],
-            "text" => &["fixed", "wrap", "break", "style", "pageNumberText"],
-            "image" => &["fixed", "wrap", "break", "style", "src"],
-            _ => return Err(self.at("unknown node type", "/type")),
-        };
+        let properties_for_kind =
+            properties_of(kind).ok_or_else(|| self.at("unknown node type", "/type"))?;
 
         if let Some(key) =
             node.keys().find(|key| !["type", "properties", "children"].contains(&key.as_str()))
@@ -463,6 +483,7 @@ impl Builder<'_> {
         depth: usize,
     ) -> Result<Node, String> {
         let (kind, properties, children) = self.inspect(value, Some(parent), depth)?;
+        let id = (self.nodes - 1) as u32;
         let mut style =
             Style::resolve(properties.get("style").and_then(Value::as_object), container)
                 .map_err(|reason| self.at(reason, "/properties/style"))?;
@@ -472,6 +493,7 @@ impl Builder<'_> {
         let flag = |name: &str| properties.get(name).and_then(Value::as_bool);
 
         let mut node = Node {
+            id,
             kind: match kind {
                 "page" => Kind::Page,
                 "text" => Kind::Text,
@@ -626,12 +648,29 @@ fn out_of_flow_first(children: &mut VecDeque<Node>) {
 
 /// Validates the request's layout and builds the typed tree, one source page per page node.
 pub fn build(layout: Option<&Value>, limits: &Limits) -> Result<Document, String> {
+    build_with(layout, limits, false).map(|(document, _)| document)
+}
+
+/// Builds the tree as [`build`] does and also returns the JSON Pointer of every node, by node id.
+pub fn build_with_pointers(
+    layout: Option<&Value>,
+    limits: &Limits,
+) -> Result<(Document, Vec<String>), String> {
+    build_with(layout, limits, true)
+}
+
+fn build_with(
+    layout: Option<&Value>,
+    limits: &Limits,
+    with_pointers: bool,
+) -> Result<(Document, Vec<String>), String> {
     let mut builder = Builder {
         limits,
         budget: PixelBudget::new(limits.maximum_pixels),
         nodes: 0,
         pages: 0,
         path: Vec::new(),
+        pointers: with_pointers.then(Vec::new),
     };
     let root = layout.ok_or_else(|| format!("{INVALID}: the request has no layout"))?;
     let (_, properties, children) = builder.inspect(root, None, 0)?;
@@ -662,7 +701,9 @@ pub fn build(layout: Option<&Value>, limits: &Limits) -> Result<Document, String
         return Err(format!("{INVALID}: a document needs at least one page"));
     }
 
-    Ok(Document { title: text("title"), author: text("author"), pages })
+    let document = Document { title: text("title"), author: text("author"), pages };
+
+    Ok((document, builder.pointers.unwrap_or_default()))
 }
 
 #[cfg(test)]

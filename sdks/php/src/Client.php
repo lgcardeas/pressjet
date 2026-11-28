@@ -157,6 +157,47 @@ class Client
     }
 
     /**
+     * Reports what is wrong with a document's layout without rendering it: every problem with its
+     * place as a JSON Pointer and a stated fix. A document that cannot be rendered is a report
+     * whose `ok` is false, not an exception, so the document may also be JSON a model wrote.
+     * Decode such JSON to objects (`json_decode($json)`): decoding to arrays turns the empty
+     * objects of a document, such as `"properties": {}`, into lists.
+     *
+     * @param Document|\stdClass|array<mixed> $document
+     *
+     * @throws PressjetException
+     */
+    public function check(Document|\stdClass|array $document, ?RequestOptions $options = null): Check
+    {
+        $answer = $this->json($this->post('/v1/check', ['layout' => $document], $options));
+        $ok = $answer['ok'] ?? null;
+
+        if (!is_bool($ok)) {
+            throw new UnexpectedResponseException('The answer is not a layout report');
+        }
+
+        $pages = [];
+
+        foreach (self::list($answer, 'pages') as $page) {
+            if (!is_array($page)) {
+                throw new UnexpectedResponseException('The answer has a page that is not an object');
+            }
+
+            $pages[] = new CheckedPage(
+                self::int($page, 'number'),
+                self::number($page, 'width'),
+                self::number($page, 'height'),
+                self::number($page, 'filled'),
+            );
+        }
+
+        $diagnostics = array_map(self::diagnostic(...), self::list($answer, 'diagnostics'));
+        $dropped = $answer['dropped'] ?? 0;
+
+        return new Check($ok, self::int($answer, 'pageCount'), $pages, $diagnostics, is_int($dropped) ? $dropped : 0);
+    }
+
+    /**
      * Draws a flow of text and images on fixed pages, optionally followed by other PDFs.
      *
      * @param Flow|array<string, mixed> $flow A {@see Flow}, or an array shaped like
@@ -526,6 +567,62 @@ class Client
         $value = $values[$key] ?? null;
 
         return is_array($value) && array_is_list($value) ? $value : throw self::missing($key);
+    }
+
+    /**
+     * @param array<mixed> $values
+     */
+    private static function number(array $values, string $key): float
+    {
+        return self::optionalNumber($values[$key] ?? null) ?? throw self::missing($key);
+    }
+
+    private static function optionalNumber(mixed $value): ?float
+    {
+        return is_int($value) || is_float($value) ? (float) $value : null;
+    }
+
+    private static function diagnostic(mixed $value): Diagnostic
+    {
+        if (!is_array($value)) {
+            throw new UnexpectedResponseException('The answer has a diagnostic that is not an object');
+        }
+
+        $severity = self::string($value, 'severity');
+
+        if ($severity !== 'error' && $severity !== 'warning') {
+            throw new UnexpectedResponseException(sprintf('The answer has the unknown severity "%s"', $severity));
+        }
+
+        $integer = static fn (string $key): ?int => is_int($value[$key] ?? null) ? $value[$key] : null;
+        $characters = is_array($value['characters'] ?? null) ? $value['characters'] : [];
+        $overflow = [];
+
+        foreach (is_array($value['overflow'] ?? null) ? $value['overflow'] : [] as $side => $amount) {
+            $points = self::optionalNumber($amount);
+
+            if ($points !== null) {
+                $overflow[(string) $side] = $points;
+            }
+        }
+
+        return new Diagnostic(
+            self::string($value, 'code'),
+            $severity,
+            self::string($value, 'pointer'),
+            self::string($value, 'message'),
+            self::string($value, 'fix'),
+            page: $integer('page'),
+            characters: array_values(array_filter($characters, 'is_string')),
+            count: $integer('count'),
+            overflow: $overflow,
+            lines: $integer('lines'),
+            width: self::optionalNumber($value['width'] ?? null),
+            filled: self::optionalNumber($value['filled'] ?? null),
+            dpi: self::optionalNumber($value['dpi'] ?? null),
+            lineHeight: self::optionalNumber($value['lineHeight'] ?? null),
+            fontSize: self::optionalNumber($value['fontSize'] ?? null),
+        );
     }
 
     private static function missing(string $key): UnexpectedResponseException

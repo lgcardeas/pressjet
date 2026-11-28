@@ -1,7 +1,8 @@
 //! The embedded fonts and how a family and weight resolve to one face.
 //!
 //! The engine embeds Archivo. Helvetica, Courier and Times-Roman use embedded Liberation
-//! faces with line metrics fixed for each standard font.
+//! faces with line metrics fixed for each standard font. DejaVu Sans is embedded for the
+//! characters those lack: arrows, mathematical and technical symbols, check marks, box drawing.
 
 use std::sync::{Arc, OnceLock};
 
@@ -14,6 +15,8 @@ pub enum Family {
     Helvetica,
     Courier,
     Times,
+    /// The face for symbols. No style can name it: it only stands in for missing characters.
+    Symbols,
 }
 
 impl Family {
@@ -58,7 +61,7 @@ struct Source {
     standard_metrics: Option<(f32, f32)>,
 }
 
-const SOURCES: [Source; 8] = [
+const SOURCES: [Source; 9] = [
     Source {
         family: Family::Archivo,
         weight: 400.0,
@@ -107,6 +110,13 @@ const SOURCES: [Source; 8] = [
         data: include_bytes!("../fonts/LiberationSerif-Bold.ttf"),
         standard_metrics: Some((900.0, -220.0)),
     },
+    // Given the line metrics of Helvetica, so a symbol never makes its line taller.
+    Source {
+        family: Family::Symbols,
+        weight: 400.0,
+        data: include_bytes!("../fonts/DejaVuSans.ttf"),
+        standard_metrics: Some((900.0, -200.0)),
+    },
 ];
 
 /// An index into the loaded faces.
@@ -115,8 +125,9 @@ pub type FaceId = usize;
 /// The regular and bold faces the flow drawing uses.
 pub const ARCHIVO_REGULAR: FaceId = 0;
 pub const ARCHIVO_SEMIBOLD: FaceId = 1;
-/// Fallback face for characters missing from the selected face.
-pub const FALLBACK: FaceId = 2;
+/// The faces tried, in this order, for a character missing from the selected face: Liberation
+/// Sans, then DejaVu Sans for symbols.
+const FALLBACKS: [FaceId; 2] = [2, 8];
 
 pub struct Fonts {
     faces: Vec<Face>,
@@ -165,6 +176,19 @@ impl Fonts {
         &self.faces[id]
     }
 
+    /// The face that draws `character` for text set in `face`: that face when it has the glyph,
+    /// or else the first fallback that has it. `None` when no embedded face can draw it.
+    pub fn face_for(&self, face: FaceId, character: char) -> Option<FaceId> {
+        std::iter::once(face)
+            .chain(FALLBACKS)
+            .find(|candidate| self.faces[*candidate].covers(character))
+    }
+
+    /// The weight the face was registered with.
+    pub fn weight(&self, id: FaceId) -> f32 {
+        SOURCES[id].weight
+    }
+
     /// Shapes left-to-right text in one face.
     pub fn shape(&self, face_id: FaceId, text: &str) -> GlyphBuffer {
         let mut buffer = UnicodeBuffer::new();
@@ -203,6 +227,6 @@ impl Fonts {
             heavier.or(lighter)
         };
 
-        chosen.or(candidates.first()).map_or(FALLBACK, |(id, _)| *id)
+        chosen.or(candidates.first()).map_or(FALLBACKS[0], |(id, _)| *id)
     }
 }

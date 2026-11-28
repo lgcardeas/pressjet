@@ -219,6 +219,28 @@ fn renders_and_describes_every_refusal() {
     assert_eq!(disabled.status, 501);
     assert_eq!(disabled.json()["code"], "html_not_configured");
 
+    assert!(info["operations"].as_array().unwrap().contains(&json!("check")));
+
+    // A layout report answers 200 whether or not the document can be rendered.
+    let sound = server.post("/v1/check", &json!({ "version": 1, "layout": layout("Readable") }));
+
+    assert_eq!((sound.status, sound.header("content-type")), (200, "application/json"));
+    assert_eq!(
+        (sound.json()["ok"].clone(), sound.json()["pageCount"].clone()),
+        (json!(true), json!(1))
+    );
+
+    let unsound = server.post(
+        "/v1/check",
+        &json!({ "version": 1, "layout": node("document", json!({ "landscape": true }), vec![]) }),
+    );
+    let report = unsound.json();
+
+    assert_eq!((unsound.status, report["ok"].clone()), (200, json!(false)));
+    assert_eq!(report["diagnostics"][0]["code"], "invalid_document");
+    assert_eq!(report["diagnostics"][0]["pointer"], "/properties");
+    assert_eq!(server.post("/v1/check", &json!({ "layout": layout("x") })).status, 400);
+
     // A preview carries the document and one image per page.
     let preview = server.post(
         "/v1/preview",

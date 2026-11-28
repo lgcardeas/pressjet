@@ -15,9 +15,12 @@ from openapi_spec_validator.readers import read_from_filename
 
 SPEC = pathlib.Path(__file__).resolve().parent.parent / "spec"
 
+# defects.document.json is absent on purpose: it holds a keyword the document schema refuses, which
+# is one of the defects its report must name.
 FIXTURES = {
     "invoice.document.json": "document.schema.json",
     "terms.flow.json": "flow.schema.json",
+    "defects.report.json": "check.schema.json",
 }
 
 

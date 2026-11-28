@@ -22,9 +22,11 @@ never hide a server refusal.
 
 - No runtime dependencies beyond the language's standard library (PHP may require `ext-curl` and
   `ext-json`). Users can inject their own HTTP client where the language has a standard interface.
-- TypeScript runs on Node 18+, Deno, Bun, browsers and edge runtimes: it uses `fetch`,
+- TypeScript runs on Node 22+, Deno, Bun, browsers and edge runtimes: it uses `fetch`,
   `Uint8Array` and `AbortSignal`, never Node-only APIs.
-- Go 1.22+. PHP 8.1+. Python 3.9+ with type hints and `py.typed`.
+- Go 1.26+. PHP 8.3+. Python 3.11+ with type hints and `py.typed`.
+- The minimums are the oldest versions their projects still support. When one reaches its end
+  of life, the next release raises the minimum and the CI matrix with it.
 
 ## Client
 
@@ -55,6 +57,7 @@ Methods (each takes per-call options to override the timeout and add headers, wh
 | `generate(document)` | `POST /v1/generate` `{version, layout}` | PDF bytes |
 | `html(html, settings?)` | `POST /v1/html` with version, populated HTML and optional stylesheets, images, omissions, font family and print profile | PDF bytes |
 | `preview(document, options?)` | `POST /v1/preview` `{version, layout, options}` (options default `{}`) | `{ pdf: bytes, totalPages, pages: [{ pageNumber, width, height, png: bytes }] }` |
+| `check(document)` | `POST /v1/check` `{version, layout}`; the document may be any JSON value | `{ ok, pageCount, pages: [{ number, width, height, filled }], diagnostics: [{ code, severity, pointer, page?, message, fix, ...details }], dropped }` |
 | `draw(flow, appendPdfs?)` | `POST /v1/draw` `{version, flow, appendPdfs?}` | PDF bytes |
 | `merge(pdfs)` | `POST /v1/merge` `{version, pdfs}` | PDF bytes |
 | `rasterize(bytes, options?)` | `POST /v1/rasterize` `{version, bytes, options}` | `{ totalPages, pages }` as in preview |
@@ -75,6 +78,10 @@ their `data:image/png;base64,` URLs into bytes.
   `spec/openapi.yaml`.
 - An answer that is not a problem document still produces a `PressjetError` with code
   `http_<status>`.
+- A layout report with errors is a value, never an exception: `check` raises only for the same
+  failures as every other call. Diagnostic codes are listed as constants or an enum
+  (`spec/check.schema.json`), and the code field stays a plain string so a newer server's codes
+  still read.
 - A connection failure or timeout raises a distinct error type (`PressjetConnectionError`,
   `PressjetTimeoutError` or the language's convention) that keeps the underlying cause.
 
@@ -122,6 +129,7 @@ document({ title: "Invoice INV-001", author: "Pressjet" },
 Passing the image as bytes proves the SDK encodes bytes as standard padded base64.
 
 Integration tests run against a real server when `PRESSJET_TEST_URL` and `PRESSJET_TEST_API_KEY`
-are set, and are skipped otherwise. They cover every operation with the fixtures, an
+are set, and are skipped otherwise. They cover every operation with the fixtures (`check` reproduces the codes and pointers of
+`spec/fixtures/defects.report.json`), an
 `invalid_document` refusal whose `detail` names a JSON Pointer, and an `unauthorized` refusal.
 Unit tests cover retries and `Retry-After` against a local fake server.

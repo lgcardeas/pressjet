@@ -41,6 +41,13 @@ describe.skipIf(!url || !apiKey)("integration", () => {
     }
   });
 
+  it("checks a document against the conformance report", async () => {
+    expect((await pressjet.check(buildInvoice())).ok).toBe(true);
+    const { dropped, ...report } = await pressjet.check(readFixtureJson("defects.document.json"));
+    expect(dropped).toBe(0);
+    expect(report).toEqual(readFixtureJson("defects.report.json"));
+  });
+
   it("draws the terms flow, merges and rasterizes", async () => {
     const terms = await pressjet.draw(flow);
     expect(startsWithPdf(terms)).toBe(true);

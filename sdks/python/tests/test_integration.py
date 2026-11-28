@@ -5,7 +5,7 @@ import os
 import re
 import subprocess
 from collections.abc import Iterator
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -65,6 +65,18 @@ def test_preview(client: Client, invoice: Any) -> None:
     assert all(p.png.startswith(PNG_SIGNATURE) and p.width > 0 for p in preview.pages)
 
 
+def test_check(client: Client, invoice: Any) -> None:
+    assert client.check(invoice).ok
+    report = client.check(load_fixture("defects.document.json"))
+    expected = load_fixture("defects.report.json")
+    assert report.ok is expected["ok"]
+    assert report.page_count == expected["pageCount"]
+    assert [(d.code, d.severity, d.pointer, d.page) for d in report.diagnostics] == [
+        (d["code"], d["severity"], d["pointer"], d.get("page")) for d in expected["diagnostics"]
+    ]
+    assert report.dropped == 0
+
+
 def test_draw(client: Client, invoice_pdf: bytes) -> None:
     flow = load_fixture("terms.flow.json")
     drawn = client.draw(flow)
@@ -90,7 +102,7 @@ def test_sign(client: Client, invoice_pdf: bytes, tmp_path: Path) -> None:
         invoice_pdf,
         name="Pressjet SDK test",
         reason="Integration test",
-        signing_time=datetime.now(timezone.utc),
+        signing_time=datetime.now(UTC),
     )
     assert signed.startswith(b"%PDF-")
     match = re.search(rb"/ByteRange\[0 (\d+) (\d+) (\d+)\s*\]", signed)

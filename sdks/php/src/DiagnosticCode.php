@@ -1,0 +1,39 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Pressjet;
+
+/**
+ * Every code a layout report may carry (`spec/check.schema.json`).
+ *
+ * {@see Diagnostic::$code} is a string, so a code added by a newer server still reads; compare it
+ * with `DiagnosticCode::MissingGlyph->value`, or use {@see Diagnostic::is()}.
+ */
+enum DiagnosticCode: string
+{
+    /** A key, type or value the format does not have; all unknown keys are listed at once. */
+    case InvalidDocument = 'invalid_document';
+    /** The document passes a budget: pages, nodes or image pixels. */
+    case LimitExceeded = 'limit_exceeded';
+    /** A keyword style or a color whose value the format does not have; rendering ignores it. */
+    case IgnoredValue = 'ignored_value';
+    /** Characters no embedded font can draw; they would print as boxes. */
+    case MissingGlyph = 'missing_glyph';
+    /** Right-to-left text, which is not supported yet. */
+    case UnsupportedScript = 'unsupported_script';
+    /** A node reaches past the page edge and is cut off. */
+    case OutsidePage = 'outside_page';
+    /** A node is larger than the view that holds it and may cover what follows. */
+    case OverflowsParent = 'overflows_parent';
+    /** Lines are closer together than the text is tall and print over one another. */
+    case CrampedLines = 'cramped_lines';
+    /** A column is so narrow that words are split between letters. */
+    case WordBroken = 'word_broken';
+    /** The last page is nearly empty. */
+    case SparseLastPage = 'sparse_last_page';
+    /** A heading sits at the bottom of a page, apart from its content. */
+    case StrandedHeading = 'stranded_heading';
+    /** An image is drawn larger than its pixels allow. */
+    case LowResolutionImage = 'low_resolution_image';
+}

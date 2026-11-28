@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import {
+  DiagnosticCode,
   ErrorCode,
   Pressjet,
   PressjetConnectionError,
@@ -132,6 +133,61 @@ describe("requests", () => {
       { pageNumber: 1, width: 10, height: 20, png: new Uint8Array([0x89, 0x50, 0x4e, 0x47]) },
     ]);
     expect(parseBody(fake.requests[0]?.body ?? "{}").options).toEqual({ scale: 1, maximumPages: 1 });
+  });
+
+  it("reads a layout report and sends the document as it is", async () => {
+    const fake = await serve(
+      ok({
+        ok: false,
+        pageCount: 1,
+        pages: [{ number: 1, width: 595.3, height: 841.9, filled: 0.4 }],
+        diagnostics: [
+          {
+            code: "missing_glyph",
+            severity: "error",
+            pointer: "/children/0/children/2",
+            page: 1,
+            message: "1 character(s) have no glyph",
+            fix: "Replace them.",
+            characters: ["U+4E2D"],
+            count: 1,
+          },
+          {
+            code: "outside_page",
+            severity: "error",
+            pointer: "/children/0/children/3",
+            page: 1,
+            message: "past the right edge",
+            fix: "Make it fit.",
+            overflow: { right: 12.5 },
+          },
+        ],
+      }),
+    );
+    const loose = { type: "document", children: [] };
+    const report = await client(fake.url).check(loose);
+    expect(report.ok).toBe(false);
+    expect(report.pageCount).toBe(1);
+    expect(report.dropped).toBe(0);
+    expect(report.pages).toEqual([{ number: 1, width: 595.3, height: 841.9, filled: 0.4 }]);
+    expect(report.diagnostics[0]).toEqual({
+      code: DiagnosticCode.MissingGlyph,
+      severity: "error",
+      pointer: "/children/0/children/2",
+      page: 1,
+      message: "1 character(s) have no glyph",
+      fix: "Replace them.",
+      characters: ["U+4E2D"],
+      count: 1,
+    });
+    expect(report.diagnostics[1]?.overflow).toEqual({ right: 12.5 });
+    expect(fake.requests[0]?.url).toBe("/v1/check");
+    expect(parseBody(fake.requests[0]?.body ?? "{}")).toEqual({ version: 1, layout: loose });
+  });
+
+  it("refuses an answer that is not a layout report", async () => {
+    const fake = await serve(ok({ ok: "yes", pageCount: 0, pages: [], diagnostics: [] }));
+    await expect(client(fake.url).check(buildInvoice())).rejects.toThrow(/"ok" is not a boolean/);
   });
 
   it("sends empty raster options by default", async () => {

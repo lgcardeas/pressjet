@@ -1,10 +1,9 @@
 """Errors raised by the Pressjet client."""
 
-from enum import Enum
-from typing import Optional
+from enum import StrEnum
 
 
-class ErrorCode(str, Enum):
+class ErrorCode(StrEnum):
     """Every stable ``code`` a Pressjet problem answer may carry (``spec/openapi.yaml``).
 
     ``APIError.code`` is a plain ``str`` because an answer that is not a problem document gets
@@ -50,11 +49,11 @@ class APIError(PressjetError):
     code: str
     """The stable problem code (see ``ErrorCode``), or ``http_<status>`` for other answers."""
     title: str
-    detail: Optional[str]
+    detail: str | None
     """For invalid requests and documents, what is wrong and where (a JSON Pointer)."""
     request_id: str
     """The request id the server answered with, for its logs. Empty when it sent none."""
-    retry_after: Optional[float]
+    retry_after: float | None
     """Seconds the server asked to wait before retrying, when it sent ``Retry-After``."""
 
     def __init__(
@@ -63,9 +62,9 @@ class APIError(PressjetError):
         status: int,
         code: str,
         title: str,
-        detail: Optional[str] = None,
+        detail: str | None = None,
         request_id: str = "",
-        retry_after: Optional[float] = None,
+        retry_after: float | None = None,
     ) -> None:
         self.status = status
         self.code = code

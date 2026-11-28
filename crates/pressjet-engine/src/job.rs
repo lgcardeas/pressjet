@@ -7,7 +7,7 @@ use serde_json::Value;
 use crate::error::Error;
 use crate::flow::draw_flow;
 use crate::images::decode_base64;
-use crate::layout::generate;
+use crate::layout::{check, generate};
 use crate::limits::Limits;
 use crate::merge::{merge_documents, read_pdf_list};
 use crate::operation::Operation;
@@ -70,6 +70,7 @@ fn render(
         }
         Operation::Html => Err("HTML requires a configured layout service".into()),
         Operation::Generate => generate(fields.get("layout"), limits),
+        Operation::Check => Ok(check(fields.get("layout"), limits)),
         Operation::Preview => {
             let pdf = generate(fields.get("layout"), limits)?;
             let preview = rasterize(&pdf, fields.get("options"), limits)?;

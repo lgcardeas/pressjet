@@ -9,7 +9,7 @@ use std::ops::Range;
 
 use unicode_linebreak::{linebreaks, BreakOpportunity};
 
-use crate::fonts::{fonts, FaceId, FALLBACK};
+use crate::fonts::{fonts, FaceId};
 use crate::layout::style::{Color, TextAlign};
 
 /// A stretch of text with one appearance.
@@ -74,6 +74,8 @@ pub struct Line {
     pub ascent: f32,
     /// Extra advance given to each space when the line is justified.
     pub space_stretch: f32,
+    /// Whether the line ends inside a word because the word alone is wider than the line.
+    pub broken_word: bool,
 }
 
 impl Shaped {
@@ -106,12 +108,11 @@ impl Shaped {
             };
 
             for (offset, character) in span.text.char_indices() {
-                // A character the face lacks is set in the fallback face when that has it.
-                let covered = character.is_control() || fonts.face(span.face).covers(character);
-                let face = if covered || !fonts.face(FALLBACK).covers(character) {
+                // A character the face lacks is set in the first fallback face that has it.
+                let face = if character.is_control() {
                     span.face
                 } else {
-                    FALLBACK
+                    fonts.face_for(span.face, character).unwrap_or(span.face)
                 };
 
                 match segment_face {
@@ -180,7 +181,7 @@ impl Shaped {
         let mut next_break = 0usize;
         let limit = width + 0.01;
 
-        let close = |range: Range<usize>, width: f32, lines: &mut Vec<Line>| {
+        let close = |range: Range<usize>, width: f32, broken_word: bool, lines: &mut Vec<Line>| {
             let (height, ascent) = self.metrics(&range);
 
             lines.push(Line {
@@ -191,6 +192,7 @@ impl Shaped {
                 height,
                 ascent,
                 space_stretch: 0.0,
+                broken_word,
             });
         };
 
@@ -203,7 +205,7 @@ impl Shaped {
                 // The line is full: end it at the last opportunity, or inside the word if none.
                 let (end, line_width) = last_break.unwrap_or((cursor, inked));
 
-                close(start..end, line_width, &mut lines);
+                close(start..end, line_width, last_break.is_none(), &mut lines);
                 start = end;
                 cursor = end;
                 advance = 0.0;
@@ -225,7 +227,7 @@ impl Shaped {
                 self.breaks.get(next_break).filter(|opportunity| opportunity.glyph == cursor)
             {
                 if opportunity.mandatory {
-                    close(start..cursor, inked, &mut lines);
+                    close(start..cursor, inked, false, &mut lines);
                     start = cursor;
                     advance = 0.0;
                     inked = 0.0;
@@ -237,7 +239,7 @@ impl Shaped {
         }
 
         if start < self.glyphs.len() {
-            close(start..self.glyphs.len(), inked, &mut lines);
+            close(start..self.glyphs.len(), inked, false, &mut lines);
         }
 
         let mut y = 0.0;

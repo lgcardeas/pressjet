@@ -4,7 +4,9 @@
 //! - `pressjet serve` (the default) is the HTTP server. It authenticates, rate-limits and admits
 //!   requests, and hands each job to a worker process.
 //! - `pressjet worker` is one of those processes: it renders jobs read from standard input.
-//! - `pressjet render` renders a file on this machine without a server.
+//! - `pressjet render` renders a file on this machine without a server and reports what is wrong
+//!   with its layout; `pressjet check` reports without rendering.
+//! - `pressjet guide` prints the document format guide written for people and AI agents.
 //! - `pressjet keys new` makes an API key and the key-file line for it.
 //! - `pressjet healthcheck` asks the running server for its health, so an image without a shell
 //!   can still be probed.
@@ -17,27 +19,51 @@ mod listener;
 mod metrics;
 mod pool;
 mod protocol;
+mod report;
 mod server;
 mod worker;
 
 use std::io::{Read, Write};
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
 use pressjet_engine::{Limits, Operation};
+use serde_json::Value;
 
 use crate::config::{Authentication, Config};
 use crate::keys::{KeyRing, Kind};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// The document format guide, the same text the Agent Skill in `skills/pressjet-pdf` carries.
+const GUIDE: &str = include_str!("guide.md");
+
+/// The budgets of a render on this machine, where the caller is the owner of the machine.
+const LOCAL_LIMITS: Limits = Limits {
+    maximum_pages: 2_000,
+    maximum_pixels: 24_000_000,
+    maximum_nodes: 500_000,
+    maximum_response_bytes: 256 * 1024 * 1024,
+};
+
+const IMAGE_EXTENSIONS: [&str; 3] = [".png", ".jpg", ".jpeg"];
+
 const HELP: &str = "pressjet: fast PDF rendering
 
 Usage:
   pressjet [serve]                  Run the HTTP server (configured by PRESSJET_* variables)
-  pressjet render <file> [options]  Render a document on this machine
+  pressjet render <file> [options]  Render a document on this machine and report layout problems
       -o, --output <file>           Where to write the result (default: standard output)
-      --operation <name>            generate (default), preview, draw, merge or rasterize
+      --operation <name>            generate (default), preview, draw, merge, rasterize or check
+      --png <prefix>                Also write the pages as <prefix>-<page>.png, to look at them
+      --scale <number>              Size of those images; 1 is 72 pixels per inch (default 1)
+      --pages <list>                The pages to write as images, such as 1,3-5 (default: all)
+      --quiet                       Do not print the layout report
+  pressjet check <file> [--json]    Report layout problems without writing a PDF
+  pressjet guide                    Print the document format guide for people and AI agents
   pressjet keys new [options]       Make an API key and the line for the key file
       --id <name>                   The key's name in logs and limits (default: key)
       --publishable                 A browser key limited to allowed origins
@@ -45,7 +71,8 @@ Usage:
   pressjet --version                Print the version
 
 A <file> of '-' reads standard input. A render file is either a document (a node of type
-\"document\") or a full request body with \"version\": 1.
+\"document\") or a full request body with \"version\": 1. An image \"src\" may be the path of a PNG
+or JPEG file, relative to the document. `check` exits 1 when the report has errors.
 
 Documentation: https://github.com/tonysantana1492/pressjet";
 
@@ -62,6 +89,17 @@ fn main() {
         ["worker"] => i32::from(worker::run(None).is_err()),
         ["healthcheck"] => i32::from(!healthy()),
         ["render", rest @ ..] => report(render(rest)),
+        ["check", rest @ ..] => match check(rest) {
+            Ok(sound) => i32::from(!sound),
+            Err(reason) => {
+                eprintln!("pressjet: {reason}");
+                2
+            }
+        },
+        ["guide"] => {
+            println!("{}", GUIDE.trim_end());
+            0
+        }
         ["keys", "new", rest @ ..] => report(new_key(rest)),
         ["--version" | "-V" | "version"] => {
             println!("pressjet {VERSION}");
@@ -145,10 +183,154 @@ fn positional<'a>(arguments: &[&'a str], with_value: &[&str]) -> Vec<&'a str> {
     found
 }
 
-fn render(arguments: &[&str]) -> Result<(), String> {
-    const WITH_VALUE: [&str; 3] = ["-o", "--output", "--operation"];
+/// Replaces every image `src` that names a PNG or JPEG file with the file's bytes, so a document
+/// written by hand or by an agent does not have to carry base64. Paths are relative to `base`.
+fn attach_images(node: &mut Value, base: &Path) -> Result<(), String> {
+    let Some(fields) = node.as_object_mut() else { return Ok(()) };
+    let is_image = fields.get("type").and_then(Value::as_str) == Some("image");
 
-    known_flags(arguments, &WITH_VALUE, &[])?;
+    if is_image {
+        let source = fields.get_mut("properties").and_then(|properties| properties.get_mut("src"));
+
+        if let Some(source) = source {
+            let named = source.as_str().filter(|text| {
+                let lowered = text.to_lowercase();
+
+                text.len() < 1024
+                    && !lowered.starts_with("data:")
+                    && IMAGE_EXTENSIONS.iter().any(|extension| lowered.ends_with(extension))
+            });
+
+            if let Some(name) = named {
+                let bytes = std::fs::read(base.join(name))
+                    .map_err(|error| format!("cannot read the image {name}: {error}"))?;
+
+                *source = Value::String(STANDARD.encode(bytes));
+            }
+        }
+    }
+
+    if let Some(children) = fields.get_mut("children").and_then(Value::as_array_mut) {
+        for child in children {
+            attach_images(child, base)?;
+        }
+    }
+
+    Ok(())
+}
+
+/// Reads a document or request file into a request body, with image files attached.
+fn read_request(input: &str) -> Result<Value, String> {
+    let mut text = Vec::new();
+
+    if input == "-" {
+        std::io::stdin().read_to_end(&mut text).map_err(|error| error.to_string())?;
+    } else {
+        text = std::fs::read(input).map_err(|error| format!("cannot read {input}: {error}"))?;
+    }
+
+    let value: Value =
+        serde_json::from_slice(&text).map_err(|error| format!("{input} is not JSON: {error}"))?;
+
+    // A bare document becomes the layout of a request body.
+    let mut body = if value.get("version").is_some() {
+        value
+    } else {
+        serde_json::json!({ "version": 1, "layout": value })
+    };
+
+    let base = Path::new(input).parent().unwrap_or(Path::new(""));
+
+    if let Some(layout) = body.get_mut("layout") {
+        attach_images(layout, base)?;
+    }
+
+    Ok(body)
+}
+
+/// The layout report of a request body.
+fn layout_report(body: &Value) -> Result<Value, String> {
+    let request = serde_json::json!({ "version": 1, "layout": body.get("layout") });
+    let bytes =
+        pressjet_engine::run(Operation::Check, request.to_string().as_bytes(), &LOCAL_LIMITS, None)
+            .map_err(|error| error.message)?;
+
+    serde_json::from_slice(&bytes).map_err(|error| error.to_string())
+}
+
+/// Reads a page list such as `1,3-5` into page numbers.
+fn page_list(text: &str) -> Result<Vec<usize>, String> {
+    let refusal = || format!("--pages takes a list such as 1,3-5, not \"{text}\"");
+    let number = |part: &str| part.trim().parse::<usize>().ok().filter(|page| *page > 0);
+    let mut pages = Vec::new();
+
+    for part in text.split(',') {
+        let (first, last) = match part.split_once('-') {
+            Some((first, last)) => (number(first), number(last)),
+            None => (number(part), number(part)),
+        };
+
+        match (first, last) {
+            (Some(first), Some(last)) if first <= last && last - first < 2_000 => {
+                pages.extend(first..=last)
+            }
+            _ => return Err(refusal()),
+        }
+    }
+
+    Ok(pages)
+}
+
+/// Writes the chosen pages of a document as PNG files named `<prefix>-<page>.png`.
+fn write_page_images(
+    body: &Value,
+    prefix: &str,
+    scale: f64,
+    pages: Option<&[usize]>,
+) -> Result<(), String> {
+    let last = pages.and_then(|pages| pages.iter().max().copied());
+    let mut options = serde_json::json!({ "scale": scale });
+
+    if let Some(last) = last {
+        options["maximumPages"] = serde_json::json!(last);
+    }
+
+    let request =
+        serde_json::json!({ "version": 1, "layout": body.get("layout"), "options": options });
+    let bytes = pressjet_engine::run(
+        Operation::Preview,
+        request.to_string().as_bytes(),
+        &LOCAL_LIMITS,
+        None,
+    )
+    .map_err(|error| error.message)?;
+    let preview: Value = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
+
+    for page in preview["pages"].as_array().into_iter().flatten() {
+        let number = page["pageNumber"].as_u64().unwrap_or(0) as usize;
+
+        if pages.is_some_and(|pages| !pages.contains(&number)) {
+            continue;
+        }
+
+        let encoded =
+            page["dataUrl"].as_str().and_then(|url| url.split_once(',')).map(|(_, data)| data);
+        let png = encoded
+            .and_then(|data| STANDARD.decode(data).ok())
+            .ok_or("the page image could not be read")?;
+        let path = format!("{prefix}-{number}.png");
+
+        std::fs::write(&path, png).map_err(|error| format!("cannot write {path}: {error}"))?;
+        eprintln!("{path}: {}x{} pixels", page["width"], page["height"]);
+    }
+
+    Ok(())
+}
+
+fn render(arguments: &[&str]) -> Result<(), String> {
+    const WITH_VALUE: [&str; 6] = ["-o", "--output", "--operation", "--png", "--scale", "--pages"];
+
+    known_flags(arguments, &WITH_VALUE, &["--quiet"])?;
 
     let inputs = positional(arguments, &WITH_VALUE);
     let [input] = inputs.as_slice() else {
@@ -163,35 +345,80 @@ fn render(arguments: &[&str]) -> Result<(), String> {
                 && !matches!(operation, Operation::Sign | Operation::Html)
         })
         .ok_or_else(|| format!("unknown operation \"{name}\""))?;
+    let image_prefix = option(arguments, &["--png"])?;
+    let scale = match option(arguments, &["--scale"])? {
+        None => 1.0,
+        Some(text) => text
+            .parse::<f64>()
+            .ok()
+            .filter(|scale| *scale > 0.0 && *scale <= 4.0)
+            .ok_or("--scale takes a number above 0 and up to 4")?,
+    };
+    let pages = option(arguments, &["--pages"])?.map(page_list).transpose()?;
+    let quiet = arguments.contains(&"--quiet");
 
-    let mut text = Vec::new();
+    let body = read_request(input)?;
+    let subject = output.unwrap_or(input);
+    let rendered =
+        pressjet_engine::run(operation, body.to_string().as_bytes(), &LOCAL_LIMITS, None);
 
-    if *input == "-" {
-        std::io::stdin().read_to_end(&mut text).map_err(|error| error.to_string())?;
-    } else {
-        text = std::fs::read(input).map_err(|error| format!("cannot read {input}: {error}"))?;
+    if operation != Operation::Generate {
+        let bytes = rendered.map_err(|error| error.message)?;
+
+        return write_result(output, &bytes);
     }
 
-    let value: serde_json::Value =
-        serde_json::from_slice(&text).map_err(|error| format!("{input} is not JSON: {error}"))?;
+    // A document that cannot be rendered is answered with everything wrong in it, not only the
+    // first refusal.
+    let report = layout_report(&body)?;
+    let summary = report::text(&report, subject);
+    let bytes = rendered.map_err(|error| {
+        if report["ok"] == true {
+            error.message
+        } else {
+            format!("the document cannot be rendered\n{summary}")
+        }
+    })?;
 
-    // A bare document becomes the layout of a request body.
-    let body = if value.get("version").is_some() {
-        text
-    } else {
-        serde_json::json!({ "version": 1, "layout": value }).to_string().into_bytes()
-    };
+    write_result(output, &bytes)?;
 
-    let limits = Limits { maximum_pages: 2_000, maximum_nodes: 500_000, ..Limits::default() };
-    let bytes =
-        pressjet_engine::run(operation, &body, &limits, None).map_err(|error| error.message)?;
+    if let Some(prefix) = image_prefix {
+        write_page_images(&body, prefix, scale, pages.as_deref())?;
+    }
 
+    if !quiet {
+        eprintln!("{summary}");
+    }
+
+    Ok(())
+}
+
+fn write_result(output: Option<&str>, bytes: &[u8]) -> Result<(), String> {
     match output {
         Some(path) => {
-            std::fs::write(path, &bytes).map_err(|error| format!("cannot write {path}: {error}"))
+            std::fs::write(path, bytes).map_err(|error| format!("cannot write {path}: {error}"))
         }
-        None => std::io::stdout().write_all(&bytes).map_err(|error| error.to_string()),
+        None => std::io::stdout().write_all(bytes).map_err(|error| error.to_string()),
     }
+}
+
+/// Prints the layout report of a file and returns whether it is free of errors.
+fn check(arguments: &[&str]) -> Result<bool, String> {
+    known_flags(arguments, &[], &["--json"])?;
+
+    let inputs = positional(arguments, &[]);
+    let [input] = inputs.as_slice() else {
+        return Err("check needs exactly one file; see pressjet --help".into());
+    };
+    let report = layout_report(&read_request(input)?)?;
+
+    if arguments.contains(&"--json") {
+        println!("{report}");
+    } else {
+        println!("{}", report::text(&report, input));
+    }
+
+    Ok(report["ok"] == true)
 }
 
 fn new_key(arguments: &[&str]) -> Result<(), String> {
@@ -364,5 +591,49 @@ mod tests {
             .unwrap_err()
             .contains("needs a value"));
         assert!(new_key(&["--id", "--publishable"]).unwrap_err().contains("needs a value"));
+    }
+
+    #[test]
+    fn page_lists_read_single_pages_and_ranges() {
+        assert_eq!(page_list("1,3-5").unwrap(), [1, 3, 4, 5]);
+        assert!(page_list("0").is_err());
+        assert!(page_list("5-3").is_err());
+        assert!(page_list("two").is_err());
+    }
+
+    #[test]
+    fn image_files_are_attached_and_other_sources_are_left_alone() {
+        let folder = std::env::temp_dir().join(format!("pressjet-test-{}", std::process::id()));
+
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("logo.png"), b"bytes").unwrap();
+
+        let image = |source: &str| serde_json::json!({ "type": "image", "properties": { "src": source }, "children": [] });
+        let mut layout = serde_json::json!({ "type": "view", "properties": {}, "children": [
+            image("logo.png"), image("data:image/png;base64,AAAA"), image("AAAA")
+        ] });
+
+        attach_images(&mut layout, &folder).unwrap();
+
+        let source = |index: usize| layout["children"][index]["properties"]["src"].clone();
+
+        assert_eq!(source(0), "Ynl0ZXM=");
+        assert_eq!(source(1), "data:image/png;base64,AAAA");
+        assert_eq!(source(2), "AAAA");
+        assert!(attach_images(&mut image("missing.png"), &folder)
+            .unwrap_err()
+            .contains("cannot read the image missing.png"));
+
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// The Agent Skill carries the guide word for word, after its front matter.
+    #[test]
+    fn the_agent_skill_carries_the_guide() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../skills/pressjet-pdf/SKILL.md");
+        let skill = std::fs::read_to_string(path).expect("the skill file");
+        let body = skill.splitn(3, "---\n").nth(2).expect("front matter");
+
+        assert_eq!(body.trim_start(), GUIDE, "run scripts/sync-skill.sh");
     }
 }

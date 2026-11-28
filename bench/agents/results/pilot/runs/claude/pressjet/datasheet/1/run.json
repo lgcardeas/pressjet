@@ -1,0 +1,60 @@
+{
+ "agent": "claude",
+ "arm": "pressjet",
+ "task": "datasheet",
+ "repetition": 1,
+ "seconds": 14.8,
+ "timedOut": false,
+ "model": "claude-sonnet-5-5",
+ "agentVersion": "2.1.310",
+ "skills": [
+  "pressjet-pdf"
+ ],
+ "failed": false,
+ "inputTokens": 112025,
+ "cachedInputTokens": 98804,
+ "outputTokens": 1399,
+ "costUsd": 0.0767304,
+ "turns": 7,
+ "toolCalls": 5,
+ "usedPressjet": true,
+ "usedSkill": true,
+ "verify": {
+  "ok": false,
+  "passed": 5,
+  "total": 6,
+  "pages": 1,
+  "checks": [
+   {
+    "check": "readable",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "pages",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "required_text",
+    "pass": false,
+    "detail": "1 missing, first: ['TS-410 digital temperature sensor']"
+   },
+   {
+    "check": "same_line",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "inside_page",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "no_overlap",
+    "pass": true,
+    "detail": ""
+   }
+  ]
+ }
+}

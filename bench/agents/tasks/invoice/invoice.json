@@ -1,0 +1,1151 @@
+{
+ "invoiceNumber": "INV-2026-004871",
+ "issued": "2026-11-18",
+ "due": "2026-12-18",
+ "currency": "EUR",
+ "seller": {
+  "name": "Talleres Peñalver & Hijos, S.L.",
+  "address": [
+   "Calle de la Estación 14",
+   "46980 Paterna, Valencia",
+   "España"
+  ],
+  "taxId": "ESB46123987"
+ },
+ "buyer": {
+  "name": "Müller Fahrzeugtechnik GmbH",
+  "address": [
+   "Österreicher Straße 201",
+   "80339 München",
+   "Deutschland"
+  ],
+  "taxId": "DE811907980"
+ },
+ "items": [
+  {
+   "line": 1,
+   "sku": "HN-10037",
+   "description": "Brake caliper bracket",
+   "quantity": 2,
+   "unitPrice": "6.12",
+   "amount": "12.24"
+  },
+  {
+   "line": 2,
+   "sku": "HN-10074",
+   "description": "Açaí-grade stainless clamp",
+   "quantity": 3,
+   "unitPrice": "7.49",
+   "amount": "22.47"
+  },
+  {
+   "line": 3,
+   "sku": "HN-10111",
+   "description": "Wheel hub bearing kit",
+   "quantity": 4,
+   "unitPrice": "8.86",
+   "amount": "35.44"
+  },
+  {
+   "line": 4,
+   "sku": "HN-10148",
+   "description": "Señalización reflective tape",
+   "quantity": 5,
+   "unitPrice": "10.23",
+   "amount": "51.15"
+  },
+  {
+   "line": 5,
+   "sku": "HN-10185",
+   "description": "Air filter element",
+   "quantity": 6,
+   "unitPrice": "11.60",
+   "amount": "69.60"
+  },
+  {
+   "line": 6,
+   "sku": "HN-10222",
+   "description": "Fuel injector seal set",
+   "quantity": 7,
+   "unitPrice": "12.97",
+   "amount": "90.79"
+  },
+  {
+   "line": 7,
+   "sku": "HN-10259",
+   "description": "Über-duty tow strap",
+   "quantity": 8,
+   "unitPrice": "14.34",
+   "amount": "114.72"
+  },
+  {
+   "line": 8,
+   "sku": "HN-10296",
+   "description": "LED marker lamp, amber",
+   "quantity": 9,
+   "unitPrice": "15.71",
+   "amount": "141.39"
+  },
+  {
+   "line": 9,
+   "sku": "HN-10333",
+   "description": "Coolant expansion tank",
+   "quantity": 1,
+   "unitPrice": "17.08",
+   "amount": "17.08"
+  },
+  {
+   "line": 10,
+   "sku": "HN-10370",
+   "description": "Crème-finish mirror cover",
+   "quantity": 2,
+   "unitPrice": "18.45",
+   "amount": "36.90"
+  },
+  {
+   "line": 11,
+   "sku": "HN-10407",
+   "description": "Suspension bushing. Supplied with mounting hardware, torque sheet and a certificate of conformity; inspect on delivery and report damage within two working days.",
+   "quantity": 3,
+   "unitPrice": "19.82",
+   "amount": "59.46"
+  },
+  {
+   "line": 12,
+   "sku": "HN-10444",
+   "description": "Trailer coupling pin",
+   "quantity": 4,
+   "unitPrice": "21.19",
+   "amount": "84.76"
+  },
+  {
+   "line": 13,
+   "sku": "HN-10481",
+   "description": "Door seal, driver side",
+   "quantity": 5,
+   "unitPrice": "22.56",
+   "amount": "112.80"
+  },
+  {
+   "line": 14,
+   "sku": "HN-10518",
+   "description": "Niño-size safety wedge",
+   "quantity": 6,
+   "unitPrice": "23.93",
+   "amount": "143.58"
+  },
+  {
+   "line": 15,
+   "sku": "HN-10555",
+   "description": "Exhaust clamp, 4 inch",
+   "quantity": 7,
+   "unitPrice": "25.30",
+   "amount": "177.10"
+  },
+  {
+   "line": 16,
+   "sku": "HN-10592",
+   "description": "Wiper blade, 24 inch",
+   "quantity": 8,
+   "unitPrice": "26.67",
+   "amount": "213.36"
+  },
+  {
+   "line": 17,
+   "sku": "HN-10629",
+   "description": "Battery terminal, brass",
+   "quantity": 9,
+   "unitPrice": "28.04",
+   "amount": "252.36"
+  },
+  {
+   "line": 18,
+   "sku": "HN-10666",
+   "description": "Cabin air filter",
+   "quantity": 1,
+   "unitPrice": "29.41",
+   "amount": "29.41"
+  },
+  {
+   "line": 19,
+   "sku": "HN-10703",
+   "description": "Mud flap, heavy duty",
+   "quantity": 2,
+   "unitPrice": "30.78",
+   "amount": "61.56"
+  },
+  {
+   "line": 20,
+   "sku": "HN-10740",
+   "description": "Hydraulic hose assembly",
+   "quantity": 3,
+   "unitPrice": "32.15",
+   "amount": "96.45"
+  },
+  {
+   "line": 21,
+   "sku": "HN-10777",
+   "description": "Brake caliper bracket",
+   "quantity": 4,
+   "unitPrice": "33.52",
+   "amount": "134.08"
+  },
+  {
+   "line": 22,
+   "sku": "HN-10814",
+   "description": "Açaí-grade stainless clamp. Supplied with mounting hardware, torque sheet and a certificate of conformity; inspect on delivery and report damage within two working days.",
+   "quantity": 5,
+   "unitPrice": "34.89",
+   "amount": "174.45"
+  },
+  {
+   "line": 23,
+   "sku": "HN-10851",
+   "description": "Wheel hub bearing kit",
+   "quantity": 6,
+   "unitPrice": "36.26",
+   "amount": "217.56"
+  },
+  {
+   "line": 24,
+   "sku": "HN-10888",
+   "description": "Señalización reflective tape",
+   "quantity": 7,
+   "unitPrice": "37.63",
+   "amount": "263.41"
+  },
+  {
+   "line": 25,
+   "sku": "HN-10925",
+   "description": "Air filter element",
+   "quantity": 8,
+   "unitPrice": "39.00",
+   "amount": "312.00"
+  },
+  {
+   "line": 26,
+   "sku": "HN-10962",
+   "description": "Fuel injector seal set",
+   "quantity": 9,
+   "unitPrice": "40.37",
+   "amount": "363.33"
+  },
+  {
+   "line": 27,
+   "sku": "HN-10999",
+   "description": "Über-duty tow strap",
+   "quantity": 1,
+   "unitPrice": "41.74",
+   "amount": "41.74"
+  },
+  {
+   "line": 28,
+   "sku": "HN-11036",
+   "description": "LED marker lamp, amber",
+   "quantity": 2,
+   "unitPrice": "43.11",
+   "amount": "86.22"
+  },
+  {
+   "line": 29,
+   "sku": "HN-11073",
+   "description": "Coolant expansion tank",
+   "quantity": 3,
+   "unitPrice": "44.48",
+   "amount": "133.44"
+  },
+  {
+   "line": 30,
+   "sku": "HN-11110",
+   "description": "Crème-finish mirror cover",
+   "quantity": 4,
+   "unitPrice": "45.85",
+   "amount": "183.40"
+  },
+  {
+   "line": 31,
+   "sku": "HN-11147",
+   "description": "Suspension bushing",
+   "quantity": 5,
+   "unitPrice": "47.22",
+   "amount": "236.10"
+  },
+  {
+   "line": 32,
+   "sku": "HN-11184",
+   "description": "Trailer coupling pin",
+   "quantity": 6,
+   "unitPrice": "48.59",
+   "amount": "291.54"
+  },
+  {
+   "line": 33,
+   "sku": "HN-11221",
+   "description": "Door seal, driver side. Supplied with mounting hardware, torque sheet and a certificate of conformity; inspect on delivery and report damage within two working days.",
+   "quantity": 7,
+   "unitPrice": "49.96",
+   "amount": "349.72"
+  },
+  {
+   "line": 34,
+   "sku": "HN-11258",
+   "description": "Niño-size safety wedge",
+   "quantity": 8,
+   "unitPrice": "51.33",
+   "amount": "410.64"
+  },
+  {
+   "line": 35,
+   "sku": "HN-11295",
+   "description": "Exhaust clamp, 4 inch",
+   "quantity": 9,
+   "unitPrice": "52.70",
+   "amount": "474.30"
+  },
+  {
+   "line": 36,
+   "sku": "HN-11332",
+   "description": "Wiper blade, 24 inch",
+   "quantity": 1,
+   "unitPrice": "54.07",
+   "amount": "54.07"
+  },
+  {
+   "line": 37,
+   "sku": "HN-11369",
+   "description": "Battery terminal, brass",
+   "quantity": 2,
+   "unitPrice": "55.44",
+   "amount": "110.88"
+  },
+  {
+   "line": 38,
+   "sku": "HN-11406",
+   "description": "Cabin air filter",
+   "quantity": 3,
+   "unitPrice": "56.81",
+   "amount": "170.43"
+  },
+  {
+   "line": 39,
+   "sku": "HN-11443",
+   "description": "Mud flap, heavy duty",
+   "quantity": 4,
+   "unitPrice": "58.18",
+   "amount": "232.72"
+  },
+  {
+   "line": 40,
+   "sku": "HN-11480",
+   "description": "Hydraulic hose assembly",
+   "quantity": 5,
+   "unitPrice": "59.55",
+   "amount": "297.75"
+  },
+  {
+   "line": 41,
+   "sku": "HN-11517",
+   "description": "Brake caliper bracket",
+   "quantity": 6,
+   "unitPrice": "60.92",
+   "amount": "365.52"
+  },
+  {
+   "line": 42,
+   "sku": "HN-11554",
+   "description": "Açaí-grade stainless clamp",
+   "quantity": 7,
+   "unitPrice": "62.29",
+   "amount": "436.03"
+  },
+  {
+   "line": 43,
+   "sku": "HN-11591",
+   "description": "Wheel hub bearing kit",
+   "quantity": 8,
+   "unitPrice": "63.66",
+   "amount": "509.28"
+  },
+  {
+   "line": 44,
+   "sku": "HN-11628",
+   "description": "Señalización reflective tape. Supplied with mounting hardware, torque sheet and a certificate of conformity; inspect on delivery and report damage within two working days.",
+   "quantity": 9,
+   "unitPrice": "65.03",
+   "amount": "585.27"
+  },
+  {
+   "line": 45,
+   "sku": "HN-11665",
+   "description": "Air filter element",
+   "quantity": 1,
+   "unitPrice": "66.40",
+   "amount": "66.40"
+  },
+  {
+   "line": 46,
+   "sku": "HN-11702",
+   "description": "Fuel injector seal set",
+   "quantity": 2,
+   "unitPrice": "67.77",
+   "amount": "135.54"
+  },
+  {
+   "line": 47,
+   "sku": "HN-11739",
+   "description": "Über-duty tow strap",
+   "quantity": 3,
+   "unitPrice": "69.14",
+   "amount": "207.42"
+  },
+  {
+   "line": 48,
+   "sku": "HN-11776",
+   "description": "LED marker lamp, amber",
+   "quantity": 4,
+   "unitPrice": "70.51",
+   "amount": "282.04"
+  },
+  {
+   "line": 49,
+   "sku": "HN-11813",
+   "description": "Coolant expansion tank",
+   "quantity": 5,
+   "unitPrice": "71.88",
+   "amount": "359.40"
+  },
+  {
+   "line": 50,
+   "sku": "HN-11850",
+   "description": "Crème-finish mirror cover",
+   "quantity": 6,
+   "unitPrice": "73.25",
+   "amount": "439.50"
+  },
+  {
+   "line": 51,
+   "sku": "HN-11887",
+   "description": "Suspension bushing",
+   "quantity": 7,
+   "unitPrice": "74.62",
+   "amount": "522.34"
+  },
+  {
+   "line": 52,
+   "sku": "HN-11924",
+   "description": "Trailer coupling pin",
+   "quantity": 8,
+   "unitPrice": "75.99",
+   "amount": "607.92"
+  },
+  {
+   "line": 53,
+   "sku": "HN-11961",
+   "description": "Door seal, driver side",
+   "quantity": 9,
+   "unitPrice": "77.36",
+   "amount": "696.24"
+  },
+  {
+   "line": 54,
+   "sku": "HN-11998",
+   "description": "Niño-size safety wedge",
+   "quantity": 1,
+   "unitPrice": "78.73",
+   "amount": "78.73"
+  },
+  {
+   "line": 55,
+   "sku": "HN-12035",
+   "description": "Exhaust clamp, 4 inch. Supplied with mounting hardware, torque sheet and a certificate of conformity; inspect on delivery and report damage within two working days.",
+   "quantity": 2,
+   "unitPrice": "80.10",
+   "amount": "160.20"
+  },
+  {
+   "line": 56,
+   "sku": "HN-12072",
+   "description": "Wiper blade, 24 inch",
+   "quantity": 3,
+   "unitPrice": "81.47",
+   "amount": "244.41"
+  },
+  {
+   "line": 57,
+   "sku": "HN-12109",
+   "description": "Battery terminal, brass",
+   "quantity": 4,
+   "unitPrice": "82.84",
+   "amount": "331.36"
+  },
+  {
+   "line": 58,
+   "sku": "HN-12146",
+   "description": "Cabin air filter",
+   "quantity": 5,
+   "unitPrice": "84.21",
+   "amount": "421.05"
+  },
+  {
+   "line": 59,
+   "sku": "HN-12183",
+   "description": "Mud flap, heavy duty",
+   "quantity": 6,
+   "unitPrice": "85.58",
+   "amount": "513.48"
+  },
+  {
+   "line": 60,
+   "sku": "HN-12220",
+   "description": "Hydraulic hose assembly",
+   "quantity": 7,
+   "unitPrice": "86.95",
+   "amount": "608.65"
+  },
+  {
+   "line": 61,
+   "sku": "HN-12257",
+   "description": "Brake caliper bracket",
+   "quantity": 8,
+   "unitPrice": "88.32",
+   "amount": "706.56"
+  },
+  {
+   "line": 62,
+   "sku": "HN-12294",
+   "description": "Açaí-grade stainless clamp",
+   "quantity": 9,
+   "unitPrice": "89.69",
+   "amount": "807.21"
+  },
+  {
+   "line": 63,
+   "sku": "HN-12331",
+   "description": "Wheel hub bearing kit",
+   "quantity": 1,
+   "unitPrice": "91.06",
+   "amount": "91.06"
+  },
+  {
+   "line": 64,
+   "sku": "HN-12368",
+   "description": "Señalización reflective tape",
+   "quantity": 2,
+   "unitPrice": "92.43",
+   "amount": "184.86"
+  },
+  {
+   "line": 65,
+   "sku": "HN-12405",
+   "description": "Air filter element",
+   "quantity": 3,
+   "unitPrice": "93.80",
+   "amount": "281.40"
+  },
+  {
+   "line": 66,
+   "sku": "HN-12442",
+   "description": "Fuel injector seal set. Supplied with mounting hardware, torque sheet and a certificate of conformity; inspect on delivery and report damage within two working days.",
+   "quantity": 4,
+   "unitPrice": "95.17",
+   "amount": "380.68"
+  },
+  {
+   "line": 67,
+   "sku": "HN-12479",
+   "description": "Über-duty tow strap",
+   "quantity": 5,
+   "unitPrice": "96.54",
+   "amount": "482.70"
+  },
+  {
+   "line": 68,
+   "sku": "HN-12516",
+   "description": "LED marker lamp, amber",
+   "quantity": 6,
+   "unitPrice": "97.91",
+   "amount": "587.46"
+  },
+  {
+   "line": 69,
+   "sku": "HN-12553",
+   "description": "Coolant expansion tank",
+   "quantity": 7,
+   "unitPrice": "99.28",
+   "amount": "694.96"
+  },
+  {
+   "line": 70,
+   "sku": "HN-12590",
+   "description": "Crème-finish mirror cover",
+   "quantity": 8,
+   "unitPrice": "100.65",
+   "amount": "805.20"
+  },
+  {
+   "line": 71,
+   "sku": "HN-12627",
+   "description": "Suspension bushing",
+   "quantity": 9,
+   "unitPrice": "102.02",
+   "amount": "918.18"
+  },
+  {
+   "line": 72,
+   "sku": "HN-12664",
+   "description": "Trailer coupling pin",
+   "quantity": 1,
+   "unitPrice": "5.39",
+   "amount": "5.39"
+  },
+  {
+   "line": 73,
+   "sku": "HN-12701",
+   "description": "Door seal, driver side",
+   "quantity": 2,
+   "unitPrice": "6.76",
+   "amount": "13.52"
+  },
+  {
+   "line": 74,
+   "sku": "HN-12738",
+   "description": "Niño-size safety wedge",
+   "quantity": 3,
+   "unitPrice": "8.13",
+   "amount": "24.39"
+  },
+  {
+   "line": 75,
+   "sku": "HN-12775",
+   "description": "Exhaust clamp, 4 inch",
+   "quantity": 4,
+   "unitPrice": "9.50",
+   "amount": "38.00"
+  },
+  {
+   "line": 76,
+   "sku": "HN-12812",
+   "description": "Wiper blade, 24 inch",
+   "quantity": 5,
+   "unitPrice": "10.87",
+   "amount": "54.35"
+  },
+  {
+   "line": 77,
+   "sku": "HN-12849",
+   "description": "Battery terminal, brass. Supplied with mounting hardware, torque sheet and a certificate of conformity; inspect on delivery and report damage within two working days.",
+   "quantity": 6,
+   "unitPrice": "12.24",
+   "amount": "73.44"
+  },
+  {
+   "line": 78,
+   "sku": "HN-12886",
+   "description": "Cabin air filter",
+   "quantity": 7,
+   "unitPrice": "13.61",
+   "amount": "95.27"
+  },
+  {
+   "line": 79,
+   "sku": "HN-12923",
+   "description": "Mud flap, heavy duty",
+   "quantity": 8,
+   "unitPrice": "14.98",
+   "amount": "119.84"
+  },
+  {
+   "line": 80,
+   "sku": "HN-12960",
+   "description": "Hydraulic hose assembly",
+   "quantity": 9,
+   "unitPrice": "16.35",
+   "amount": "147.15"
+  },
+  {
+   "line": 81,
+   "sku": "HN-12997",
+   "description": "Brake caliper bracket",
+   "quantity": 1,
+   "unitPrice": "17.72",
+   "amount": "17.72"
+  },
+  {
+   "line": 82,
+   "sku": "HN-13034",
+   "description": "Açaí-grade stainless clamp",
+   "quantity": 2,
+   "unitPrice": "19.09",
+   "amount": "38.18"
+  },
+  {
+   "line": 83,
+   "sku": "HN-13071",
+   "description": "Wheel hub bearing kit",
+   "quantity": 3,
+   "unitPrice": "20.46",
+   "amount": "61.38"
+  },
+  {
+   "line": 84,
+   "sku": "HN-13108",
+   "description": "Señalización reflective tape",
+   "quantity": 4,
+   "unitPrice": "21.83",
+   "amount": "87.32"
+  },
+  {
+   "line": 85,
+   "sku": "HN-13145",
+   "description": "Air filter element",
+   "quantity": 5,
+   "unitPrice": "23.20",
+   "amount": "116.00"
+  },
+  {
+   "line": 86,
+   "sku": "HN-13182",
+   "description": "Fuel injector seal set",
+   "quantity": 6,
+   "unitPrice": "24.57",
+   "amount": "147.42"
+  },
+  {
+   "line": 87,
+   "sku": "HN-13219",
+   "description": "Über-duty tow strap",
+   "quantity": 7,
+   "unitPrice": "25.94",
+   "amount": "181.58"
+  },
+  {
+   "line": 88,
+   "sku": "HN-13256",
+   "description": "LED marker lamp, amber. Supplied with mounting hardware, torque sheet and a certificate of conformity; inspect on delivery and report damage within two working days.",
+   "quantity": 8,
+   "unitPrice": "27.31",
+   "amount": "218.48"
+  },
+  {
+   "line": 89,
+   "sku": "HN-13293",
+   "description": "Coolant expansion tank",
+   "quantity": 9,
+   "unitPrice": "28.68",
+   "amount": "258.12"
+  },
+  {
+   "line": 90,
+   "sku": "HN-13330",
+   "description": "Crème-finish mirror cover",
+   "quantity": 1,
+   "unitPrice": "30.05",
+   "amount": "30.05"
+  },
+  {
+   "line": 91,
+   "sku": "HN-13367",
+   "description": "Suspension bushing",
+   "quantity": 2,
+   "unitPrice": "31.42",
+   "amount": "62.84"
+  },
+  {
+   "line": 92,
+   "sku": "HN-13404",
+   "description": "Trailer coupling pin",
+   "quantity": 3,
+   "unitPrice": "32.79",
+   "amount": "98.37"
+  },
+  {
+   "line": 93,
+   "sku": "HN-13441",
+   "description": "Door seal, driver side",
+   "quantity": 4,
+   "unitPrice": "34.16",
+   "amount": "136.64"
+  },
+  {
+   "line": 94,
+   "sku": "HN-13478",
+   "description": "Niño-size safety wedge",
+   "quantity": 5,
+   "unitPrice": "35.53",
+   "amount": "177.65"
+  },
+  {
+   "line": 95,
+   "sku": "HN-13515",
+   "description": "Exhaust clamp, 4 inch",
+   "quantity": 6,
+   "unitPrice": "36.90",
+   "amount": "221.40"
+  },
+  {
+   "line": 96,
+   "sku": "HN-13552",
+   "description": "Wiper blade, 24 inch",
+   "quantity": 7,
+   "unitPrice": "38.27",
+   "amount": "267.89"
+  },
+  {
+   "line": 97,
+   "sku": "HN-13589",
+   "description": "Battery terminal, brass",
+   "quantity": 8,
+   "unitPrice": "39.64",
+   "amount": "317.12"
+  },
+  {
+   "line": 98,
+   "sku": "HN-13626",
+   "description": "Cabin air filter",
+   "quantity": 9,
+   "unitPrice": "41.01",
+   "amount": "369.09"
+  },
+  {
+   "line": 99,
+   "sku": "HN-13663",
+   "description": "Mud flap, heavy duty. Supplied with mounting hardware, torque sheet and a certificate of conformity; inspect on delivery and report damage within two working days.",
+   "quantity": 1,
+   "unitPrice": "42.38",
+   "amount": "42.38"
+  },
+  {
+   "line": 100,
+   "sku": "HN-13700",
+   "description": "Hydraulic hose assembly",
+   "quantity": 2,
+   "unitPrice": "43.75",
+   "amount": "87.50"
+  },
+  {
+   "line": 101,
+   "sku": "HN-13737",
+   "description": "Brake caliper bracket",
+   "quantity": 3,
+   "unitPrice": "45.12",
+   "amount": "135.36"
+  },
+  {
+   "line": 102,
+   "sku": "HN-13774",
+   "description": "Açaí-grade stainless clamp",
+   "quantity": 4,
+   "unitPrice": "46.49",
+   "amount": "185.96"
+  },
+  {
+   "line": 103,
+   "sku": "HN-13811",
+   "description": "Wheel hub bearing kit",
+   "quantity": 5,
+   "unitPrice": "47.86",
+   "amount": "239.30"
+  },
+  {
+   "line": 104,
+   "sku": "HN-13848",
+   "description": "Señalización reflective tape",
+   "quantity": 6,
+   "unitPrice": "49.23",
+   "amount": "295.38"
+  },
+  {
+   "line": 105,
+   "sku": "HN-13885",
+   "description": "Air filter element",
+   "quantity": 7,
+   "unitPrice": "50.60",
+   "amount": "354.20"
+  },
+  {
+   "line": 106,
+   "sku": "HN-13922",
+   "description": "Fuel injector seal set",
+   "quantity": 8,
+   "unitPrice": "51.97",
+   "amount": "415.76"
+  },
+  {
+   "line": 107,
+   "sku": "HN-13959",
+   "description": "Über-duty tow strap",
+   "quantity": 9,
+   "unitPrice": "53.34",
+   "amount": "480.06"
+  },
+  {
+   "line": 108,
+   "sku": "HN-13996",
+   "description": "LED marker lamp, amber",
+   "quantity": 1,
+   "unitPrice": "54.71",
+   "amount": "54.71"
+  },
+  {
+   "line": 109,
+   "sku": "HN-14033",
+   "description": "Coolant expansion tank",
+   "quantity": 2,
+   "unitPrice": "56.08",
+   "amount": "112.16"
+  },
+  {
+   "line": 110,
+   "sku": "HN-14070",
+   "description": "Crème-finish mirror cover. Supplied with mounting hardware, torque sheet and a certificate of conformity; inspect on delivery and report damage within two working days.",
+   "quantity": 3,
+   "unitPrice": "57.45",
+   "amount": "172.35"
+  },
+  {
+   "line": 111,
+   "sku": "HN-14107",
+   "description": "Suspension bushing",
+   "quantity": 4,
+   "unitPrice": "58.82",
+   "amount": "235.28"
+  },
+  {
+   "line": 112,
+   "sku": "HN-14144",
+   "description": "Trailer coupling pin",
+   "quantity": 5,
+   "unitPrice": "60.19",
+   "amount": "300.95"
+  },
+  {
+   "line": 113,
+   "sku": "HN-14181",
+   "description": "Door seal, driver side",
+   "quantity": 6,
+   "unitPrice": "61.56",
+   "amount": "369.36"
+  },
+  {
+   "line": 114,
+   "sku": "HN-14218",
+   "description": "Niño-size safety wedge",
+   "quantity": 7,
+   "unitPrice": "62.93",
+   "amount": "440.51"
+  },
+  {
+   "line": 115,
+   "sku": "HN-14255",
+   "description": "Exhaust clamp, 4 inch",
+   "quantity": 8,
+   "unitPrice": "64.30",
+   "amount": "514.40"
+  },
+  {
+   "line": 116,
+   "sku": "HN-14292",
+   "description": "Wiper blade, 24 inch",
+   "quantity": 9,
+   "unitPrice": "65.67",
+   "amount": "591.03"
+  },
+  {
+   "line": 117,
+   "sku": "HN-14329",
+   "description": "Battery terminal, brass",
+   "quantity": 1,
+   "unitPrice": "67.04",
+   "amount": "67.04"
+  },
+  {
+   "line": 118,
+   "sku": "HN-14366",
+   "description": "Cabin air filter",
+   "quantity": 2,
+   "unitPrice": "68.41",
+   "amount": "136.82"
+  },
+  {
+   "line": 119,
+   "sku": "HN-14403",
+   "description": "Mud flap, heavy duty",
+   "quantity": 3,
+   "unitPrice": "69.78",
+   "amount": "209.34"
+  },
+  {
+   "line": 120,
+   "sku": "HN-14440",
+   "description": "Hydraulic hose assembly",
+   "quantity": 4,
+   "unitPrice": "71.15",
+   "amount": "284.60"
+  },
+  {
+   "line": 121,
+   "sku": "HN-14477",
+   "description": "Brake caliper bracket. Supplied with mounting hardware, torque sheet and a certificate of conformity; inspect on delivery and report damage within two working days.",
+   "quantity": 5,
+   "unitPrice": "72.52",
+   "amount": "362.60"
+  },
+  {
+   "line": 122,
+   "sku": "HN-14514",
+   "description": "Açaí-grade stainless clamp",
+   "quantity": 6,
+   "unitPrice": "73.89",
+   "amount": "443.34"
+  },
+  {
+   "line": 123,
+   "sku": "HN-14551",
+   "description": "Wheel hub bearing kit",
+   "quantity": 7,
+   "unitPrice": "75.26",
+   "amount": "526.82"
+  },
+  {
+   "line": 124,
+   "sku": "HN-14588",
+   "description": "Señalización reflective tape",
+   "quantity": 8,
+   "unitPrice": "76.63",
+   "amount": "613.04"
+  },
+  {
+   "line": 125,
+   "sku": "HN-14625",
+   "description": "Air filter element",
+   "quantity": 9,
+   "unitPrice": "78.00",
+   "amount": "702.00"
+  },
+  {
+   "line": 126,
+   "sku": "HN-14662",
+   "description": "Fuel injector seal set",
+   "quantity": 1,
+   "unitPrice": "79.37",
+   "amount": "79.37"
+  },
+  {
+   "line": 127,
+   "sku": "HN-14699",
+   "description": "Über-duty tow strap",
+   "quantity": 2,
+   "unitPrice": "80.74",
+   "amount": "161.48"
+  },
+  {
+   "line": 128,
+   "sku": "HN-14736",
+   "description": "LED marker lamp, amber",
+   "quantity": 3,
+   "unitPrice": "82.11",
+   "amount": "246.33"
+  },
+  {
+   "line": 129,
+   "sku": "HN-14773",
+   "description": "Coolant expansion tank",
+   "quantity": 4,
+   "unitPrice": "83.48",
+   "amount": "333.92"
+  },
+  {
+   "line": 130,
+   "sku": "HN-14810",
+   "description": "Crème-finish mirror cover",
+   "quantity": 5,
+   "unitPrice": "84.85",
+   "amount": "424.25"
+  },
+  {
+   "line": 131,
+   "sku": "HN-14847",
+   "description": "Suspension bushing",
+   "quantity": 6,
+   "unitPrice": "86.22",
+   "amount": "517.32"
+  },
+  {
+   "line": 132,
+   "sku": "HN-14884",
+   "description": "Trailer coupling pin. Supplied with mounting hardware, torque sheet and a certificate of conformity; inspect on delivery and report damage within two working days.",
+   "quantity": 7,
+   "unitPrice": "87.59",
+   "amount": "613.13"
+  },
+  {
+   "line": 133,
+   "sku": "HN-14921",
+   "description": "Door seal, driver side",
+   "quantity": 8,
+   "unitPrice": "88.96",
+   "amount": "711.68"
+  },
+  {
+   "line": 134,
+   "sku": "HN-14958",
+   "description": "Niño-size safety wedge",
+   "quantity": 9,
+   "unitPrice": "90.33",
+   "amount": "812.97"
+  },
+  {
+   "line": 135,
+   "sku": "HN-14995",
+   "description": "Exhaust clamp, 4 inch",
+   "quantity": 1,
+   "unitPrice": "91.70",
+   "amount": "91.70"
+  },
+  {
+   "line": 136,
+   "sku": "HN-15032",
+   "description": "Wiper blade, 24 inch",
+   "quantity": 2,
+   "unitPrice": "93.07",
+   "amount": "186.14"
+  },
+  {
+   "line": 137,
+   "sku": "HN-15069",
+   "description": "Battery terminal, brass",
+   "quantity": 3,
+   "unitPrice": "94.44",
+   "amount": "283.32"
+  },
+  {
+   "line": 138,
+   "sku": "HN-15106",
+   "description": "Cabin air filter",
+   "quantity": 4,
+   "unitPrice": "95.81",
+   "amount": "383.24"
+  },
+  {
+   "line": 139,
+   "sku": "HN-15143",
+   "description": "Mud flap, heavy duty",
+   "quantity": 5,
+   "unitPrice": "97.18",
+   "amount": "485.90"
+  },
+  {
+   "line": 140,
+   "sku": "HN-15180",
+   "description": "Hydraulic hose assembly",
+   "quantity": 6,
+   "unitPrice": "98.55",
+   "amount": "591.30"
+  }
+ ],
+ "subtotal": "37,544.35",
+ "taxRate": "21%",
+ "tax": "7,884.31",
+ "total": "45,428.66",
+ "paymentNote": "Payment by bank transfer within 30 days. Late payments accrue interest at 8% per year."
+}

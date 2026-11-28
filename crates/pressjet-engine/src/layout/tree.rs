@@ -19,6 +19,7 @@ use crate::limits::Limits;
 
 pub(crate) const STYLE_KEYS: &[&str] = &[
     "display",
+    "boxSizing",
     "flex",
     "flexDirection",
     "flexWrap",
@@ -96,12 +97,29 @@ const MAXIMUM_NUMBER: f64 = 100_000.0;
 const MAXIMUM_TEXT: usize = 100_000;
 
 /// Named page sizes in points.
-fn page_size(name: Option<&str>) -> (f32, f32) {
-    match name {
-        Some("A4") => (595.28, 841.89),
-        Some("A5") => (419.53, 595.28),
-        Some("LEGAL") => (612.0, 1008.0),
-        _ => (612.0, 792.0),
+/// A page size: a name (`LETTER`, `A4`, `LEGAL`, `A5`) optionally followed by `landscape`, or a
+/// width and a height in points or with units (`"210mm 297mm"`). `None` when it is neither.
+pub(crate) fn page_size(size: Option<&str>) -> Option<(f32, f32)> {
+    let Some(size) = size else { return Some((612.0, 792.0)) };
+    let parts: Vec<&str> = size.split_whitespace().collect();
+    let named = |name: &str| match name {
+        "LETTER" => Some((612.0, 792.0)),
+        "A4" => Some((595.28, 841.89)),
+        "A5" => Some((419.53, 595.28)),
+        "LEGAL" => Some((612.0, 1008.0)),
+        _ => None,
+    };
+    let length = |part: &str| match crate::layout::style::length_in_points(part) {
+        Some(points) if (36.0..=14_400.0).contains(&points) => Some(points),
+        _ => None,
+    };
+
+    match parts.as_slice() {
+        [name] => named(name),
+        [name, "landscape"] => named(name).map(|(width, height)| (height, width)),
+        [name, "portrait"] => named(name),
+        [width, height] => Some((length(width)?, length(height)?)),
+        _ => None,
     }
 }
 
@@ -204,6 +222,7 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "style",
             "pageNumberText",
             "keepWithNext",
+            "keepTogether",
             "role",
             "level",
             "alt",
@@ -319,6 +338,8 @@ pub struct Node {
     /// The name the request gave the node: the report and the PDF say where it was placed.
     pub anchor: Option<Rc<str>>,
     pub page_break: bool,
+    /// Whether a descendant forces a page break, so a node that fits on a page may still be cut.
+    pub breaks_inside: bool,
     /// Set on a node that starts a page because of its `break`: its top margin is kept there, as
     /// CSS keeps the margins after a forced break and drops them after an unforced one.
     pub forced_start: bool,
@@ -690,7 +711,7 @@ impl Builder<'_> {
 
         let known_size = properties
             .get("size")
-            .is_none_or(|size| matches!(size.as_str(), Some("LETTER" | "A4" | "LEGAL" | "A5")));
+            .is_none_or(|size| size.as_str().and_then(|size| page_size(Some(size))).is_some());
 
         if !known_size {
             return Err(self.at("unknown page size", "/properties/size"));
@@ -765,6 +786,7 @@ impl Builder<'_> {
             role,
             anchor: properties.get("id").and_then(Value::as_str).map(Rc::from),
             page_break: flag("break").unwrap_or(false),
+            breaks_inside: false,
             forced_start: false,
             children: VecDeque::new(),
             window_end: 0,
@@ -817,6 +839,10 @@ impl Builder<'_> {
                 }
 
                 out_of_flow_first(&mut node.children);
+                node.breaks_inside = node
+                    .children
+                    .iter()
+                    .any(|child| (child.page_break && !child.is_fixed()) || child.breaks_inside);
 
                 if let Some(structure) = self.structure.as_mut() {
                     let mut children: Vec<&Node> = node.children.iter().collect();
@@ -989,7 +1015,7 @@ fn build_with(
             .get("properties")
             .and_then(|properties| properties.get("size"))
             .and_then(Value::as_str);
-        let (width, height) = page_size(size);
+        let (width, height) = page_size(size).unwrap_or((612.0, 792.0));
         let container = Container { width, height };
         let node = builder.within(index, |builder| {
             builder.node(child, "document", &Style::default(), container, 1)

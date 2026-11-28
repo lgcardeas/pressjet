@@ -3,7 +3,7 @@
 //! A text block is shaped once with rustybuzz; breaking it into lines for a given width is then a
 //! walk over the shaped glyphs. Lines break at Unicode line-break opportunities, first fit, and a
 //! word wider than the line breaks between its characters. The tallest run sets the line
-//! height, and the baseline sits one ascent below the top.
+//! height, and the baseline sits half the leading and one ascent below the top, as in CSS.
 
 use std::ops::Range;
 
@@ -169,9 +169,13 @@ impl Shaped {
             let span = &self.spans[run.span];
             let face = fonts.face(run.face);
             let natural = (face.line_gap + face.ascent - face.descent) * span.size;
+            let line_height = span.line_height.unwrap_or(natural);
+            // As in CSS, the leading (the line height less the glyphs' ascent and descent) is
+            // shared equally above and below the glyphs.
+            let leading = line_height - (face.ascent - face.descent) * span.size;
 
-            height = height.max(span.line_height.unwrap_or(natural));
-            ascent = ascent.max(face.ascent * span.size);
+            height = height.max(line_height);
+            ascent = ascent.max(leading / 2.0 + face.ascent * span.size);
         }
 
         (height, ascent)

@@ -147,6 +147,9 @@ impl LineHeight {
 #[derive(Clone, Debug)]
 pub struct Style {
     pub display: Display,
+    /// Whether width and height include padding and border (the default) or only the content,
+    /// as CSS `content-box`.
+    pub content_box: bool,
     pub direction: Direction,
     pub wrap: Wrap,
     pub align_items: Align,
@@ -203,6 +206,7 @@ impl Default for Style {
     fn default() -> Self {
         Style {
             display: Display::Flex,
+            content_box: false,
             direction: Direction::Column,
             wrap: Wrap::Single,
             align_items: Align::Stretch,
@@ -420,6 +424,13 @@ impl Style {
 
         match key {
             "flex" => self.apply_flex(value, container),
+            "boxSizing" => {
+                self.content_box = match text {
+                    Some("border-box") => false,
+                    Some("content-box") => true,
+                    _ => return Err("boxSizing is border-box or content-box".into()),
+                }
+            }
             "display" => {
                 self.display = match text {
                     Some("flex") => Display::Flex,
@@ -801,6 +812,20 @@ fn transform(text: &str, container: Container) -> Option<Vec<TransformStep>> {
     }
 
     Some(steps)
+}
+
+/// A length with a unit (pt, px, in, cm, mm) or a bare number of points, in points.
+pub(crate) fn length_in_points(text: &str) -> Option<f32> {
+    let (number, unit) = number_prefix(text.trim())?;
+
+    Some(match unit {
+        "" | "pt" => number,
+        "px" => number * 0.75,
+        "in" => number * 72.0,
+        "cm" => number * 72.0 / 2.54,
+        "mm" => number * 72.0 / 25.4,
+        _ => return None,
+    })
 }
 
 fn border_style(name: &str) -> Option<BorderStyle> {

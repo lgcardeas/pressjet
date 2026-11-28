@@ -6,7 +6,7 @@ use taffy::prelude::{
     JustifyContent, LengthPercentage, LengthPercentageAuto, NodeId, Position, Rect, Size,
     TaffyTree, auto, length, percent,
 };
-use taffy::{Style as TaffyStyle, compute_leaf_layout};
+use taffy::{BoxSizing, Style as TaffyStyle, compute_leaf_layout};
 
 use crate::layout::style::{
     Align, BOTTOM, Direction, Display as Flow, LEFT, Length, RIGHT, Style, TOP, Wrap,
@@ -79,6 +79,7 @@ fn taffy_style(style: &Style) -> TaffyStyle {
             Flow::Block => Display::Block,
         },
         position: if style.absolute { Position::Absolute } else { Position::Relative },
+        box_sizing: if style.content_box { BoxSizing::ContentBox } else { BoxSizing::BorderBox },
         flex_direction: match style.direction {
             Direction::Column => FlexDirection::Column,
             Direction::ColumnReverse => FlexDirection::ColumnReverse,

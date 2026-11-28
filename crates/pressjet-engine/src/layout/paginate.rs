@@ -386,6 +386,28 @@ fn plan_fits(
             continue;
         }
 
+        // A node that fits may still hold a forced break: its own plan finds the cut there.
+        if child.breaks_inside && child.kind == Kind::View {
+            let cut = plan_split(child, height, content_area, preceding_flow || page_has_flow);
+            let cut_inside = matches!(&cut, Cut::View { plan, .. }
+                if plan.fates.len() < child.children.len().min(child.window_end)
+                    || !plan.repeated_after.is_empty()
+                    || plan.fates.iter().any(|fate| !matches!(fate, Fate::Stays | Fate::Repeats)));
+
+            if cut_inside {
+                let emptied = matches!(&cut, Cut::View { plan, .. } if plan.keeps_nothing());
+
+                plan.fates.push(if emptied && (preceding_flow || page_has_flow) {
+                    Fate::MovesOn { rearmed: false }
+                } else {
+                    Fate::Cut(cut)
+                });
+                plan.repeated_after = repeated_from(index + 1);
+
+                return plan;
+            }
+        }
+
         plan.fates.push(Fate::Stays);
         page_has_flow = true;
     }
@@ -1082,6 +1104,15 @@ mod tests {
 
         assert_eq!(texts(&pages[0])[0], "Heading");
         assert_eq!(texts(&pages[0]).len(), 2);
+    }
+
+    #[test]
+    fn a_break_inside_a_container_that_fits_still_starts_a_page() {
+        let mut attachment = filler(50.0);
+        attachment["properties"]["break"] = json!(true);
+        let pages = pages(vec![node("view", json!({}), vec![filler(100.0), attachment])]);
+
+        assert_eq!(pages.len(), 2);
     }
 
     #[test]

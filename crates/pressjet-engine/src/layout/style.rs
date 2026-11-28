@@ -40,6 +40,16 @@ impl Length {
     pub const ZERO: Length = Length::Points(0.0);
 }
 
+/// How a view lays out its children.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Display {
+    /// A flex container, column by default: the format's own model.
+    Flex,
+    /// CSS block flow: children stack and fill the width, and adjoining vertical margins
+    /// collapse into the larger one.
+    Block,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Direction {
     Column,
@@ -124,6 +134,7 @@ impl LineHeight {
 
 #[derive(Clone, Debug)]
 pub struct Style {
+    pub display: Display,
     pub direction: Direction,
     pub wrap: Wrap,
     pub align_items: Align,
@@ -162,11 +173,16 @@ pub struct Style {
     pub line_height: Option<LineHeight>,
     pub text_align: Option<TextAlign>,
     pub opacity: Option<f32>,
+    /// The fewest lines of a paragraph left at the bottom of a page and carried to the top of
+    /// the next; inherited, 2 when no ancestor sets them.
+    pub orphans: Option<u16>,
+    pub widows: Option<u16>,
 }
 
 impl Default for Style {
     fn default() -> Self {
         Style {
+            display: Display::Flex,
             direction: Direction::Column,
             wrap: Wrap::Single,
             align_items: Align::Stretch,
@@ -202,6 +218,8 @@ impl Default for Style {
             line_height: None,
             text_align: None,
             opacity: None,
+            orphans: None,
+            widows: None,
         }
     }
 }
@@ -378,6 +396,13 @@ impl Style {
 
         match key {
             "flex" => self.apply_flex(value, container),
+            "display" => {
+                self.display = match text {
+                    Some("flex") => Display::Flex,
+                    Some("block") => Display::Block,
+                    _ => return Err("display is flex or block".into()),
+                }
+            }
             "flexDirection" => {
                 self.direction = match text {
                     Some("row") => Direction::Row,
@@ -435,6 +460,30 @@ impl Style {
             "margin" => {
                 if let Some(sides) = box_sides(value, container, true, 4) {
                     self.margin = expand(&sides);
+                }
+            }
+            "marginVertical" => {
+                if let Some(sides) = box_sides(value, container, true, 2) {
+                    self.margin[TOP] = sides[0];
+                    self.margin[BOTTOM] = *sides.get(1).unwrap_or(&sides[0]);
+                }
+            }
+            "marginHorizontal" => {
+                if let Some(sides) = box_sides(value, container, true, 2) {
+                    self.margin[RIGHT] = sides[0];
+                    self.margin[LEFT] = *sides.get(1).unwrap_or(&sides[0]);
+                }
+            }
+            "orphans" | "widows" => {
+                let count = value
+                    .as_f64()
+                    .filter(|count| count.fract() == 0.0 && (1.0..=1000.0).contains(count))
+                    .ok_or("orphans and widows are whole numbers from 1 to 1000")?;
+
+                if key == "orphans" {
+                    self.orphans = Some(count as u16);
+                } else {
+                    self.widows = Some(count as u16);
                 }
             }
             "marginTop" | "marginRight" | "marginBottom" | "marginLeft" => {
@@ -590,10 +639,18 @@ impl Style {
         self.line_height = self.line_height.or(parent.line_height);
         self.text_align = self.text_align.or(parent.text_align);
         self.opacity = self.opacity.or(parent.opacity);
+        self.orphans = self.orphans.or(parent.orphans);
+        self.widows = self.widows.or(parent.widows);
     }
 
     pub fn is_row(&self) -> bool {
-        matches!(self.direction, Direction::Row | Direction::RowReverse)
+        self.display == Display::Flex
+            && matches!(self.direction, Direction::Row | Direction::RowReverse)
+    }
+
+    /// Whether the children stack top to bottom in the order written.
+    pub fn stacks(&self) -> bool {
+        self.display == Display::Block || self.direction == Direction::Column
     }
 }
 

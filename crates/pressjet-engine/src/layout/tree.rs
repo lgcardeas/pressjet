@@ -17,7 +17,8 @@ use crate::layout::style::{Color, Container, DEFAULT_FONT_SIZE, Style, TextAlign
 use crate::layout::text::{Line, Shaped, Span};
 use crate::limits::Limits;
 
-pub(crate) const STYLE_KEYS: [&str; 49] = [
+pub(crate) const STYLE_KEYS: &[&str] = &[
+    "display",
     "flex",
     "flexDirection",
     "flexWrap",
@@ -43,6 +44,8 @@ pub(crate) const STYLE_KEYS: [&str; 49] = [
     "marginBottom",
     "marginLeft",
     "marginRight",
+    "marginVertical",
+    "marginHorizontal",
     "fontFamily",
     "fontSize",
     "fontWeight",
@@ -67,6 +70,8 @@ pub(crate) const STYLE_KEYS: [&str; 49] = [
     "objectFit",
     "objectPosition",
     "opacity",
+    "orphans",
+    "widows",
 ];
 
 const MAXIMUM_DEPTH: usize = 32;
@@ -164,9 +169,9 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
     Some(match kind {
         "document" => &["title", "author"],
         "page" => &["size", "style"],
-        "view" => &["fixed", "wrap", "break", "style", "keepTogether"],
-        "text" => &["fixed", "wrap", "break", "style", "pageNumberText"],
-        "image" => &["fixed", "wrap", "break", "style", "src"],
+        "view" => &["fixed", "wrap", "break", "style", "keepTogether", "keepWithNext"],
+        "text" => &["fixed", "wrap", "break", "style", "pageNumberText", "keepWithNext"],
+        "image" => &["fixed", "wrap", "break", "style", "src", "keepWithNext"],
         _ => return None,
     })
 }
@@ -182,7 +187,12 @@ pub struct Node {
     pub fixed: Option<bool>,
     pub wrap: bool,
     pub keep_together: bool,
+    /// No page break may fall between this node and the start of the next one in its column.
+    pub keep_with_next: bool,
     pub page_break: bool,
+    /// Set on a node that starts a page because of its `break`: its top margin is kept there, as
+    /// CSS keeps the margins after a forced break and drops them after an unforced one.
+    pub forced_start: bool,
     pub children: VecDeque<Node>,
     /// The children a pass over the remaining content laid out: the first `window_end`. The rest
     /// of a long column starts more than a page below the cut and waits for a later pass.
@@ -425,7 +435,7 @@ impl Builder<'_> {
             }
         }
 
-        for name in ["fixed", "wrap", "break", "keepTogether"] {
+        for name in ["fixed", "wrap", "break", "keepTogether", "keepWithNext"] {
             if properties.get(name).is_some_and(|value| !value.is_boolean()) {
                 return Err(self.at("expected a boolean", &format!("/properties/{name}")));
             }
@@ -505,7 +515,9 @@ impl Builder<'_> {
             // An image never splits across pages.
             wrap: kind != "image" && flag("wrap").unwrap_or(true),
             keep_together: flag("keepTogether").unwrap_or(false),
+            keep_with_next: flag("keepWithNext").unwrap_or(false),
             page_break: flag("break").unwrap_or(false),
+            forced_start: false,
             children: VecDeque::new(),
             window_end: 0,
             measured: false,

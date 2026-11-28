@@ -18,7 +18,7 @@ use std::collections::HashSet;
 use serde_json::{Map, Value, json};
 
 use crate::fonts::fonts;
-use crate::layout::style::{BOTTOM, Color, Direction, LEFT, RIGHT, TOP};
+use crate::layout::style::{BOTTOM, Color, LEFT, RIGHT, TOP};
 use crate::layout::tree::{self, Kind, Node, STYLE_KEYS};
 use crate::layout::{Laid, lay_out};
 use crate::limits::Limits;
@@ -182,9 +182,6 @@ fn nearest<'a>(key: &str, candidates: &[&'a str]) -> Option<&'a str> {
 /// What to write instead of a style key the format does not have.
 fn style_advice(key: &str) -> String {
     let known = match key {
-        "marginVertical" | "marginHorizontal" => {
-            "Use margin: \"vertical horizontal\", or marginTop, marginBottom, marginLeft and marginRight."
-        }
         "border" => "Use borderWidth: \"1 solid #dddddd\".",
         "borderTop" | "borderTopStyle" => "Use borderTopWidth and borderTopColor.",
         "borderBottom" | "borderBottomStyle" => "Use borderBottomWidth and borderBottomColor.",
@@ -206,9 +203,7 @@ fn style_advice(key: &str) -> String {
             "Underlines are not drawn. Wrap the text in a view with borderBottomWidth."
         }
         "textTransform" => "Write the text in the case you need.",
-        "display" => {
-            "Every view is a flex container. Remove display; to hide a node, leave it out."
-        }
+        "visibility" => "To hide a node, leave it out.",
         "overflow" | "textOverflow" => "Nothing is clipped. Size the content so it fits.",
         "zIndex" => "Nodes are painted in the order written; write the one on top last.",
         "verticalAlign" | "textAlignVertical" => {
@@ -221,7 +216,7 @@ fn style_advice(key: &str) -> String {
         "boxShadow" | "transform" | "aspectRatio" | "filter" | "backgroundImage" => {
             "The format has no such style. Remove it."
         }
-        "fixed" | "wrap" | "break" | "keepTogether" | "pageNumberText" | "src" => {
+        "fixed" | "wrap" | "break" | "keepTogether" | "keepWithNext" | "pageNumberText" | "src" => {
             "It is a property, not a style: move it out of \"style\", beside it in \"properties\"."
         }
         "size" | "orientation" => {
@@ -234,7 +229,7 @@ fn style_advice(key: &str) -> String {
         return known.to_owned();
     }
 
-    match nearest(key, &STYLE_KEYS) {
+    match nearest(key, STYLE_KEYS) {
         Some(candidate) => format!("Did you mean \"{candidate}\"?"),
         None => "Remove it. The supported style keys are listed by `pressjet guide`.".to_owned(),
     }
@@ -275,8 +270,8 @@ fn kind_advice(kind: &str) -> String {
 /// What to do with a key written beside `type`, `properties` and `children`.
 fn node_key_advice(key: &str) -> String {
     let known = match key {
-        "style" | "fixed" | "wrap" | "break" | "keepTogether" | "src" | "size" | "title"
-        | "author" | "pageNumberText" => "Move it inside \"properties\".",
+        "style" | "fixed" | "wrap" | "break" | "keepTogether" | "keepWithNext" | "src" | "size"
+        | "title" | "author" | "pageNumberText" => "Move it inside \"properties\".",
         "props" | "attributes" | "attrs" | "property" => "Rename it to \"properties\".",
         "content" | "text" | "value" | "child" | "items" => "Put it in the \"children\" array.",
         "kind" | "name" | "tag" | "node" => "Rename it to \"type\".",
@@ -326,6 +321,7 @@ fn property_advice(key: &str, kind: &str, allowed: &[&str]) -> String {
 /// The values a keyword style accepts; any other is ignored when rendering.
 fn keywords(key: &str) -> Option<&'static [&'static str]> {
     Some(match key {
+        "display" => &["flex", "block"],
         "flexDirection" => &["column", "row", "column-reverse", "row-reverse"],
         "flexWrap" => &["nowrap", "wrap", "wrap-reverse"],
         "justifyContent" => {
@@ -870,7 +866,7 @@ fn closing_text(node: &Node) -> Option<&Node> {
         Kind::Text => Some(node),
         Kind::Image => None,
         Kind::Page | Kind::View => {
-            if matches!(node.style.direction, Direction::Row | Direction::RowReverse) {
+            if node.style.is_row() {
                 return None;
             }
 
@@ -1091,11 +1087,7 @@ mod tests {
     #[test]
     fn every_unknown_key_is_reported_at_once_with_its_replacement() {
         let mut layout = document(vec![
-            node(
-                "view",
-                json!({ "style": { "marginVertical": 4, "flexDirecton": "row" } }),
-                vec![],
-            ),
+            node("view", json!({ "style": { "flexGrow": 1, "flexDirecton": "row" } }), vec![]),
             node("table", json!({}), vec![]),
             json!({ "type": "text", "style": {}, "children": ["x"] }),
         ]);
@@ -1116,7 +1108,7 @@ mod tests {
             findings(&report),
             [
                 ("invalid_document", "/children/0/properties"),
-                ("invalid_document", "/children/0/children/0/properties/style/marginVertical"),
+                ("invalid_document", "/children/0/children/0/properties/style/flexGrow"),
                 ("invalid_document", "/children/0/children/0/properties/style/flexDirecton"),
                 ("invalid_document", "/children/0/children/1/type"),
                 ("invalid_document", "/children/0/children/2"),
@@ -1125,7 +1117,7 @@ mod tests {
             .map(|(code, pointer)| (code.to_owned(), pointer.to_owned()))
         );
         assert!(fixes[0].contains("portrait"));
-        assert!(fixes[1].contains("margin:"));
+        assert!(fixes[1].contains("flex:"));
         assert!(fixes[2].contains("\"flexDirection\""));
         assert!(fixes[3].contains("Build tables from views"));
         assert!(fixes[4].contains("inside \"properties\""));

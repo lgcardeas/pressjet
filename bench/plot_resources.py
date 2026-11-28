@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+import math
 from pathlib import Path
 from statistics import median
 
@@ -13,7 +14,8 @@ from matplotlib.colors import LogNorm, Normalize
 
 
 NAMES = {
-    "pressjet": "Pressjet", "gotenberg": "Gotenberg", "browserless": "Browserless",
+    "pressjet": "Pressjet JSON", "pressjet-html": "Pressjet HTML", "gotenberg": "Gotenberg", "browserless": "Browserless",
+    "pressjet-html-reference": "Pressjet HTML (reference)",
     "weasyprint": "WeasyPrint", "react-pdf": "react-pdf",
 }
 
@@ -31,6 +33,7 @@ def summarize(path):
 
         summary.append({
             "engine": engine, "rows": size, "samples": len(rows),
+            "p95_latency_ms": sorted(float(r["latency_ms"]) for r in rows)[math.ceil(.95 * len(rows)) - 1],
             "median_latency_ms": middle("latency_ms"), "median_cpu_ms": middle("cpu_ms"),
             "median_cpu_pct_one_core": middle("cpu_pct_one_core"),
             "median_ram_before_mib": middle("ram_before_mib"),
@@ -44,6 +47,7 @@ def summarize(path):
 def plot(summary, target):
     lookup = {(r["engine"], r["rows"]): r for r in summary}
     sizes = sorted({r["rows"] for r in summary})
+    engines = [name for name in NAMES if (name, sizes[0]) in lookup]
     panels = [
         ("median_latency_ms", "HTTP latency · ms", "Blues", True),
         ("median_cpu_ms", "CPU time per PDF · ms", "Purples", True),
@@ -52,14 +56,14 @@ def plot(summary, target):
     ]
     fig, axes = plt.subplots(2, 2, figsize=(11.8, 6.8))
     for ax, (field, title, palette, logarithmic) in zip(axes.flat, panels):
-        data = [[lookup[name, size][field] for size in sizes] for name in NAMES]
+        data = [[lookup[name, size][field] for size in sizes] for name in engines]
         top = max(max(row) for row in data)
         norm = LogNorm(min(min(row) for row in data), top) if logarithmic else Normalize(0, top)
         cmap = plt.get_cmap(palette)
         ax.imshow(data, cmap=cmap, norm=norm, aspect="auto")
         ax.set_title(title, loc="left", fontweight="bold", fontsize=12, pad=8)
         ax.set_xticks(range(len(sizes)), [f"{size:,} rows" if size != 1 else "1 row" for size in sizes])
-        ax.set_yticks(range(len(NAMES)), list(NAMES.values()))
+        ax.set_yticks(range(len(engines)), [NAMES[name] for name in engines])
         ax.tick_params(length=0, pad=5)
         for spine in ax.spines.values():
             spine.set_visible(False)
@@ -69,7 +73,9 @@ def plot(summary, target):
                 dark = 0.21 * red + 0.72 * green + 0.07 * blue < 0.53
                 ax.text(j, i, f"{value:,.1f}", ha="center", va="center",
                         color="white" if dark else "#152027", fontsize=11)
-    fig.subplots_adjust(left=.11, right=.99, top=.85, bottom=.10, wspace=.33, hspace=.50)
+    has_reference = "pressjet-html-reference" in engines
+    fig.subplots_adjust(left=.18 if has_reference else .13, right=.99, top=.85,
+                        bottom=.10, wspace=.62 if has_reference else .33, hspace=.50)
     fig.suptitle("Invoice rendering under a 1 CPU / 1 GiB limit", x=.015, y=.98,
                  ha="left", fontsize=19, fontweight="bold")
     fig.text(.015, .91, "Warm sequential requests  |  Cell values are medians across measured requests.", fontsize=11)

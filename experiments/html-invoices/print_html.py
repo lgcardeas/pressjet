@@ -104,83 +104,96 @@ def collapsed_lines(table):
                 yield node("view", {**position(*rect), "backgroundColor": color(c)})
 
 
-def page_nodes(page, assets, budget):
+def paint_box(b, page, assets, budget, children, collapsed):
+    if isinstance(b, boxes.TableBox) and b.style["border_collapse"] == "collapse":
+        collapsed.extend(collapsed_lines(b))
+    if b.style["visibility"] != "visible":
+        return
+    if isinstance(b, boxes.TextBox):
+        size = b.style["font_size"]
+        if size <= 0 or not b.text.strip():
+            return
+        if b.style["direction"] != "ltr" or b.style["font_style"] != "normal":
+            raise ProfileError("unsupported text direction or font style")
+        # The three native metric-compatible families use a 0.9 em ascent. Give
+        # a pre-broken run room to absorb shaping/rounding differences.
+        style = position(
+            b.position_x,
+            b.position_y + b.baseline - 0.9 * size,
+            min(page.width * 2, b.width + size * 2),
+            b.height + size,
+        )
+        style.update(
+            fontFamily=native_font(tuple(b.style["font_family"])),
+            fontSize=pt(size),
+            fontWeight=b.style["font_weight"],
+            color=color(b.style["color"]),
+        )
+        spacing = b.style["letter_spacing"]
+        if isinstance(spacing, (int, float)):
+            style["letterSpacing"] = pt(spacing)
+        children.append(node("text", style, [b.text]))
+    elif isinstance(b, boxes.ReplacedBox):
+        key = urljoin(BASE, b.element.get("src", ""))
+        if key not in assets.images:
+            raise ProfileError("unsupported generated image")
+        data = assets.images[key][0]
+        budget["images"] += len(data)
+        if budget["images"] > 4_000_000:
+            raise ProfileError("page image budget exceeded")
+        children.append(
+            node(
+                "image",
+                position(b.content_box_x(), b.content_box_y(), b.width, b.height),
+                src=base64.b64encode(data).decode("ascii"),
+            )
+        )
+    elif not isinstance(b, (boxes.TextBox, boxes.LineBox)):
+        style = position(
+            b.border_box_x(), b.border_box_y(), b.border_width(), b.border_height()
+        )
+        bg = b.style["background_color"]
+        if bg == "currentcolor":
+            bg = b.style["color"]
+        if bg.alpha:
+            style["backgroundColor"] = color(bg)
+        if "backgroundColor" in style:
+            children.append(node("view", style))
+        x, y, w, h = b.border_box_x(), b.border_box_y(), b.border_width(), b.border_height()
+        for side in ("top", "bottom", "left", "right"):
+            width = getattr(b, f"border_{side}_width")
+            kind = b.style[f"border_{side}_style"]
+            if width and kind not in {"solid", "hidden", "none"}:
+                raise ProfileError("only solid borders can be painted")
+            if width and kind == "solid":
+                c = b.style[f"border_{side}_color"]
+                edge = {
+                    "top": (x, y, w, width),
+                    "bottom": (x, y + h - width, w, width),
+                    "left": (x, y, width, h),
+                    "right": (x + w - width, y, width, h),
+                }[side]
+                fill = position(*edge)
+                fill["backgroundColor"] = color(b.style["color"] if c == "currentcolor" else c)
+                children.append(node("view", fill))
+
+
+def page_nodes(page, assets, budget, fragments):
     children = []
     collapsed = []
-    for index, b in enumerate(page._page_box.descendants()):
-        if index > 12000 or len(children) > 6000:
-            raise ProfileError("page box budget exceeded")
-        if isinstance(b, boxes.TableBox) and b.style["border_collapse"] == "collapse":
-            collapsed.extend(collapsed_lines(b))
-        if b.style["visibility"] != "visible":
-            continue
-        if isinstance(b, boxes.TextBox):
-            size = b.style["font_size"]
-            if size <= 0 or not b.text.strip():
-                continue
-            if b.style["direction"] != "ltr" or b.style["font_style"] != "normal":
-                raise ProfileError("unsupported text direction or font style")
-            # The three native metric-compatible families use a 0.9 em ascent. Give
-            # a pre-broken run room to absorb shaping/rounding differences.
-            style = position(
-                b.position_x,
-                b.position_y + b.baseline - 0.9 * size,
-                min(page.width * 2, b.width + size * 2),
-                b.height + size,
-            )
-            style.update(
-                fontFamily=native_font(tuple(b.style["font_family"])),
-                fontSize=pt(size),
-                fontWeight=b.style["font_weight"],
-                color=color(b.style["color"]),
-            )
-            spacing = b.style["letter_spacing"]
-            if isinstance(spacing, (int, float)):
-                style["letterSpacing"] = pt(spacing)
-            children.append(node("text", style, [b.text]))
-        elif isinstance(b, boxes.ReplacedBox):
-            key = urljoin(BASE, b.element.get("src", ""))
-            if key not in assets.images:
-                raise ProfileError("unsupported generated image")
-            data = assets.images[key][0]
-            budget["images"] += len(data)
-            if budget["images"] > 4_000_000:
-                raise ProfileError("page image budget exceeded")
-            children.append(
-                node(
-                    "image",
-                    position(b.content_box_x(), b.content_box_y(), b.width, b.height),
-                    src=base64.b64encode(data).decode("ascii"),
-                )
-            )
-        elif not isinstance(b, (boxes.TextBox, boxes.LineBox)):
-            style = position(
-                b.border_box_x(), b.border_box_y(), b.border_width(), b.border_height()
-            )
-            bg = b.style["background_color"]
-            if bg == "currentcolor":
-                bg = b.style["color"]
-            if bg.alpha:
-                style["backgroundColor"] = color(bg)
-            if "backgroundColor" in style:
-                children.append(node("view", style))
-            x, y, w, h = b.border_box_x(), b.border_box_y(), b.border_width(), b.border_height()
-            for side in ("top", "bottom", "left", "right"):
-                width = getattr(b, f"border_{side}_width")
-                kind = b.style[f"border_{side}_style"]
-                if width and kind not in {"solid", "hidden", "none"}:
-                    raise ProfileError("only solid borders can be painted")
-                if width and kind == "solid":
-                    c = b.style[f"border_{side}_color"]
-                    edge = {
-                        "top": (x, y, w, width),
-                        "bottom": (x, y + h - width, w, width),
-                        "left": (x, y, width, h),
-                        "right": (x + w - width, y, width, h),
-                    }[side]
-                    fill = position(*edge)
-                    fill["backgroundColor"] = color(b.style["color"] if c == "currentcolor" else c)
-                    children.append(node("view", fill))
+    count = 0
+    for box in page._page_box.descendants():
+        fragment = fragments.get(box.element)
+        if fragment:
+            count += fragment.box_count
+            if count > 12001 or len(children) + fragment.node_count > 6000:
+                raise ProfileError("page box budget exceeded")
+            children.extend(fragment.paint(box.position_y, page))
+        else:
+            count += 1
+            if count > 12001 or len(children) > 6000:
+                raise ProfileError("page box budget exceeded")
+            paint_box(box, page, assets, budget, children, collapsed)
     size = next(
         (
             n
@@ -239,13 +252,17 @@ def layout_html(
     pixel_limit=4_000_000,
     node_limit=12000,
     font=None,
+    row_renderer=None,
+    print_parser=None,
 ):
     check_size(data, byte_limit, opener_limit)
     if len(stylesheets) > 8 or sum(len(s.encode()) for s in stylesheets) > MAX_BYTES:
         raise ProfileError("attached stylesheet budget exceeded")
     assets = Assets(images or {}, omissions, pixel_limit)
     warnings = set()
-    doc = HTML(file_obj=io.BytesIO(data), encoding="utf-8", base_url=BASE, url_fetcher=assets)
+    doc = print_parser(data, BASE, assets) if print_parser else None
+    if doc is None:
+        doc = HTML(file_obj=io.BytesIO(data), encoding="utf-8", base_url=BASE, url_fetcher=assets)
     inspect_tree(doc.etree_element, assets, warnings, cell_limit)
     if sum(1 for _ in doc.etree_element.iter()) > node_limit:
         raise ProfileError("document node budget exceeded")
@@ -256,7 +273,12 @@ def layout_html(
             styles.append(CSS(string=source, base_url=BASE, url_fetcher=assets))
         if font is not None:
             styles.append(CSS(string=f'html {{font-family:"{font}"}}'))
-        layout = doc.render(stylesheets=styles)
+        native = row_renderer(doc, styles) if row_renderer and not warnings else None
+        if native is None:
+            layout = doc.render(stylesheets=styles)
+        else:
+            layout, fragments = native
+            layout.pressjet_fragments = fragments
     if len(layout.pages) > page_limit:
         raise ProfileError("page budget exceeded")
     return doc, layout, assets, warnings
@@ -269,7 +291,8 @@ def compile_html(data, stylesheets=(), images=None, omissions=(), **limits):
 
 def document_tree(doc, layout, assets):
     budget = {"nodes": 0, "images": 0}
-    pages = [page_nodes(page, assets, budget) for page in layout.pages]
+    fragments = getattr(layout, "pressjet_fragments", {})
+    pages = [page_nodes(page, assets, budget, fragments) for page in layout.pages]
     title = doc.etree_element.findtext("head/title")
     tree = {"type": "document", "properties": {"title": title} if title else {}, "children": pages}
     return tree

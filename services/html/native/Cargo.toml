@@ -1,0 +1,17 @@
+[package]
+name = "pressjet-html-layout"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.92"
+publish = false
+license = "FSL-1.1-ALv2"
+
+[workspace]
+
+[lib]
+name = "pressjet_html_layout"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+html5ever = "0.40"
+pyo3 = { version = "0.30", features = ["abi3-py310", "extension-module"] }

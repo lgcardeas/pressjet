@@ -4,7 +4,7 @@
 with flexbox; Pressjet lays it out, paginates it and writes the PDF in milliseconds. Run it
 yourself as one small container, and call it from any language.
 
-On our 500-item native invoice benchmark, Pressjet took **85 ms**, Gotenberg **520 ms**, Browserless **1.04 s**, WeasyPrint **2.33 s** and react-pdf **3.02 s**. Each renderer used its supported input format. The public HTML endpoint has separate measurements below. [Benchmarks, resource use and reproduction](#benchmarks)
+Compare Pressjet’s native JSON and public HTML endpoints with Gotenberg, Browserless, WeasyPrint and react-pdf on the same invoice workload. [Timings, CPU, RAM and reproduction](#benchmarks)
 
 ## Why Pressjet
 
@@ -79,7 +79,7 @@ curl -s http://localhost:8080/v1/generate \
 
 ### Print an existing HTML invoice
 
-Enable the optional HTML service and call `await pressjet.html(populatedHtml)`. It supports print CSS, tables with repeated headers, attached logos, deployment-installed fonts and a PDF/UA-1 profile. The native JSON API continues to run in a single Rust container. [Deployment, supported inputs and examples](docs/self-hosting.md#print-existing-html-invoices)
+Enable the optional HTML service and call `await pressjet.html(populatedHtml)`. Repeated invoice rows can use Rust layout automatically. The service also supports print CSS, tables with repeated headers, attached logos, deployment-installed fonts and a PDF/UA-1 profile. The native JSON API continues to run in a single Rust container. [Deployment, supported inputs and examples](docs/self-hosting.md#print-existing-html-invoices)
 
 ## SDKs
 
@@ -138,6 +138,30 @@ including rate limits, signing certificates, metrics, scaling and the security m
 file and a Kubernetes manifest are in [deploy/](deploy).
 
 ## Benchmarks
+
+### Native JSON, HTML row layout and competing renderers
+
+Each renderer produced a **17-page invoice with 500 line items**. The table shows median HTTP latency, CPU time and sampled peak memory from 21 warm, sequential requests, plus the observed p95 latency. All engines shared one logical CPU and each deployment had a 1 GiB budget. Pressjet HTML measurements include the API and its isolated worker.
+
+| Renderer | Median (ms) | p95 (ms) | CPU (ms) | Peak RAM (MiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Pressjet JSON | 39.91 | 65.12 | 38.34 | 18.80 |
+| Pressjet HTML | 236.93 | 349.09 | 233.40 | 81.81 |
+| Gotenberg | 390.32 | 540.57 | 388.95 | 280.92 |
+| Browserless | 690.88 | 885.59 | 681.10 | 658.44 |
+| Pressjet HTML (reference) | 2,022.92 | 2,689.90 | 1,998.05 | 117.45 |
+| react-pdf | 2,113.62 | 3,371.15 | 2,037.53 | 129.96 |
+| WeasyPrint | 2,231.05 | 2,643.47 | 2,161.69 | 84.45 |
+
+On this Flexbox invoice the Rust row layout reduced median Pressjet HTML latency by **88.3%**. The two HTML configurations received identical source and produced **byte-identical PDFs in all 66 paired requests** across the three sizes, including warm-ups. Poppler checked every invoice item, amount, total and page footer across all seven paths.
+
+The native JSON endpoint uses Pressjet’s document tree. The HTML endpoint automatically selects the row engine when it can verify the CSS and text geometry. Tables, PDF/UA and branded documents keep their full print path.
+
+![Median HTTP latency, CPU time, CPU utilization and peak RAM for seven rendering paths at 1, 100 and 500 invoice items](bench/results/native-html-rows.png)
+
+[Raw measurements](bench/results/native-html-rows.csv) · [Medians and p95](bench/results/native-html-rows-summary.csv) · [Reproduce this run](bench/competitors/README.md#measure-the-rust-html-row-engine) · [Earlier six-way comparison](bench/competitors/README.md#compare-native-json-and-public-html-with-the-other-renderers)
+
+### Earlier five-renderer run
 
 Five renderers generated the same synthetic invoices with 1, 100 and 500 line items. The table shows the **500-item invoice (17 pages)** from the instrumented run on November 27, 2026. Each container had 1 CPU and 1 GiB of RAM. Timing started after warm-up, with one client and seven sequential requests per renderer and size.
 

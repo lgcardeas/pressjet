@@ -17,25 +17,28 @@ def container_group(container):
 
 
 class Sample:
-    def __init__(self, directory):
-        self.cpu = directory / "cpu.stat"
-        self.memory = directory / "memory.current"
+    def __init__(self, directory, *additional):
+        self.cpu = [entry / "cpu.stat" for entry in (directory, *additional)]
+        self.memory = [entry / "memory.current" for entry in (directory, *additional)]
         self.stop = threading.Event()
         self.thread = threading.Thread(target=self._poll)
         self.error = None
 
     def _cpu_us(self):
-        return int(dict(line.split() for line in self.cpu.read_text().splitlines())["usage_usec"])
+        return sum(int(dict(line.split() for line in path.read_text().splitlines())["usage_usec"]) for path in self.cpu)
+
+    def _memory_bytes(self):
+        return sum(int(path.read_text()) for path in self.memory)
 
     def _poll(self):
         try:
             while not self.stop.wait(0.005):
-                self.peak = max(self.peak, int(self.memory.read_text()))
+                self.peak = max(self.peak, self._memory_bytes())
         except OSError as error:
             self.error = error
 
     def __enter__(self):
-        self.baseline = self.peak = int(self.memory.read_text())
+        self.baseline = self.peak = self._memory_bytes()
         self.thread.start()
         self.start_cpu = self._cpu_us()
         self.start_ns = time.perf_counter_ns()
@@ -45,7 +48,7 @@ class Sample:
         try:
             self.elapsed_ms = (time.perf_counter_ns() - self.start_ns) / 1e6
             self.cpu_ms = (self._cpu_us() - self.start_cpu) / 1000
-            end_memory = int(self.memory.read_text())
+            end_memory = self._memory_bytes()
         finally:
             self.stop.set()
             self.thread.join()

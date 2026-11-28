@@ -1,0 +1,66 @@
+{
+  "date": "2026-11-28",
+  "host": "Linux x86-64, Intel Core i7-1265U",
+  "logical_cpus": 1,
+  "memory_limit_mib_per_engine": 1024,
+  "warmups_per_engine": 1,
+  "measured_requests_per_engine": 7,
+  "pressjet": "0.1.0-beta.1",
+  "gotenberg": "9.10.3",
+  "metric": "HTTP round trip including PDF download (curl time_total)",
+  "validation": "Equivalent extracted text, ordered table records, page counters and a chart per page.",
+  "pages": {
+    "20": {
+      "Pressjet JSON": {
+        "samples_ms": [
+          23.499,
+          25.337,
+          25.204,
+          23.003,
+          26.222,
+          25.745,
+          25.223
+        ],
+        "median_ms": 25.223
+      },
+      "Gotenberg HTML": {
+        "samples_ms": [
+          287.824,
+          323.959,
+          290.909,
+          289.038,
+          291.641,
+          296.042,
+          377.201
+        ],
+        "median_ms": 291.641
+      }
+    },
+    "200": {
+      "Pressjet JSON": {
+        "samples_ms": [
+          234.759,
+          228.283,
+          243.519,
+          242.495,
+          249.757,
+          267.992,
+          275.136
+        ],
+        "median_ms": 243.519
+      },
+      "Gotenberg HTML": {
+        "samples_ms": [
+          895.478,
+          917.681,
+          968.268,
+          1171.71,
+          1018.097,
+          940.934,
+          1051.557
+        ],
+        "median_ms": 968.268
+      }
+    }
+  }
+}

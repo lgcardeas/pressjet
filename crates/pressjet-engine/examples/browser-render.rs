@@ -9,7 +9,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if request.len() > 2_097_152 {
         return Err("Playground request exceeds 2 MiB".into());
     }
-    let pdf = run(Operation::Generate, &request, &Limits::default(), None)?;
+    // The 200-page operations sample uses a table and chart on every page.
+    let limits = Limits { maximum_nodes: 20_000, ..Limits::default() };
+    let pdf = run(Operation::Generate, &request, &limits, None)?;
     io::stdout().write_all(&pdf)?;
     Ok(())
 }

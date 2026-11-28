@@ -5,7 +5,8 @@
       "layout": {
         "type": "document",
         "properties": {
-          "title": "Invoice 1042"
+          "title": "Invoice INV-1042",
+          "author": "North Quay Supply"
         },
         "children": [
           {
@@ -13,54 +14,1585 @@
             "properties": {
               "size": "A4",
               "style": {
-                "padding": 44,
-                "fontFamily": "Helvetica",
-                "color": "#203932"
+                "padding": 38,
+                "fontFamily": "Helvetica"
               }
             },
             "children": [
               {
-                "type": "text",
+                "type": "view",
                 "properties": {
                   "style": {
-                    "fontSize": 12,
-                    "fontWeight": "bold",
-                    "color": "#aa371f",
-                    "marginBottom": 24
+                    "flexDirection": "row",
+                    "justifyContent": "space-between",
+                    "marginBottom": 17
                   }
                 },
-                "children": ["PRESSJET  /  PRINT STUDIO"]
+                "children": [
+                  {
+                    "type": "view",
+                    "properties": {
+                      "style": {}
+                    },
+                    "children": [
+                      {
+                        "type": "text",
+                        "properties": {
+                          "style": {
+                            "fontSize": 31,
+                            "color": "#202020",
+                            "fontWeight": "bold",
+                            "marginBottom": 5
+                          }
+                        },
+                        "children": [
+                          "INVOICE"
+                        ]
+                      },
+                      {
+                        "type": "text",
+                        "properties": {
+                          "style": {
+                            "fontSize": 13,
+                            "color": "#595959"
+                          }
+                        },
+                        "children": [
+                          "INV-1042"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "view",
+                    "properties": {
+                      "style": {}
+                    },
+                    "children": [
+                      {
+                        "type": "text",
+                        "properties": {
+                          "style": {
+                            "fontSize": 15,
+                            "color": "#202020",
+                            "fontWeight": "bold",
+                            "textAlign": "right",
+                            "marginTop": 4
+                          }
+                        },
+                        "children": [
+                          "North Quay Supply"
+                        ]
+                      },
+                      {
+                        "type": "text",
+                        "properties": {
+                          "style": {
+                            "fontSize": 10,
+                            "color": "#595959",
+                            "textAlign": "right",
+                            "marginTop": 6
+                          }
+                        },
+                        "children": [
+                          "billing@northquay.example"
+                        ]
+                      }
+                    ]
+                  }
+                ]
               },
               {
-                "type": "text",
+                "type": "view",
                 "properties": {
                   "style": {
-                    "fontSize": 32,
-                    "fontWeight": "bold",
+                    "borderTopWidth": 1,
+                    "borderTopColor": "#dedede",
+                    "marginBottom": 14
+                  }
+                },
+                "children": []
+              },
+              {
+                "type": "view",
+                "properties": {
+                  "style": {
+                    "flexDirection": "row",
+                    "marginBottom": 15
+                  }
+                },
+                "children": [
+                  {
+                    "type": "view",
+                    "properties": {
+                      "style": {
+                        "width": 235
+                      }
+                    },
+                    "children": [
+                      {
+                        "type": "text",
+                        "properties": {
+                          "style": {
+                            "fontSize": 8,
+                            "color": "#595959",
+                            "fontWeight": "bold",
+                            "marginBottom": 5
+                          }
+                        },
+                        "children": [
+                          "BILL FROM"
+                        ]
+                      },
+                      {
+                        "type": "text",
+                        "properties": {
+                          "style": {
+                            "fontSize": 12,
+                            "color": "#202020",
+                            "fontWeight": "bold",
+                            "marginBottom": 3
+                          }
+                        },
+                        "children": [
+                          "North Quay Supply"
+                        ]
+                      },
+                      {
+                        "type": "text",
+                        "properties": {
+                          "style": {
+                            "fontSize": 10,
+                            "color": "#595959",
+                            "marginBottom": 2
+                          }
+                        },
+                        "children": [
+                          "18 Foundry Lane"
+                        ]
+                      },
+                      {
+                        "type": "text",
+                        "properties": {
+                          "style": {
+                            "fontSize": 10,
+                            "color": "#595959",
+                            "marginBottom": 2
+                          }
+                        },
+                        "children": [
+                          "Portland, OR 97209"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "view",
+                    "properties": {
+                      "style": {
+                        "width": 235
+                      }
+                    },
+                    "children": [
+                      {
+                        "type": "text",
+                        "properties": {
+                          "style": {
+                            "fontSize": 8,
+                            "color": "#595959",
+                            "fontWeight": "bold",
+                            "marginBottom": 5
+                          }
+                        },
+                        "children": [
+                          "BILL TO"
+                        ]
+                      },
+                      {
+                        "type": "text",
+                        "properties": {
+                          "style": {
+                            "fontSize": 12,
+                            "color": "#202020",
+                            "fontWeight": "bold",
+                            "marginBottom": 3
+                          }
+                        },
+                        "children": [
+                          "Marin Workshop"
+                        ]
+                      },
+                      {
+                        "type": "text",
+                        "properties": {
+                          "style": {
+                            "fontSize": 10,
+                            "color": "#595959",
+                            "marginBottom": 2
+                          }
+                        },
+                        "children": [
+                          "240 Channel Street, Suite 300"
+                        ]
+                      },
+                      {
+                        "type": "text",
+                        "properties": {
+                          "style": {
+                            "fontSize": 10,
+                            "color": "#595959",
+                            "marginBottom": 2
+                          }
+                        },
+                        "children": [
+                          "San Francisco, CA 94158"
+                        ]
+                      },
+                      {
+                        "type": "text",
+                        "properties": {
+                          "style": {
+                            "fontSize": 10,
+                            "color": "#595959",
+                            "marginBottom": 2
+                          }
+                        },
+                        "children": [
+                          "Attn: Accounts Payable"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "view",
+                "properties": {
+                  "style": {
+                    "flexDirection": "row",
+                    "padding": 10,
+                    "backgroundColor": "#f4f4f4",
                     "marginBottom": 20
                   }
                 },
-                "children": ["Invoice 1042"]
+                "children": [
+                  {
+                    "type": "view",
+                    "properties": {
+                      "style": {
+                        "width": 135
+                      }
+                    },
+                    "children": [
+                      {
+                        "type": "text",
+                        "properties": {
+                          "style": {
+                            "fontSize": 8,
+                            "color": "#595959",
+                            "fontWeight": "bold",
+                            "marginBottom": 4
+                          }
+                        },
+                        "children": [
+                          "ISSUED"
+                        ]
+                      },
+                      {
+                        "type": "text",
+                        "properties": {
+                          "style": {
+                            "fontSize": 11,
+                            "color": "#202020",
+                            "fontWeight": "bold"
+                          }
+                        },
+                        "children": [
+                          "28 Nov 2026"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "view",
+                    "properties": {
+                      "style": {
+                        "width": 132
+                      }
+                    },
+                    "children": [
+                      {
+                        "type": "text",
+                        "properties": {
+                          "style": {
+                            "fontSize": 8,
+                            "color": "#595959",
+                            "fontWeight": "bold",
+                            "marginBottom": 4
+                          }
+                        },
+                        "children": [
+                          "DUE DATE"
+                        ]
+                      },
+                      {
+                        "type": "text",
+                        "properties": {
+                          "style": {
+                            "fontSize": 11,
+                            "color": "#202020",
+                            "fontWeight": "bold"
+                          }
+                        },
+                        "children": [
+                          "28 Dec 2026"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "view",
+                    "properties": {
+                      "style": {
+                        "width": 145
+                      }
+                    },
+                    "children": [
+                      {
+                        "type": "text",
+                        "properties": {
+                          "style": {
+                            "fontSize": 8,
+                            "color": "#595959",
+                            "fontWeight": "bold",
+                            "marginBottom": 4
+                          }
+                        },
+                        "children": [
+                          "PURCHASE ORDER"
+                        ]
+                      },
+                      {
+                        "type": "text",
+                        "properties": {
+                          "style": {
+                            "fontSize": 11,
+                            "color": "#202020",
+                            "fontWeight": "bold"
+                          }
+                        },
+                        "children": [
+                          "PO-56018"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "view",
+                    "properties": {
+                      "style": {}
+                    },
+                    "children": [
+                      {
+                        "type": "text",
+                        "properties": {
+                          "style": {
+                            "fontSize": 8,
+                            "color": "#595959",
+                            "fontWeight": "bold",
+                            "marginBottom": 4
+                          }
+                        },
+                        "children": [
+                          "CURRENCY"
+                        ]
+                      },
+                      {
+                        "type": "text",
+                        "properties": {
+                          "style": {
+                            "fontSize": 11,
+                            "color": "#202020",
+                            "fontWeight": "bold"
+                          }
+                        },
+                        "children": [
+                          "USD"
+                        ]
+                      }
+                    ]
+                  }
+                ]
               },
               {
-                "type": "text",
+                "type": "view",
                 "properties": {
                   "style": {
-                    "fontSize": 15,
-                    "marginBottom": 6
+                    "flexDirection": "row",
+                    "padding": 7,
+                    "backgroundColor": "#202020",
+                    "borderBottomWidth": 0.5,
+                    "borderBottomColor": "#dedede"
                   }
                 },
-                "children": ["Four press proofs"]
+                "children": [
+                  {
+                    "type": "text",
+                    "properties": {
+                      "style": {
+                        "fontSize": 8.5,
+                        "color": "#ffffff",
+                        "width": 79,
+                        "textAlign": "left",
+                        "fontWeight": "bold"
+                      }
+                    },
+                    "children": [
+                      "ITEM"
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "properties": {
+                      "style": {
+                        "fontSize": 8.5,
+                        "color": "#ffffff",
+                        "width": 238,
+                        "textAlign": "left",
+                        "fontWeight": "bold"
+                      }
+                    },
+                    "children": [
+                      "DESCRIPTION"
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "properties": {
+                      "style": {
+                        "fontSize": 8.5,
+                        "color": "#ffffff",
+                        "width": 44,
+                        "textAlign": "right",
+                        "fontWeight": "bold"
+                      }
+                    },
+                    "children": [
+                      "QTY"
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "properties": {
+                      "style": {
+                        "fontSize": 8.5,
+                        "color": "#ffffff",
+                        "width": 75,
+                        "textAlign": "right",
+                        "fontWeight": "bold"
+                      }
+                    },
+                    "children": [
+                      "UNIT PRICE"
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "properties": {
+                      "style": {
+                        "fontSize": 8.5,
+                        "color": "#ffffff",
+                        "width": 77,
+                        "textAlign": "right",
+                        "fontWeight": "bold"
+                      }
+                    },
+                    "children": [
+                      "AMOUNT"
+                    ]
+                  }
+                ]
               },
               {
-                "type": "text",
+                "type": "view",
                 "properties": {
                   "style": {
-                    "fontSize": 15,
-                    "fontWeight": "bold"
+                    "flexDirection": "row",
+                    "padding": 7,
+                    "backgroundColor": "#ffffff",
+                    "borderBottomWidth": 0.5,
+                    "borderBottomColor": "#dedede"
                   }
                 },
-                "children": ["Total due: USD 128.00"]
+                "children": [
+                  {
+                    "type": "text",
+                    "properties": {
+                      "style": {
+                        "fontSize": 9.5,
+                        "color": "#202020",
+                        "width": 79,
+                        "textAlign": "left",
+                        "fontWeight": "normal"
+                      }
+                    },
+                    "children": [
+                      "DS-410"
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "properties": {
+                      "style": {
+                        "fontSize": 9.5,
+                        "color": "#202020",
+                        "width": 238,
+                        "textAlign": "left",
+                        "fontWeight": "normal"
+                      }
+                    },
+                    "children": [
+                      "Display stands · birch"
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "properties": {
+                      "style": {
+                        "fontSize": 9.5,
+                        "color": "#202020",
+                        "width": 44,
+                        "textAlign": "right",
+                        "fontWeight": "normal"
+                      }
+                    },
+                    "children": [
+                      "12"
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "properties": {
+                      "style": {
+                        "fontSize": 9.5,
+                        "color": "#202020",
+                        "width": 75,
+                        "textAlign": "right",
+                        "fontWeight": "normal"
+                      }
+                    },
+                    "children": [
+                      "$124.00"
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "properties": {
+                      "style": {
+                        "fontSize": 9.5,
+                        "color": "#202020",
+                        "width": 77,
+                        "textAlign": "right",
+                        "fontWeight": "normal"
+                      }
+                    },
+                    "children": [
+                      "$1,488.00"
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "view",
+                "properties": {
+                  "style": {
+                    "flexDirection": "row",
+                    "padding": 7,
+                    "backgroundColor": "#ffffff",
+                    "borderBottomWidth": 0.5,
+                    "borderBottomColor": "#dedede"
+                  }
+                },
+                "children": [
+                  {
+                    "type": "text",
+                    "properties": {
+                      "style": {
+                        "fontSize": 9.5,
+                        "color": "#202020",
+                        "width": 79,
+                        "textAlign": "left",
+                        "fontWeight": "normal"
+                      }
+                    },
+                    "children": [
+                      "PP-120"
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "properties": {
+                      "style": {
+                        "fontSize": 9.5,
+                        "color": "#202020",
+                        "width": 238,
+                        "textAlign": "left",
+                        "fontWeight": "normal"
+                      }
+                    },
+                    "children": [
+                      "Printed panel sets"
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "properties": {
+                      "style": {
+                        "fontSize": 9.5,
+                        "color": "#202020",
+                        "width": 44,
+                        "textAlign": "right",
+                        "fontWeight": "normal"
+                      }
+                    },
+                    "children": [
+                      "12"
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "properties": {
+                      "style": {
+                        "fontSize": 9.5,
+                        "color": "#202020",
+                        "width": 75,
+                        "textAlign": "right",
+                        "fontWeight": "normal"
+                      }
+                    },
+                    "children": [
+                      "$46.50"
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "properties": {
+                      "style": {
+                        "fontSize": 9.5,
+                        "color": "#202020",
+                        "width": 77,
+                        "textAlign": "right",
+                        "fontWeight": "normal"
+                      }
+                    },
+                    "children": [
+                      "$558.00"
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "view",
+                "properties": {
+                  "style": {
+                    "flexDirection": "row",
+                    "padding": 7,
+                    "backgroundColor": "#ffffff",
+                    "borderBottomWidth": 0.5,
+                    "borderBottomColor": "#dedede"
+                  }
+                },
+                "children": [
+                  {
+                    "type": "text",
+                    "properties": {
+                      "style": {
+                        "fontSize": 9.5,
+                        "color": "#202020",
+                        "width": 79,
+                        "textAlign": "left",
+                        "fontWeight": "normal"
+                      }
+                    },
+                    "children": [
+                      "FX-009"
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "properties": {
+                      "style": {
+                        "fontSize": 9.5,
+                        "color": "#202020",
+                        "width": 238,
+                        "textAlign": "left",
+                        "fontWeight": "normal"
+                      }
+                    },
+                    "children": [
+                      "Mounting hardware kits"
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "properties": {
+                      "style": {
+                        "fontSize": 9.5,
+                        "color": "#202020",
+                        "width": 44,
+                        "textAlign": "right",
+                        "fontWeight": "normal"
+                      }
+                    },
+                    "children": [
+                      "24"
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "properties": {
+                      "style": {
+                        "fontSize": 9.5,
+                        "color": "#202020",
+                        "width": 75,
+                        "textAlign": "right",
+                        "fontWeight": "normal"
+                      }
+                    },
+                    "children": [
+                      "$7.25"
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "properties": {
+                      "style": {
+                        "fontSize": 9.5,
+                        "color": "#202020",
+                        "width": 77,
+                        "textAlign": "right",
+                        "fontWeight": "normal"
+                      }
+                    },
+                    "children": [
+                      "$174.00"
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "view",
+                "properties": {
+                  "style": {
+                    "flexDirection": "row",
+                    "padding": 7,
+                    "backgroundColor": "#ffffff",
+                    "borderBottomWidth": 0.5,
+                    "borderBottomColor": "#dedede"
+                  }
+                },
+                "children": [
+                  {
+                    "type": "text",
+                    "properties": {
+                      "style": {
+                        "fontSize": 9.5,
+                        "color": "#202020",
+                        "width": 79,
+                        "textAlign": "left",
+                        "fontWeight": "normal"
+                      }
+                    },
+                    "children": [
+                      "PK-215"
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "properties": {
+                      "style": {
+                        "fontSize": 9.5,
+                        "color": "#202020",
+                        "width": 238,
+                        "textAlign": "left",
+                        "fontWeight": "normal"
+                      }
+                    },
+                    "children": [
+                      "Protective transit cases"
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "properties": {
+                      "style": {
+                        "fontSize": 9.5,
+                        "color": "#202020",
+                        "width": 44,
+                        "textAlign": "right",
+                        "fontWeight": "normal"
+                      }
+                    },
+                    "children": [
+                      "6"
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "properties": {
+                      "style": {
+                        "fontSize": 9.5,
+                        "color": "#202020",
+                        "width": 75,
+                        "textAlign": "right",
+                        "fontWeight": "normal"
+                      }
+                    },
+                    "children": [
+                      "$58.00"
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "properties": {
+                      "style": {
+                        "fontSize": 9.5,
+                        "color": "#202020",
+                        "width": 77,
+                        "textAlign": "right",
+                        "fontWeight": "normal"
+                      }
+                    },
+                    "children": [
+                      "$348.00"
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "view",
+                "properties": {
+                  "style": {
+                    "flexDirection": "row",
+                    "padding": 7,
+                    "backgroundColor": "#ffffff",
+                    "borderBottomWidth": 0.5,
+                    "borderBottomColor": "#dedede"
+                  }
+                },
+                "children": [
+                  {
+                    "type": "text",
+                    "properties": {
+                      "style": {
+                        "fontSize": 9.5,
+                        "color": "#202020",
+                        "width": 79,
+                        "textAlign": "left",
+                        "fontWeight": "normal"
+                      }
+                    },
+                    "children": [
+                      "QC-100"
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "properties": {
+                      "style": {
+                        "fontSize": 9.5,
+                        "color": "#202020",
+                        "width": 238,
+                        "textAlign": "left",
+                        "fontWeight": "normal"
+                      }
+                    },
+                    "children": [
+                      "Pre-shipment inspection"
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "properties": {
+                      "style": {
+                        "fontSize": 9.5,
+                        "color": "#202020",
+                        "width": 44,
+                        "textAlign": "right",
+                        "fontWeight": "normal"
+                      }
+                    },
+                    "children": [
+                      "2"
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "properties": {
+                      "style": {
+                        "fontSize": 9.5,
+                        "color": "#202020",
+                        "width": 75,
+                        "textAlign": "right",
+                        "fontWeight": "normal"
+                      }
+                    },
+                    "children": [
+                      "$65.00"
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "properties": {
+                      "style": {
+                        "fontSize": 9.5,
+                        "color": "#202020",
+                        "width": 77,
+                        "textAlign": "right",
+                        "fontWeight": "normal"
+                      }
+                    },
+                    "children": [
+                      "$130.00"
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "view",
+                "properties": {
+                  "style": {
+                    "flexDirection": "row",
+                    "padding": 7,
+                    "backgroundColor": "#ffffff",
+                    "borderBottomWidth": 0.5,
+                    "borderBottomColor": "#dedede"
+                  }
+                },
+                "children": [
+                  {
+                    "type": "text",
+                    "properties": {
+                      "style": {
+                        "fontSize": 9.5,
+                        "color": "#202020",
+                        "width": 79,
+                        "textAlign": "left",
+                        "fontWeight": "normal"
+                      }
+                    },
+                    "children": [
+                      "LB-401"
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "properties": {
+                      "style": {
+                        "fontSize": 9.5,
+                        "color": "#202020",
+                        "width": 238,
+                        "textAlign": "left",
+                        "fontWeight": "normal"
+                      }
+                    },
+                    "children": [
+                      "Serialized asset labels"
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "properties": {
+                      "style": {
+                        "fontSize": 9.5,
+                        "color": "#202020",
+                        "width": 44,
+                        "textAlign": "right",
+                        "fontWeight": "normal"
+                      }
+                    },
+                    "children": [
+                      "48"
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "properties": {
+                      "style": {
+                        "fontSize": 9.5,
+                        "color": "#202020",
+                        "width": 75,
+                        "textAlign": "right",
+                        "fontWeight": "normal"
+                      }
+                    },
+                    "children": [
+                      "$1.50"
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "properties": {
+                      "style": {
+                        "fontSize": 9.5,
+                        "color": "#202020",
+                        "width": 77,
+                        "textAlign": "right",
+                        "fontWeight": "normal"
+                      }
+                    },
+                    "children": [
+                      "$72.00"
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "view",
+                "properties": {
+                  "style": {
+                    "flexDirection": "row",
+                    "padding": 7,
+                    "backgroundColor": "#ffffff",
+                    "borderBottomWidth": 0.5,
+                    "borderBottomColor": "#dedede"
+                  }
+                },
+                "children": [
+                  {
+                    "type": "text",
+                    "properties": {
+                      "style": {
+                        "fontSize": 9.5,
+                        "color": "#202020",
+                        "width": 79,
+                        "textAlign": "left",
+                        "fontWeight": "normal"
+                      }
+                    },
+                    "children": [
+                      "SV-315"
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "properties": {
+                      "style": {
+                        "fontSize": 9.5,
+                        "color": "#202020",
+                        "width": 238,
+                        "textAlign": "left",
+                        "fontWeight": "normal"
+                      }
+                    },
+                    "children": [
+                      "On-site setup (hours)"
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "properties": {
+                      "style": {
+                        "fontSize": 9.5,
+                        "color": "#202020",
+                        "width": 44,
+                        "textAlign": "right",
+                        "fontWeight": "normal"
+                      }
+                    },
+                    "children": [
+                      "4"
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "properties": {
+                      "style": {
+                        "fontSize": 9.5,
+                        "color": "#202020",
+                        "width": 75,
+                        "textAlign": "right",
+                        "fontWeight": "normal"
+                      }
+                    },
+                    "children": [
+                      "$85.00"
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "properties": {
+                      "style": {
+                        "fontSize": 9.5,
+                        "color": "#202020",
+                        "width": 77,
+                        "textAlign": "right",
+                        "fontWeight": "normal"
+                      }
+                    },
+                    "children": [
+                      "$340.00"
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "view",
+                "properties": {
+                  "style": {
+                    "flexDirection": "row",
+                    "padding": 7,
+                    "backgroundColor": "#ffffff",
+                    "borderBottomWidth": 0.5,
+                    "borderBottomColor": "#dedede"
+                  }
+                },
+                "children": [
+                  {
+                    "type": "text",
+                    "properties": {
+                      "style": {
+                        "fontSize": 9.5,
+                        "color": "#202020",
+                        "width": 79,
+                        "textAlign": "left",
+                        "fontWeight": "normal"
+                      }
+                    },
+                    "children": [
+                      "FR-020"
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "properties": {
+                      "style": {
+                        "fontSize": 9.5,
+                        "color": "#202020",
+                        "width": 238,
+                        "textAlign": "left",
+                        "fontWeight": "normal"
+                      }
+                    },
+                    "children": [
+                      "Insured ground freight"
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "properties": {
+                      "style": {
+                        "fontSize": 9.5,
+                        "color": "#202020",
+                        "width": 44,
+                        "textAlign": "right",
+                        "fontWeight": "normal"
+                      }
+                    },
+                    "children": [
+                      "1"
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "properties": {
+                      "style": {
+                        "fontSize": 9.5,
+                        "color": "#202020",
+                        "width": 75,
+                        "textAlign": "right",
+                        "fontWeight": "normal"
+                      }
+                    },
+                    "children": [
+                      "$185.00"
+                    ]
+                  },
+                  {
+                    "type": "text",
+                    "properties": {
+                      "style": {
+                        "fontSize": 9.5,
+                        "color": "#202020",
+                        "width": 77,
+                        "textAlign": "right",
+                        "fontWeight": "normal"
+                      }
+                    },
+                    "children": [
+                      "$185.00"
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "view",
+                "properties": {
+                  "style": {
+                    "flexDirection": "row",
+                    "justifyContent": "space-between",
+                    "marginTop": 19
+                  }
+                },
+                "children": [
+                  {
+                    "type": "view",
+                    "properties": {
+                      "style": {
+                        "width": 231
+                      }
+                    },
+                    "children": [
+                      {
+                        "type": "text",
+                        "properties": {
+                          "style": {
+                            "fontSize": 8,
+                            "color": "#595959",
+                            "fontWeight": "bold",
+                            "marginBottom": 6
+                          }
+                        },
+                        "children": [
+                          "PAYMENT TERMS"
+                        ]
+                      },
+                      {
+                        "type": "text",
+                        "properties": {
+                          "style": {
+                            "fontSize": 10,
+                            "color": "#595959",
+                            "lineHeight": 1.25
+                          }
+                        },
+                        "children": [
+                          "Net 30. Reference the invoice number when submitting payment through the customer portal."
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "view",
+                    "properties": {
+                      "style": {
+                        "width": 240
+                      }
+                    },
+                    "children": [
+                      {
+                        "type": "view",
+                        "properties": {
+                          "style": {
+                            "flexDirection": "row",
+                            "paddingVertical": 4,
+                            "paddingHorizontal": 8,
+                            "backgroundColor": "#ffffff"
+                          }
+                        },
+                        "children": [
+                          {
+                            "type": "text",
+                            "properties": {
+                              "style": {
+                                "fontSize": 10,
+                                "color": "#202020",
+                                "fontWeight": "normal",
+                                "width": 136
+                              }
+                            },
+                            "children": [
+                              "Subtotal"
+                            ]
+                          },
+                          {
+                            "type": "text",
+                            "properties": {
+                              "style": {
+                                "fontSize": 10,
+                                "color": "#202020",
+                                "fontWeight": "normal",
+                                "width": 88,
+                                "textAlign": "right"
+                              }
+                            },
+                            "children": [
+                              "$3,295.00"
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "type": "view",
+                        "properties": {
+                          "style": {
+                            "flexDirection": "row",
+                            "paddingVertical": 4,
+                            "paddingHorizontal": 8,
+                            "backgroundColor": "#ffffff"
+                          }
+                        },
+                        "children": [
+                          {
+                            "type": "text",
+                            "properties": {
+                              "style": {
+                                "fontSize": 10,
+                                "color": "#202020",
+                                "fontWeight": "normal",
+                                "width": 136
+                              }
+                            },
+                            "children": [
+                              "Discount"
+                            ]
+                          },
+                          {
+                            "type": "text",
+                            "properties": {
+                              "style": {
+                                "fontSize": 10,
+                                "color": "#202020",
+                                "fontWeight": "normal",
+                                "width": 88,
+                                "textAlign": "right"
+                              }
+                            },
+                            "children": [
+                              "$150.00"
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "type": "view",
+                        "properties": {
+                          "style": {
+                            "flexDirection": "row",
+                            "paddingVertical": 4,
+                            "paddingHorizontal": 8,
+                            "backgroundColor": "#ffffff"
+                          }
+                        },
+                        "children": [
+                          {
+                            "type": "text",
+                            "properties": {
+                              "style": {
+                                "fontSize": 10,
+                                "color": "#202020",
+                                "fontWeight": "normal",
+                                "width": 136
+                              }
+                            },
+                            "children": [
+                              "Sales tax (8.25%)"
+                            ]
+                          },
+                          {
+                            "type": "text",
+                            "properties": {
+                              "style": {
+                                "fontSize": 10,
+                                "color": "#202020",
+                                "fontWeight": "normal",
+                                "width": 88,
+                                "textAlign": "right"
+                              }
+                            },
+                            "children": [
+                              "$259.46"
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "type": "view",
+                        "properties": {
+                          "style": {
+                            "flexDirection": "row",
+                            "paddingVertical": 4,
+                            "paddingHorizontal": 8,
+                            "backgroundColor": "#ffffff"
+                          }
+                        },
+                        "children": [
+                          {
+                            "type": "text",
+                            "properties": {
+                              "style": {
+                                "fontSize": 10,
+                                "color": "#202020",
+                                "fontWeight": "normal",
+                                "width": 136
+                              }
+                            },
+                            "children": [
+                              "Invoice total"
+                            ]
+                          },
+                          {
+                            "type": "text",
+                            "properties": {
+                              "style": {
+                                "fontSize": 10,
+                                "color": "#202020",
+                                "fontWeight": "normal",
+                                "width": 88,
+                                "textAlign": "right"
+                              }
+                            },
+                            "children": [
+                              "$3,404.46"
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "type": "view",
+                        "properties": {
+                          "style": {
+                            "flexDirection": "row",
+                            "paddingVertical": 4,
+                            "paddingHorizontal": 8,
+                            "backgroundColor": "#ffffff"
+                          }
+                        },
+                        "children": [
+                          {
+                            "type": "text",
+                            "properties": {
+                              "style": {
+                                "fontSize": 10,
+                                "color": "#202020",
+                                "fontWeight": "normal",
+                                "width": 136
+                              }
+                            },
+                            "children": [
+                              "Deposit received"
+                            ]
+                          },
+                          {
+                            "type": "text",
+                            "properties": {
+                              "style": {
+                                "fontSize": 10,
+                                "color": "#202020",
+                                "fontWeight": "normal",
+                                "width": 88,
+                                "textAlign": "right"
+                              }
+                            },
+                            "children": [
+                              "$900.00"
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "type": "view",
+                        "properties": {
+                          "style": {
+                            "flexDirection": "row",
+                            "paddingVertical": 8,
+                            "paddingHorizontal": 8,
+                            "backgroundColor": "#f4f4f4"
+                          }
+                        },
+                        "children": [
+                          {
+                            "type": "text",
+                            "properties": {
+                              "style": {
+                                "fontSize": 11,
+                                "color": "#202020",
+                                "fontWeight": "bold",
+                                "width": 136
+                              }
+                            },
+                            "children": [
+                              "Balance due"
+                            ]
+                          },
+                          {
+                            "type": "text",
+                            "properties": {
+                              "style": {
+                                "fontSize": 13,
+                                "color": "#202020",
+                                "fontWeight": "bold",
+                                "width": 88,
+                                "textAlign": "right"
+                              }
+                            },
+                            "children": [
+                              "$2,504.46"
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "type": "view",
+                "properties": {
+                  "style": {
+                    "position": "absolute",
+                    "bottom": 33,
+                    "left": 38,
+                    "right": 38
+                  }
+                },
+                "children": [
+                  {
+                    "type": "view",
+                    "properties": {
+                      "style": {
+                        "borderTopWidth": 1,
+                        "borderTopColor": "#dedede",
+                        "marginBottom": 8
+                      }
+                    },
+                    "children": []
+                  },
+                  {
+                    "type": "view",
+                    "properties": {
+                      "style": {
+                        "flexDirection": "row",
+                        "justifyContent": "space-between"
+                      }
+                    },
+                    "children": [
+                      {
+                        "type": "text",
+                        "properties": {
+                          "style": {
+                            "fontSize": 8,
+                            "color": "#595959"
+                          }
+                        },
+                        "children": [
+                          "Sample invoice · all company and transaction details are fictional."
+                        ]
+                      },
+                      {
+                        "type": "text",
+                        "properties": {
+                          "pageNumberText": "{pageNumber} / {totalPages}",
+                          "style": {
+                            "fontSize": 8,
+                            "color": "#595959"
+                          }
+                        },
+                        "children": []
+                      }
+                    ]
+                  }
+                ]
               }
             ]
           }
@@ -70,17 +1602,17 @@
     "pdf": "assets/invoice-json.pdf",
     "image": "assets/invoice-json.png",
     "path": "/v1/generate",
-    "bytes": 16564
+    "bytes": 32317
   },
   "html": {
     "body": {
       "version": 1,
-      "html": "<!doctype html>\n<html lang=\"en\">\n<head>\n  <title>Invoice 1042</title>\n  <style>\n    @page { size: A4; margin: 44pt; }\n    body { margin: 0; color: #203932; font: 15pt sans-serif; }\n    header { color: #aa371f; font-size: 12pt; font-weight: bold; }\n    h1 { font-size: 32pt; margin: 24pt 0 20pt; }\n    p { margin: 0 0 6pt; }\n  </style>\n</head>\n<body>\n  <header>PRESSJET  /  PRINT STUDIO</header>\n  <h1>Invoice 1042</h1>\n  <p>Four press proofs</p>\n  <strong>Total due: USD 128.00</strong>\n</body>\n</html>"
+      "html": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Invoice INV-1042</title>\n<style>\n  @page { size: A4; margin: 38pt; }\n  body { margin: 0; color: #202020; font: 10pt Helvetica, Arial, sans-serif; }\n  h1, h2, p, .address { margin: 0; }\n  header, .addresses, .metadata, .closing, footer {\n    display: flex; align-items: flex-start; justify-content: space-between;\n  }\n  header { padding-bottom: 17pt; border-bottom: 1pt solid #dedede; margin-bottom: 14pt; }\n  h1 { font-size: 31pt; line-height: 1; margin-bottom: 5pt; }\n  header .issuer { text-align: right; }\n  .issuer strong { font-size: 15pt; }\n  .issuer p { margin-top: 6pt; }\n  p.id { font-size: 13pt; }\n  .muted, .address { color: #595959; }\n  .addresses { margin-bottom: 15pt; }\n  .addresses > div { width: 50%; }\n  h2, .label { color: #595959; font-size: 8pt; font-weight: bold; margin-bottom: 5pt; }\n  .address { line-height: 1.35; }\n  .address strong { color: #202020; font-size: 12pt; }\n  .metadata { background: #f4f4f4; padding: 10pt; margin-bottom: 20pt; }\n  .value { font-size: 11pt; font-weight: bold; }\n  .metadata .label, .metadata .value { display: block; }\n  table { width: 100%; border-collapse: collapse; }\n  th, td { text-align: left; padding: 7pt; border-bottom: .5pt solid #dedede; }\n  th { background: #202020; color: white; font-size: 8.5pt; }\n  td { font-size: 9.5pt; }\n  th:nth-child(n+3), td:nth-child(n+3) { text-align: right; }\n  .closing { margin-top: 19pt; }\n  .terms, .totals { width: 46%; }\n  .terms p { color: #595959; line-height: 1.25; }\n  .totals div { display: flex; justify-content: space-between; padding: 4pt 8pt; }\n  .totals .label { font: inherit; color: inherit; margin: 0; }\n  .totals .value { font: inherit; }\n  .totals .balance { background: #f4f4f4; font-weight: bold; padding: 8pt;}\n  footer { margin-top: 102pt; padding-top: 8pt;\n    border-top: 1pt solid #dedede; color: #595959; font-size: 8pt; }\n</style>\n</head>\n<body>\n<header>\n  <div><h1>INVOICE</h1><p class=\"id muted\">INV-1042</p></div>\n  <div class=\"issuer\"><strong>North Quay Supply</strong><p class=\"muted\">billing@northquay.example</p></div>\n</header>\n<div class=\"addresses\">\n  <div><h2>BILL FROM</h2><div class=\"address\"><strong>North Quay Supply</strong><br>18 Foundry Lane<br>Portland, OR 97209</div></div>\n  <div><h2>BILL TO</h2><div class=\"address\"><strong>Marin Workshop</strong><br>240 Channel Street, Suite 300<br>San Francisco, CA 94158<br>Attn: Accounts Payable</div></div>\n</div>\n<div class=\"metadata\">\n  <div><span class=\"label\">ISSUED</span><span class=\"value\">28 Nov 2026</span></div>\n  <div><span class=\"label\">DUE DATE</span><span class=\"value\">28 Dec 2026</span></div>\n  <div><span class=\"label\">PURCHASE ORDER</span><span class=\"value\">PO-56018</span></div>\n  <div><span class=\"label\">CURRENCY</span><span class=\"value\">USD</span></div>\n</div>\n<table>\n  <colgroup>\n    <col style=\"width:15%\"><col style=\"width:46%\"><col style=\"width:9%\">\n    <col style=\"width:15%\"><col style=\"width:15%\">\n  </colgroup>\n  <thead><tr><th scope=\"col\">ITEM</th><th scope=\"col\">DESCRIPTION</th><th scope=\"col\">QTY</th><th scope=\"col\">UNIT PRICE</th><th scope=\"col\">AMOUNT</th></tr></thead>\n  <tbody>\n    <tr><td>DS-410</td><td>Display stands · birch</td><td>12</td><td>$124.00</td><td>$1,488.00</td></tr>\n    <tr><td>PP-120</td><td>Printed panel sets</td><td>12</td><td>$46.50</td><td>$558.00</td></tr>\n    <tr><td>FX-009</td><td>Mounting hardware kits</td><td>24</td><td>$7.25</td><td>$174.00</td></tr>\n    <tr><td>PK-215</td><td>Protective transit cases</td><td>6</td><td>$58.00</td><td>$348.00</td></tr>\n    <tr><td>QC-100</td><td>Pre-shipment inspection</td><td>2</td><td>$65.00</td><td>$130.00</td></tr>\n    <tr><td>LB-401</td><td>Serialized asset labels</td><td>48</td><td>$1.50</td><td>$72.00</td></tr>\n    <tr><td>SV-315</td><td>On-site setup (hours)</td><td>4</td><td>$85.00</td><td>$340.00</td></tr>\n    <tr><td>FR-020</td><td>Insured ground freight</td><td>1</td><td>$185.00</td><td>$185.00</td></tr>\n  </tbody>\n</table>\n<div class=\"closing\">\n  <div class=\"terms\"><h2>PAYMENT TERMS</h2><p>Net 30. Reference the invoice number when submitting payment through the customer portal.</p></div>\n  <div class=\"totals\">\n    <div><span class=\"label\">Subtotal</span><span class=\"value\">$3,295.00</span></div>\n    <div><span class=\"label\">Discount</span><span class=\"value\">$150.00</span></div>\n    <div><span class=\"label\">Sales tax (8.25%)</span><span class=\"value\">$259.46</span></div>\n    <div><span class=\"label\">Invoice total</span><span class=\"value\">$3,404.46</span></div>\n    <div><span class=\"label\">Deposit received</span><span class=\"value\">$900.00</span></div>\n    <div class=\"balance\"><span class=\"label\">Balance due</span><span class=\"value\">$2,504.46</span></div>\n  </div>\n</div>\n<footer><span>Sample invoice · all company and transaction details are fictional.</span><span>1 / 1</span></footer>\n</body>\n</html>"
     },
     "pdf": "assets/invoice-html.pdf",
     "image": "assets/invoice-html.png",
     "path": "/v1/html",
-    "bytes": 16172
+    "bytes": 33375
   },
   "signed": "blog/samples/signed-invoice.pdf"
 }

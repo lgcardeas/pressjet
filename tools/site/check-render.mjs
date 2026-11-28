@@ -1,6 +1,12 @@
-// Exercise the exact WASI worker and runtime shipped to Pages in a module-worker harness.
+// Exercise the same WASI worker and documents used by the site.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { prepareInvoiceData } from "../../web/assets/invoice-data.js";
+
+const readAsset = async (name) =>
+  JSON.parse(
+    await readFile(new URL("../../web/assets/" + name, import.meta.url)),
+  );
 
 globalThis.self = globalThis;
 globalThis.fetch = async (url) =>
@@ -8,28 +14,33 @@ globalThis.fetch = async (url) =>
     headers: { "Content-Type": "application/wasm" },
   });
 await import("../../web/assets/render-worker.js");
-const template = {
-  v: 1,
-  root: ["document", ["each", "pages", ["page", ["text", ["field", "label"]]]]],
-};
-for (const count of [1, 200]) {
+
+async function render(input, count) {
   let response;
   globalThis.postMessage = (message) => {
     response = message;
   };
-  await self.onmessage({
-    data: {
-      template,
-      data: {
-        pages: Array.from({ length: count }, (_, i) => ({
-          label: "Box " + (i + 1),
-        })),
-      },
-    },
-  });
+  await self.onmessage({ data: input });
   assert.equal(response.error, undefined);
   const pdf = Buffer.from(response.pdf).toString("latin1");
   assert(pdf.startsWith("%PDF-"));
   assert.match(pdf, new RegExp("/Count\\s+" + count + "\\b"));
+  return pdf;
 }
-console.log("The browser engine rendered 1 and 200 pages.");
+
+const charts = await readAsset("report-charts.json");
+for (const pages of [1, 200]) {
+  const pdf = await render({ report: { pages, charts } }, pages);
+  assert.match(pdf, /\/Subtype\s*\/Image\b/);
+}
+
+const examples = await readAsset("examples.json");
+const invoice = examples.find((example) => example.kind === "invoice");
+invoice.input.lines[0].quantity += 1;
+const data = prepareInvoiceData(invoice.input);
+assert.equal(data.balance, "$2,638.69");
+await render({ template: invoice.template, data }, 1);
+
+console.log(
+  "The browser engine rendered the edited invoice and the operations report at 1 and 200 pages.",
+);

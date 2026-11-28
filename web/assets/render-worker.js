@@ -1,6 +1,8 @@
 import { File, OpenFile, WASI } from "./runtime/wasi/index.js";
 import { expandTemplate } from "./runtime/template.js";
 
+import { reportLayout } from "./report-workload.js";
+
 const encoder = new TextEncoder();
 const modulePromise = WebAssembly.compileStreaming(
   fetch(new URL("./runtime/pressjet.wasm", import.meta.url)),
@@ -10,7 +12,9 @@ self.onmessage = async ({ data: request }) => {
   try {
     const module = await modulePromise;
     const started = performance.now();
-    const layout = expandTemplate(request.template, request.data);
+    const layout = request.report
+      ? reportLayout(request.report.pages, request.report.charts)
+      : expandTemplate(request.template, request.data);
     const bytes = encoder.encode(JSON.stringify({ version: 1, layout }));
     if (bytes.length > 2 * 1024 * 1024)
       throw Error("The playground accepts up to 2 MiB of expanded JSON.");

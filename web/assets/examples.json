@@ -1,5 +1,1092 @@
 [
   {
+    "kind": "invoice",
+    "name": "Invoice",
+    "prompt": "Create a professional invoice with line items, quantities, discount, tax, deposit and payment terms.",
+    "image": "assets/invoice-json.png",
+    "pdf": "assets/invoice-json.pdf",
+    "template": {
+      "v": 1,
+      "root": [
+        "document",
+        {
+          "title": "Invoice INV-1042",
+          "author": "North Quay Supply"
+        },
+        [
+          "page",
+          {
+            "size": "A4",
+            "style": {
+              "padding": 38,
+              "fontFamily": "Helvetica"
+            }
+          },
+          [
+            "view",
+            {
+              "style": {
+                "flexDirection": "row",
+                "justifyContent": "space-between",
+                "marginBottom": 17
+              }
+            },
+            [
+              "view",
+              {
+                "style": {}
+              },
+              [
+                "text",
+                {
+                  "style": {
+                    "fontSize": 31,
+                    "color": "#202020",
+                    "fontWeight": "bold",
+                    "marginBottom": 5
+                  }
+                },
+                "INVOICE"
+              ],
+              [
+                "text",
+                {
+                  "style": {
+                    "fontSize": 13,
+                    "color": "#595959"
+                  }
+                },
+                [
+                  "field",
+                  "number"
+                ]
+              ]
+            ],
+            [
+              "view",
+              {
+                "style": {}
+              },
+              [
+                "text",
+                {
+                  "style": {
+                    "fontSize": 15,
+                    "color": "#202020",
+                    "fontWeight": "bold",
+                    "textAlign": "right",
+                    "marginTop": 4
+                  }
+                },
+                [
+                  "field",
+                  "issuer"
+                ]
+              ],
+              [
+                "text",
+                {
+                  "style": {
+                    "fontSize": 10,
+                    "color": "#595959",
+                    "textAlign": "right",
+                    "marginTop": 6
+                  }
+                },
+                [
+                  "field",
+                  "issuerEmail"
+                ]
+              ]
+            ]
+          ],
+          [
+            "view",
+            {
+              "style": {
+                "borderTopWidth": 1,
+                "borderTopColor": "#dedede",
+                "marginBottom": 14
+              }
+            }
+          ],
+          [
+            "view",
+            {
+              "style": {
+                "flexDirection": "row",
+                "marginBottom": 15
+              }
+            },
+            [
+              "view",
+              {
+                "style": {
+                  "width": 235
+                }
+              },
+              [
+                "text",
+                {
+                  "style": {
+                    "fontSize": 8,
+                    "color": "#595959",
+                    "fontWeight": "bold",
+                    "marginBottom": 5
+                  }
+                },
+                "BILL FROM"
+              ],
+              [
+                "text",
+                {
+                  "style": {
+                    "fontSize": 12,
+                    "color": "#202020",
+                    "fontWeight": "bold",
+                    "marginBottom": 3
+                  }
+                },
+                [
+                  "field",
+                  "issuer"
+                ]
+              ],
+              [
+                "text",
+                {
+                  "style": {
+                    "fontSize": 10,
+                    "color": "#595959",
+                    "marginBottom": 2
+                  }
+                },
+                [
+                  "field",
+                  "issuerStreet"
+                ]
+              ],
+              [
+                "text",
+                {
+                  "style": {
+                    "fontSize": 10,
+                    "color": "#595959",
+                    "marginBottom": 2
+                  }
+                },
+                [
+                  "field",
+                  "issuerCity"
+                ]
+              ]
+            ],
+            [
+              "view",
+              {
+                "style": {
+                  "width": 235
+                }
+              },
+              [
+                "text",
+                {
+                  "style": {
+                    "fontSize": 8,
+                    "color": "#595959",
+                    "fontWeight": "bold",
+                    "marginBottom": 5
+                  }
+                },
+                "BILL TO"
+              ],
+              [
+                "text",
+                {
+                  "style": {
+                    "fontSize": 12,
+                    "color": "#202020",
+                    "fontWeight": "bold",
+                    "marginBottom": 3
+                  }
+                },
+                [
+                  "field",
+                  "customer"
+                ]
+              ],
+              [
+                "text",
+                {
+                  "style": {
+                    "fontSize": 10,
+                    "color": "#595959",
+                    "marginBottom": 2
+                  }
+                },
+                [
+                  "field",
+                  "customerStreet"
+                ]
+              ],
+              [
+                "text",
+                {
+                  "style": {
+                    "fontSize": 10,
+                    "color": "#595959",
+                    "marginBottom": 2
+                  }
+                },
+                [
+                  "field",
+                  "customerCity"
+                ]
+              ],
+              [
+                "text",
+                {
+                  "style": {
+                    "fontSize": 10,
+                    "color": "#595959",
+                    "marginBottom": 2
+                  }
+                },
+                [
+                  "field",
+                  "customerContact"
+                ]
+              ]
+            ]
+          ],
+          [
+            "view",
+            {
+              "style": {
+                "flexDirection": "row",
+                "padding": 10,
+                "backgroundColor": "#f4f4f4",
+                "marginBottom": 20
+              }
+            },
+            [
+              "view",
+              {
+                "style": {
+                  "width": 135
+                }
+              },
+              [
+                "text",
+                {
+                  "style": {
+                    "fontSize": 8,
+                    "color": "#595959",
+                    "fontWeight": "bold",
+                    "marginBottom": 4
+                  }
+                },
+                "ISSUED"
+              ],
+              [
+                "text",
+                {
+                  "style": {
+                    "fontSize": 11,
+                    "color": "#202020",
+                    "fontWeight": "bold"
+                  }
+                },
+                [
+                  "field",
+                  "issueDate"
+                ]
+              ]
+            ],
+            [
+              "view",
+              {
+                "style": {
+                  "width": 132
+                }
+              },
+              [
+                "text",
+                {
+                  "style": {
+                    "fontSize": 8,
+                    "color": "#595959",
+                    "fontWeight": "bold",
+                    "marginBottom": 4
+                  }
+                },
+                "DUE DATE"
+              ],
+              [
+                "text",
+                {
+                  "style": {
+                    "fontSize": 11,
+                    "color": "#202020",
+                    "fontWeight": "bold"
+                  }
+                },
+                [
+                  "field",
+                  "dueDate"
+                ]
+              ]
+            ],
+            [
+              "view",
+              {
+                "style": {
+                  "width": 145
+                }
+              },
+              [
+                "text",
+                {
+                  "style": {
+                    "fontSize": 8,
+                    "color": "#595959",
+                    "fontWeight": "bold",
+                    "marginBottom": 4
+                  }
+                },
+                "PURCHASE ORDER"
+              ],
+              [
+                "text",
+                {
+                  "style": {
+                    "fontSize": 11,
+                    "color": "#202020",
+                    "fontWeight": "bold"
+                  }
+                },
+                [
+                  "field",
+                  "purchaseOrder"
+                ]
+              ]
+            ],
+            [
+              "view",
+              {
+                "style": {}
+              },
+              [
+                "text",
+                {
+                  "style": {
+                    "fontSize": 8,
+                    "color": "#595959",
+                    "fontWeight": "bold",
+                    "marginBottom": 4
+                  }
+                },
+                "CURRENCY"
+              ],
+              [
+                "text",
+                {
+                  "style": {
+                    "fontSize": 11,
+                    "color": "#202020",
+                    "fontWeight": "bold"
+                  }
+                },
+                [
+                  "field",
+                  "currency"
+                ]
+              ]
+            ]
+          ],
+          [
+            "view",
+            {
+              "style": {
+                "flexDirection": "row",
+                "padding": 7,
+                "backgroundColor": "#202020",
+                "borderBottomWidth": 0.5,
+                "borderBottomColor": "#dedede"
+              }
+            },
+            [
+              "text",
+              {
+                "style": {
+                  "fontSize": 8.5,
+                  "color": "#ffffff",
+                  "width": 79,
+                  "textAlign": "left",
+                  "fontWeight": "bold"
+                }
+              },
+              "ITEM"
+            ],
+            [
+              "text",
+              {
+                "style": {
+                  "fontSize": 8.5,
+                  "color": "#ffffff",
+                  "width": 238,
+                  "textAlign": "left",
+                  "fontWeight": "bold"
+                }
+              },
+              "DESCRIPTION"
+            ],
+            [
+              "text",
+              {
+                "style": {
+                  "fontSize": 8.5,
+                  "color": "#ffffff",
+                  "width": 44,
+                  "textAlign": "right",
+                  "fontWeight": "bold"
+                }
+              },
+              "QTY"
+            ],
+            [
+              "text",
+              {
+                "style": {
+                  "fontSize": 8.5,
+                  "color": "#ffffff",
+                  "width": 75,
+                  "textAlign": "right",
+                  "fontWeight": "bold"
+                }
+              },
+              "UNIT PRICE"
+            ],
+            [
+              "text",
+              {
+                "style": {
+                  "fontSize": 8.5,
+                  "color": "#ffffff",
+                  "width": 77,
+                  "textAlign": "right",
+                  "fontWeight": "bold"
+                }
+              },
+              "AMOUNT"
+            ]
+          ],
+          [
+            "each",
+            "lines",
+            [
+              "view",
+              {
+                "style": {
+                  "flexDirection": "row",
+                  "padding": 7,
+                  "backgroundColor": "#ffffff",
+                  "borderBottomWidth": 0.5,
+                  "borderBottomColor": "#dedede"
+                }
+              },
+              [
+                "text",
+                {
+                  "style": {
+                    "fontSize": 9.5,
+                    "color": "#202020",
+                    "width": 79,
+                    "textAlign": "left",
+                    "fontWeight": "normal"
+                  }
+                },
+                [
+                  "field",
+                  "code"
+                ]
+              ],
+              [
+                "text",
+                {
+                  "style": {
+                    "fontSize": 9.5,
+                    "color": "#202020",
+                    "width": 238,
+                    "textAlign": "left",
+                    "fontWeight": "normal"
+                  }
+                },
+                [
+                  "field",
+                  "description"
+                ]
+              ],
+              [
+                "text",
+                {
+                  "style": {
+                    "fontSize": 9.5,
+                    "color": "#202020",
+                    "width": 44,
+                    "textAlign": "right",
+                    "fontWeight": "normal"
+                  }
+                },
+                [
+                  "field",
+                  "quantity"
+                ]
+              ],
+              [
+                "text",
+                {
+                  "style": {
+                    "fontSize": 9.5,
+                    "color": "#202020",
+                    "width": 75,
+                    "textAlign": "right",
+                    "fontWeight": "normal"
+                  }
+                },
+                [
+                  "field",
+                  "rate"
+                ]
+              ],
+              [
+                "text",
+                {
+                  "style": {
+                    "fontSize": 9.5,
+                    "color": "#202020",
+                    "width": 77,
+                    "textAlign": "right",
+                    "fontWeight": "normal"
+                  }
+                },
+                [
+                  "field",
+                  "amount"
+                ]
+              ]
+            ]
+          ],
+          [
+            "view",
+            {
+              "style": {
+                "flexDirection": "row",
+                "justifyContent": "space-between",
+                "marginTop": 19
+              }
+            },
+            [
+              "view",
+              {
+                "style": {
+                  "width": 231
+                }
+              },
+              [
+                "text",
+                {
+                  "style": {
+                    "fontSize": 8,
+                    "color": "#595959",
+                    "fontWeight": "bold",
+                    "marginBottom": 6
+                  }
+                },
+                "PAYMENT TERMS"
+              ],
+              [
+                "text",
+                {
+                  "style": {
+                    "fontSize": 10,
+                    "color": "#595959",
+                    "lineHeight": 1.25
+                  }
+                },
+                [
+                  "field",
+                  "terms"
+                ]
+              ]
+            ],
+            [
+              "view",
+              {
+                "style": {
+                  "width": 240
+                }
+              },
+              [
+                "view",
+                {
+                  "style": {
+                    "flexDirection": "row",
+                    "paddingVertical": 4,
+                    "paddingHorizontal": 8,
+                    "backgroundColor": "#ffffff"
+                  }
+                },
+                [
+                  "text",
+                  {
+                    "style": {
+                      "fontSize": 10,
+                      "color": "#202020",
+                      "fontWeight": "normal",
+                      "width": 136
+                    }
+                  },
+                  "Subtotal"
+                ],
+                [
+                  "text",
+                  {
+                    "style": {
+                      "fontSize": 10,
+                      "color": "#202020",
+                      "fontWeight": "normal",
+                      "width": 88,
+                      "textAlign": "right"
+                    }
+                  },
+                  [
+                    "field",
+                    "subtotal"
+                  ]
+                ]
+              ],
+              [
+                "view",
+                {
+                  "style": {
+                    "flexDirection": "row",
+                    "paddingVertical": 4,
+                    "paddingHorizontal": 8,
+                    "backgroundColor": "#ffffff"
+                  }
+                },
+                [
+                  "text",
+                  {
+                    "style": {
+                      "fontSize": 10,
+                      "color": "#202020",
+                      "fontWeight": "normal",
+                      "width": 136
+                    }
+                  },
+                  "Discount"
+                ],
+                [
+                  "text",
+                  {
+                    "style": {
+                      "fontSize": 10,
+                      "color": "#202020",
+                      "fontWeight": "normal",
+                      "width": 88,
+                      "textAlign": "right"
+                    }
+                  },
+                  [
+                    "field",
+                    "discount"
+                  ]
+                ]
+              ],
+              [
+                "view",
+                {
+                  "style": {
+                    "flexDirection": "row",
+                    "paddingVertical": 4,
+                    "paddingHorizontal": 8,
+                    "backgroundColor": "#ffffff"
+                  }
+                },
+                [
+                  "text",
+                  {
+                    "style": {
+                      "fontSize": 10,
+                      "color": "#202020",
+                      "fontWeight": "normal",
+                      "width": 136
+                    }
+                  },
+                  [
+                    "field",
+                    "taxLabel"
+                  ]
+                ],
+                [
+                  "text",
+                  {
+                    "style": {
+                      "fontSize": 10,
+                      "color": "#202020",
+                      "fontWeight": "normal",
+                      "width": 88,
+                      "textAlign": "right"
+                    }
+                  },
+                  [
+                    "field",
+                    "tax"
+                  ]
+                ]
+              ],
+              [
+                "view",
+                {
+                  "style": {
+                    "flexDirection": "row",
+                    "paddingVertical": 4,
+                    "paddingHorizontal": 8,
+                    "backgroundColor": "#ffffff"
+                  }
+                },
+                [
+                  "text",
+                  {
+                    "style": {
+                      "fontSize": 10,
+                      "color": "#202020",
+                      "fontWeight": "normal",
+                      "width": 136
+                    }
+                  },
+                  "Invoice total"
+                ],
+                [
+                  "text",
+                  {
+                    "style": {
+                      "fontSize": 10,
+                      "color": "#202020",
+                      "fontWeight": "normal",
+                      "width": 88,
+                      "textAlign": "right"
+                    }
+                  },
+                  [
+                    "field",
+                    "total"
+                  ]
+                ]
+              ],
+              [
+                "view",
+                {
+                  "style": {
+                    "flexDirection": "row",
+                    "paddingVertical": 4,
+                    "paddingHorizontal": 8,
+                    "backgroundColor": "#ffffff"
+                  }
+                },
+                [
+                  "text",
+                  {
+                    "style": {
+                      "fontSize": 10,
+                      "color": "#202020",
+                      "fontWeight": "normal",
+                      "width": 136
+                    }
+                  },
+                  "Deposit received"
+                ],
+                [
+                  "text",
+                  {
+                    "style": {
+                      "fontSize": 10,
+                      "color": "#202020",
+                      "fontWeight": "normal",
+                      "width": 88,
+                      "textAlign": "right"
+                    }
+                  },
+                  [
+                    "field",
+                    "paid"
+                  ]
+                ]
+              ],
+              [
+                "view",
+                {
+                  "style": {
+                    "flexDirection": "row",
+                    "paddingVertical": 8,
+                    "paddingHorizontal": 8,
+                    "backgroundColor": "#f4f4f4"
+                  }
+                },
+                [
+                  "text",
+                  {
+                    "style": {
+                      "fontSize": 11,
+                      "color": "#202020",
+                      "fontWeight": "bold",
+                      "width": 136
+                    }
+                  },
+                  "Balance due"
+                ],
+                [
+                  "text",
+                  {
+                    "style": {
+                      "fontSize": 13,
+                      "color": "#202020",
+                      "fontWeight": "bold",
+                      "width": 88,
+                      "textAlign": "right"
+                    }
+                  },
+                  [
+                    "field",
+                    "balance"
+                  ]
+                ]
+              ]
+            ]
+          ],
+          [
+            "view",
+            {
+              "style": {
+                "position": "absolute",
+                "bottom": 33,
+                "left": 38,
+                "right": 38
+              }
+            },
+            [
+              "view",
+              {
+                "style": {
+                  "borderTopWidth": 1,
+                  "borderTopColor": "#dedede",
+                  "marginBottom": 8
+                }
+              }
+            ],
+            [
+              "view",
+              {
+                "style": {
+                  "flexDirection": "row",
+                  "justifyContent": "space-between"
+                }
+              },
+              [
+                "text",
+                {
+                  "style": {
+                    "fontSize": 8,
+                    "color": "#595959"
+                  }
+                },
+                [
+                  "field",
+                  "footer"
+                ]
+              ],
+              [
+                "text",
+                {
+                  "pageNumberText": "{pageNumber} / {totalPages}",
+                  "style": {
+                    "fontSize": 8,
+                    "color": "#595959"
+                  }
+                }
+              ]
+            ]
+          ]
+        ]
+      ]
+    },
+    "data": {
+      "number": "INV-1042",
+      "issuer": "North Quay Supply",
+      "issuerStreet": "18 Foundry Lane",
+      "issuerCity": "Portland, OR 97209",
+      "issuerEmail": "billing@northquay.example",
+      "customer": "Marin Workshop",
+      "customerStreet": "240 Channel Street, Suite 300",
+      "customerCity": "San Francisco, CA 94158",
+      "customerContact": "Attn: Accounts Payable",
+      "issueDate": "28 Nov 2026",
+      "dueDate": "28 Dec 2026",
+      "purchaseOrder": "PO-56018",
+      "currency": "USD",
+      "lines": [
+        {
+          "code": "DS-410",
+          "description": "Display stands · birch",
+          "quantity": 12,
+          "unitCents": 12400,
+          "rate": "$124.00",
+          "amount": "$1,488.00"
+        },
+        {
+          "code": "PP-120",
+          "description": "Printed panel sets",
+          "quantity": 12,
+          "unitCents": 4650,
+          "rate": "$46.50",
+          "amount": "$558.00"
+        },
+        {
+          "code": "FX-009",
+          "description": "Mounting hardware kits",
+          "quantity": 24,
+          "unitCents": 725,
+          "rate": "$7.25",
+          "amount": "$174.00"
+        },
+        {
+          "code": "PK-215",
+          "description": "Protective transit cases",
+          "quantity": 6,
+          "unitCents": 5800,
+          "rate": "$58.00",
+          "amount": "$348.00"
+        },
+        {
+          "code": "QC-100",
+          "description": "Pre-shipment inspection",
+          "quantity": 2,
+          "unitCents": 6500,
+          "rate": "$65.00",
+          "amount": "$130.00"
+        },
+        {
+          "code": "LB-401",
+          "description": "Serialized asset labels",
+          "quantity": 48,
+          "unitCents": 150,
+          "rate": "$1.50",
+          "amount": "$72.00"
+        },
+        {
+          "code": "SV-315",
+          "description": "On-site setup (hours)",
+          "quantity": 4,
+          "unitCents": 8500,
+          "rate": "$85.00",
+          "amount": "$340.00"
+        },
+        {
+          "code": "FR-020",
+          "description": "Insured ground freight",
+          "quantity": 1,
+          "unitCents": 18500,
+          "rate": "$185.00",
+          "amount": "$185.00"
+        }
+      ],
+      "discountCents": 15000,
+      "taxBps": 825,
+      "paidCents": 90000,
+      "terms": "Net 30. Reference the invoice number when submitting payment through the customer portal.",
+      "footer": "Sample invoice · all company and transaction details are fictional.",
+      "subtotal": "$3,295.00",
+      "discount": "$150.00",
+      "taxLabel": "Sales tax (8.25%)",
+      "tax": "$259.46",
+      "total": "$3,404.46",
+      "paid": "$900.00",
+      "balance": "$2,504.46"
+    },
+    "input": {
+      "number": "INV-1042",
+      "issuer": "North Quay Supply",
+      "issuerStreet": "18 Foundry Lane",
+      "issuerCity": "Portland, OR 97209",
+      "issuerEmail": "billing@northquay.example",
+      "customer": "Marin Workshop",
+      "customerStreet": "240 Channel Street, Suite 300",
+      "customerCity": "San Francisco, CA 94158",
+      "customerContact": "Attn: Accounts Payable",
+      "issueDate": "28 Nov 2026",
+      "dueDate": "28 Dec 2026",
+      "purchaseOrder": "PO-56018",
+      "currency": "USD",
+      "lines": [
+        {
+          "code": "DS-410",
+          "description": "Display stands · birch",
+          "quantity": 12,
+          "unitCents": 12400
+        },
+        {
+          "code": "PP-120",
+          "description": "Printed panel sets",
+          "quantity": 12,
+          "unitCents": 4650
+        },
+        {
+          "code": "FX-009",
+          "description": "Mounting hardware kits",
+          "quantity": 24,
+          "unitCents": 725
+        },
+        {
+          "code": "PK-215",
+          "description": "Protective transit cases",
+          "quantity": 6,
+          "unitCents": 5800
+        },
+        {
+          "code": "QC-100",
+          "description": "Pre-shipment inspection",
+          "quantity": 2,
+          "unitCents": 6500
+        },
+        {
+          "code": "LB-401",
+          "description": "Serialized asset labels",
+          "quantity": 48,
+          "unitCents": 150
+        },
+        {
+          "code": "SV-315",
+          "description": "On-site setup (hours)",
+          "quantity": 4,
+          "unitCents": 8500
+        },
+        {
+          "code": "FR-020",
+          "description": "Insured ground freight",
+          "quantity": 1,
+          "unitCents": 18500
+        }
+      ],
+      "discountCents": 15000,
+      "taxBps": 825,
+      "paidCents": 90000,
+      "terms": "Net 30. Reference the invoice number when submitting payment through the customer portal.",
+      "footer": "Sample invoice · all company and transaction details are fictional."
+    }
+  },
+  {
     "name": "Dispatch slip",
     "prompt": "Create a dispatch slip for a shipment of three print supplies.",
     "template": {
@@ -16,7 +1103,7 @@
             "style": {
               "padding": 46,
               "fontFamily": "Helvetica",
-              "color": "#182b27"
+              "color": "#202020"
             }
           },
           [
@@ -25,7 +1112,7 @@
               "style": {
                 "fontWeight": "bold",
                 "fontSize": 11,
-                "color": "#a32d12",
+                "color": "#202020",
                 "marginBottom": 38
               }
             },
@@ -38,7 +1125,10 @@
                 "fontSize": 12
               }
             },
-            ["field", "ref"]
+            [
+              "field",
+              "ref"
+            ]
           ],
           [
             "text",
@@ -49,7 +1139,10 @@
                 "marginBottom": 20
               }
             },
-            ["field", "title"]
+            [
+              "field",
+              "title"
+            ]
           ],
           [
             "text",
@@ -57,7 +1150,7 @@
               "style": {
                 "fontWeight": "bold",
                 "fontSize": 10,
-                "color": "#a32d12",
+                "color": "#202020",
                 "marginBottom": 6
               }
             },
@@ -71,7 +1164,10 @@
                 "marginBottom": 22
               }
             },
-            ["field", "summary"]
+            [
+              "field",
+              "summary"
+            ]
           ],
           [
             "each",
@@ -81,7 +1177,7 @@
               {
                 "style": {
                   "borderTopWidth": 1,
-                  "borderTopColor": "#a9b0a6",
+                  "borderTopColor": "#202020",
                   "paddingTop": 8,
                   "marginBottom": 10
                 }
@@ -94,7 +1190,10 @@
                     "fontSize": 13
                   }
                 },
-                ["field", "label"]
+                [
+                  "field",
+                  "label"
+                ]
               ],
               [
                 "text",
@@ -104,7 +1203,10 @@
                     "marginTop": 3
                   }
                 },
-                ["field", "value"]
+                [
+                  "field",
+                  "value"
+                ]
               ]
             ]
           ],
@@ -115,7 +1217,7 @@
                 "fontWeight": "bold",
                 "fontSize": 10,
                 "marginTop": 18,
-                "color": "#a32d12"
+                "color": "#202020"
               }
             },
             "RECEIVED BY"
@@ -128,7 +1230,10 @@
                 "marginTop": 5
               }
             },
-            ["field", "sign"]
+            [
+              "field",
+              "sign"
+            ]
           ]
         ]
       ]
@@ -160,110 +1265,279 @@
   },
   {
     "name": "Project brief",
-    "prompt": "Create a design project brief with a goal, deliverables and timeline.",
+    "prompt": "Create a project brief for a warehouse pilot with milestones, owners, risks and decisions.",
+    "image": "assets/brief.png",
+    "images": [
+      "assets/brief.png",
+      "assets/brief-page-2.png"
+    ],
+    "pdf": "assets/brief.pdf",
+    "data": {
+      "title": "Warehouse pilot",
+      "status": "ON TRACK",
+      "date": "30 November 2026",
+      "owner": "Lena Ortiz · Operations",
+      "summary": "North Quay is piloting barcode-assisted receiving on two inbound lanes. The pilot tests whether operators can spot discrepancies before inventory is released and reduce the time spent reconciling each truck.",
+      "target": "≤ 2% mismatch",
+      "nextGate": "15 Dec · Pilot review",
+      "milestones": [
+        {
+          "phase": "Baseline counts",
+          "person": "Samira Cole",
+          "due": "30 Nov",
+          "state": "Complete"
+        },
+        {
+          "phase": "Label and scan training",
+          "person": "Eli Santos",
+          "due": "04 Dec",
+          "state": "In progress"
+        },
+        {
+          "phase": "Lane 2 live test",
+          "person": "Mei Tan",
+          "due": "09 Dec",
+          "state": "Scheduled"
+        },
+        {
+          "phase": "Pilot review and decision",
+          "person": "Lena Ortiz",
+          "due": "15 Dec",
+          "state": "Scheduled"
+        }
+      ],
+      "decision": "Approve Lane 2 for the live test and reserve a second operator for the first morning shift.",
+      "measure": "Use 20 matched deliveries per lane. Log the planned quantity, confirmed quantity and elapsed reconciliation time for every delivery during the baseline and the pilot.",
+      "trend": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAACWCAAAAAAZeQTmAAAC2klEQVR42u3dzW3bQBCA0ZHBEtRECpmOUkY62kJSRHRxBzlYCghkg4DcWZm03jvYgQCN+POZWTqCcnkPOKc3hwDxgnhBvIgXxAviBfEiXhAviBfxwoEt/YdvjgxHcu09ePGuMiwbQLwgXsQL4gXxgng5tcUh4Em+73jOD1deLBtAvGDNS0RE/NzxnG+uvCBeEC/WvFhGH30Z7cqLZQOIF8SLeEG8IF6ICL/n/Z8XfdeAKy+IF8SLNS+W0a68IF7EC+KFr3zD5r6FOfEe9GP9z/G/DdyMLB953RDvdf4p/rXjOdenhzhhK192ZFSPtObFDRu8zg2be0BceREviBcOtea1msSVF8QL4kW8IF4QL+IF8YJ4QbyIF8QL4kW8IF4QL4gX8YJ4QbyIF8QL4gXxIl4QL+wz8WP9fbq9kWUjRz7W36fbGzk8MqpHWjZgzQviBfEiXhAviBfEi3hBvCBexAviBfGCeBEviBfEi3hBvCBeEC/iBfGCeBEviBfEC+JFvCBeEC/ihRO5vHcfvjkyHMl1Q7xg2QDiBfEiXhAviBfxwkksW5+Qbf0lI+LjW9u/Dd2Rf74fe2REFo/MmLCVGTO2cvfMotOzOd6WbbUB0e4vmQM/QN2R2SIyW/XIqB05pj+y1Y/MVr3jjx+JTz09Y8uGbBFt/CT2RrbR09gfWbyVA0088Vhm3cFcb2W2T97xt30vV3uQTzxy+AR2RmZm9Y5PGHmA07M93vtrZuF17F8jB16jPzKzfGT5jrfWRpYk3a3M+pFjB6K747n19CxxXJWZxOMGo3Zo/Sauz23lftdfOqec7k0HdHmldmds5Fk29Cuenj1viVzdu2a7/2lwVzojRw/O3yOHx/Z2fHBD+1uZ0aqPZfXI+jP+/CtvPr5m2c38Y+TQb2V7I1vhxJjwt/DErczykZUX3r077s3onJZ/Hka8IF4QL+IF8YJ4QbyIF8QL4kW8IF6Y4DfOcf7PIGG0zQAAAABJRU5ErkJggg==",
+      "risks": [
+        {
+          "risk": "Unreadable labels",
+          "level": "Medium",
+          "action": "Keep a manual count sheet and replace the outer label before staging."
+        },
+        {
+          "risk": "Peak-hour congestion",
+          "level": "High",
+          "action": "Separate training from the first carrier window and cap the pilot to two lanes."
+        },
+        {
+          "risk": "Missing baseline fields",
+          "level": "Low",
+          "action": "Have the shift lead review and sign the record before end-of-day."
+        }
+      ],
+      "handoff": "Share the weekly count log and review all held exceptions with Inventory Control every Friday. Keep the original log available through the pilot review."
+    },
     "template": {
       "v": 1,
       "root": [
         "document",
         {
-          "title": "Project brief"
+          "title": "North Quay project delivery brief",
+          "author": "Pressjet"
         },
         [
           "page",
           {
             "size": "A4",
             "style": {
-              "padding": 46,
-              "fontFamily": "Helvetica",
-              "color": "#182b27"
+              "padding": 40,
+              "fontFamily": "Helvetica"
             }
           },
           [
-            "text",
+            "view",
             {
               "style": {
-                "fontWeight": "bold",
-                "fontSize": 11,
-                "color": "#a32d12",
-                "marginBottom": 38
+                "flexDirection": "row",
+                "justifyContent": "space-between",
+                "marginBottom": 18
               }
             },
-            "PRESSJET     /     STUDIO DOCUMENTS"
+            [
+              "text",
+              {
+                "style": {
+                  "fontSize": 9,
+                  "color": "#202020",
+                  "fontWeight": "bold"
+                }
+              },
+              "NORTH QUAY / DELIVERY OFFICE"
+            ],
+            [
+              "text",
+              {
+                "style": {
+                  "fontSize": 9,
+                  "color": "#202020"
+                }
+              },
+              "DECISION BRIEF / 01"
+            ]
           ],
           [
             "text",
             {
               "style": {
-                "fontSize": 12
-              }
-            },
-            ["field", "ref"]
-          ],
-          [
-            "text",
-            {
-              "style": {
-                "fontSize": 38,
+                "fontSize": 34,
+                "color": "#202020",
                 "fontWeight": "bold",
-                "marginBottom": 20
-              }
-            },
-            ["field", "title"]
-          ],
-          [
-            "text",
-            {
-              "style": {
-                "fontWeight": "bold",
-                "fontSize": 10,
-                "color": "#a32d12",
                 "marginBottom": 6
               }
             },
-            "ASSIGNMENT"
+            [
+              "field",
+              "title"
+            ]
           ],
           [
             "text",
             {
               "style": {
-                "fontSize": 15,
-                "marginBottom": 22
+                "fontSize": 11,
+                "color": "#202020",
+                "marginBottom": 6
               }
             },
-            ["field", "summary"]
+            [
+              "field",
+              "date"
+            ]
           ],
           [
-            "each",
-            "items",
+            "text",
+            {
+              "style": {
+                "fontSize": 11,
+                "color": "#202020",
+                "marginBottom": 15
+              }
+            },
+            [
+              "field",
+              "owner"
+            ]
+          ],
+          [
+            "text",
+            {
+              "style": {
+                "fontSize": 12,
+                "color": "#202020",
+                "lineHeight": 1.3,
+                "marginBottom": 18
+              }
+            },
+            [
+              "field",
+              "summary"
+            ]
+          ],
+          [
+            "view",
+            {
+              "style": {
+                "padding": 14,
+                "backgroundColor": "#eeeeee",
+                "flexDirection": "row",
+                "justifyContent": "space-between"
+              }
+            },
             [
               "view",
               {
-                "style": {
-                  "borderTopWidth": 1,
-                  "borderTopColor": "#a9b0a6",
-                  "paddingTop": 8,
-                  "marginBottom": 10
-                }
+                "style": {}
               },
               [
                 "text",
                 {
                   "style": {
-                    "fontWeight": "bold",
-                    "fontSize": 13
+                    "fontSize": 9,
+                    "color": "#202020",
+                    "fontWeight": "bold"
                   }
                 },
-                ["field", "label"]
+                "STATUS"
               ],
               [
                 "text",
                 {
                   "style": {
-                    "fontSize": 12,
-                    "marginTop": 3
+                    "fontSize": 13,
+                    "color": "#202020",
+                    "fontWeight": "bold",
+                    "marginTop": 5
                   }
                 },
-                ["field", "value"]
+                [
+                  "field",
+                  "status"
+                ]
+              ]
+            ],
+            [
+              "view",
+              {
+                "style": {}
+              },
+              [
+                "text",
+                {
+                  "style": {
+                    "fontSize": 9,
+                    "color": "#202020",
+                    "fontWeight": "bold"
+                  }
+                },
+                "SUCCESS TARGET"
+              ],
+              [
+                "text",
+                {
+                  "style": {
+                    "fontSize": 13,
+                    "color": "#202020",
+                    "fontWeight": "bold",
+                    "marginTop": 5
+                  }
+                },
+                [
+                  "field",
+                  "target"
+                ]
+              ]
+            ],
+            [
+              "view",
+              {
+                "style": {}
+              },
+              [
+                "text",
+                {
+                  "style": {
+                    "fontSize": 9,
+                    "color": "#202020",
+                    "fontWeight": "bold"
+                  }
+                },
+                "NEXT GATE"
+              ],
+              [
+                "text",
+                {
+                  "style": {
+                    "fontSize": 13,
+                    "color": "#202020",
+                    "fontWeight": "bold",
+                    "marginTop": 5
+                  }
+                },
+                [
+                  "field",
+                  "nextGate"
+                ]
               ]
             ]
           ],
@@ -271,51 +1545,515 @@
             "text",
             {
               "style": {
+                "fontSize": 15,
+                "color": "#202020",
                 "fontWeight": "bold",
-                "fontSize": 10,
                 "marginTop": 18,
-                "color": "#a32d12"
+                "marginBottom": 8
               }
             },
-            "PREPARED FOR"
+            "Delivery milestones"
+          ],
+          [
+            "view",
+            {
+              "style": {
+                "flexDirection": "row",
+                "padding": 8,
+                "backgroundColor": "#202020",
+                "borderBottomWidth": 0.5,
+                "borderBottomColor": "#eeeeee"
+              }
+            },
+            [
+              "text",
+              {
+                "style": {
+                  "fontSize": 10,
+                  "color": "#ffffff",
+                  "width": 179,
+                  "fontWeight": "bold"
+                }
+              },
+              "Phase"
+            ],
+            [
+              "text",
+              {
+                "style": {
+                  "fontSize": 10,
+                  "color": "#ffffff",
+                  "width": 122,
+                  "fontWeight": "bold"
+                }
+              },
+              "Owner"
+            ],
+            [
+              "text",
+              {
+                "style": {
+                  "fontSize": 10,
+                  "color": "#ffffff",
+                  "width": 73,
+                  "fontWeight": "bold"
+                }
+              },
+              "Due"
+            ],
+            [
+              "text",
+              {
+                "style": {
+                  "fontSize": 10,
+                  "color": "#ffffff",
+                  "width": 115,
+                  "fontWeight": "bold"
+                }
+              },
+              "Status"
+            ]
+          ],
+          [
+            "each",
+            "milestones",
+            [
+              "view",
+              {
+                "style": {
+                  "flexDirection": "row",
+                  "padding": 8,
+                  "backgroundColor": "#ffffff",
+                  "borderBottomWidth": 0.5,
+                  "borderBottomColor": "#eeeeee"
+                }
+              },
+              [
+                "text",
+                {
+                  "style": {
+                    "fontSize": 10,
+                    "color": "#202020",
+                    "width": 179,
+                    "fontWeight": "normal"
+                  }
+                },
+                [
+                  "field",
+                  "phase"
+                ]
+              ],
+              [
+                "text",
+                {
+                  "style": {
+                    "fontSize": 10,
+                    "color": "#202020",
+                    "width": 122,
+                    "fontWeight": "normal"
+                  }
+                },
+                [
+                  "field",
+                  "person"
+                ]
+              ],
+              [
+                "text",
+                {
+                  "style": {
+                    "fontSize": 10,
+                    "color": "#202020",
+                    "width": 73,
+                    "fontWeight": "normal"
+                  }
+                },
+                [
+                  "field",
+                  "due"
+                ]
+              ],
+              [
+                "text",
+                {
+                  "style": {
+                    "fontSize": 10,
+                    "color": "#202020",
+                    "width": 115,
+                    "fontWeight": "normal"
+                  }
+                },
+                [
+                  "field",
+                  "state"
+                ]
+              ]
+            ]
+          ],
+          [
+            "view",
+            {
+              "style": {
+                "backgroundColor": "#eeeeee",
+                "padding": 13,
+                "marginTop": 18
+              }
+            },
+            [
+              "text",
+              {
+                "style": {
+                  "fontSize": 9,
+                  "color": "#202020",
+                  "fontWeight": "bold",
+                  "marginBottom": 5
+                }
+              },
+              "DECISION REQUESTED"
+            ],
+            [
+              "text",
+              {
+                "style": {
+                  "fontSize": 11,
+                  "color": "#202020",
+                  "lineHeight": 1.25
+                }
+              },
+              [
+                "field",
+                "decision"
+              ]
+            ]
+          ],
+          [
+            "view",
+            {
+              "style": {
+                "position": "absolute",
+                "left": 40,
+                "right": 40,
+                "bottom": 37,
+                "paddingTop": 8,
+                "borderTopWidth": 1,
+                "borderTopColor": "#eeeeee",
+                "flexDirection": "row",
+                "justifyContent": "space-between"
+              }
+            },
+            [
+              "text",
+              {
+                "style": {
+                  "fontSize": 8,
+                  "color": "#202020"
+                }
+              },
+              "PROJECT DELIVERY BRIEF · SAMPLE DOCUMENT"
+            ],
+            [
+              "text",
+              {
+                "style": {
+                  "fontSize": 9,
+                  "color": "#202020",
+                  "fontWeight": "bold"
+                }
+              },
+              "PAGE 1 / 2"
+            ]
+          ]
+        ],
+        [
+          "page",
+          {
+            "size": "A4",
+            "style": {
+              "padding": 40,
+              "fontFamily": "Helvetica"
+            }
+          },
+          [
+            "view",
+            {
+              "style": {
+                "flexDirection": "row",
+                "justifyContent": "space-between",
+                "marginBottom": 18
+              }
+            },
+            [
+              "text",
+              {
+                "style": {
+                  "fontSize": 9,
+                  "color": "#202020",
+                  "fontWeight": "bold"
+                }
+              },
+              "NORTH QUAY / DELIVERY OFFICE"
+            ],
+            [
+              "text",
+              {
+                "style": {
+                  "fontSize": 9,
+                  "color": "#202020"
+                }
+              },
+              "OPERATING PLAN / 02"
+            ]
           ],
           [
             "text",
             {
               "style": {
-                "fontSize": 13,
-                "marginTop": 5
+                "fontSize": 29,
+                "color": "#202020",
+                "fontWeight": "bold",
+                "marginBottom": 10
               }
             },
-            ["field", "sign"]
+            "Measurement and risks"
+          ],
+          [
+            "text",
+            {
+              "style": {
+                "fontSize": 12,
+                "color": "#202020",
+                "lineHeight": 1.3,
+                "marginBottom": 14
+              }
+            },
+            [
+              "field",
+              "measure"
+            ]
+          ],
+          [
+            "text",
+            {
+              "style": {
+                "fontSize": 9,
+                "color": "#202020",
+                "fontWeight": "bold",
+                "marginBottom": 8
+              }
+            },
+            "REFERENCE TREND / COUNT COMPLETION"
+          ],
+          [
+            "image",
+            {
+              "src": [
+                "field",
+                "trend"
+              ],
+              "style": {
+                "width": 495,
+                "height": 106
+              }
+            }
+          ],
+          [
+            "text",
+            {
+              "style": {
+                "fontSize": 15,
+                "color": "#202020",
+                "fontWeight": "bold",
+                "marginTop": 18,
+                "marginBottom": 8
+              }
+            },
+            "Risk register"
+          ],
+          [
+            "view",
+            {
+              "style": {
+                "flexDirection": "row",
+                "padding": 8,
+                "backgroundColor": "#202020",
+                "borderBottomWidth": 0.5,
+                "borderBottomColor": "#eeeeee"
+              }
+            },
+            [
+              "text",
+              {
+                "style": {
+                  "fontSize": 10,
+                  "color": "#ffffff",
+                  "width": 140,
+                  "fontWeight": "bold"
+                }
+              },
+              "Risk"
+            ],
+            [
+              "text",
+              {
+                "style": {
+                  "fontSize": 10,
+                  "color": "#ffffff",
+                  "width": 65,
+                  "fontWeight": "bold"
+                }
+              },
+              "Level"
+            ],
+            [
+              "text",
+              {
+                "style": {
+                  "fontSize": 10,
+                  "color": "#ffffff",
+                  "width": 280,
+                  "fontWeight": "bold"
+                }
+              },
+              "Mitigation"
+            ]
+          ],
+          [
+            "each",
+            "risks",
+            [
+              "view",
+              {
+                "style": {
+                  "flexDirection": "row",
+                  "padding": 8,
+                  "backgroundColor": "#ffffff",
+                  "borderBottomWidth": 0.5,
+                  "borderBottomColor": "#eeeeee"
+                }
+              },
+              [
+                "text",
+                {
+                  "style": {
+                    "fontSize": 10,
+                    "color": "#202020",
+                    "width": 140,
+                    "fontWeight": "normal"
+                  }
+                },
+                [
+                  "field",
+                  "risk"
+                ]
+              ],
+              [
+                "text",
+                {
+                  "style": {
+                    "fontSize": 10,
+                    "color": "#202020",
+                    "width": 65,
+                    "fontWeight": "normal"
+                  }
+                },
+                [
+                  "field",
+                  "level"
+                ]
+              ],
+              [
+                "text",
+                {
+                  "style": {
+                    "fontSize": 10,
+                    "color": "#202020",
+                    "width": 280,
+                    "fontWeight": "normal"
+                  }
+                },
+                [
+                  "field",
+                  "action"
+                ]
+              ]
+            ]
+          ],
+          [
+            "view",
+            {
+              "style": {
+                "backgroundColor": "#eeeeee",
+                "padding": 13,
+                "marginTop": 18
+              }
+            },
+            [
+              "text",
+              {
+                "style": {
+                  "fontSize": 9,
+                  "color": "#202020",
+                  "fontWeight": "bold",
+                  "marginBottom": 5
+                }
+              },
+              "WEEKLY HANDOFF"
+            ],
+            [
+              "text",
+              {
+                "style": {
+                  "fontSize": 11,
+                  "color": "#202020",
+                  "lineHeight": 1.25
+                }
+              },
+              [
+                "field",
+                "handoff"
+              ]
+            ]
+          ],
+          [
+            "view",
+            {
+              "style": {
+                "position": "absolute",
+                "left": 40,
+                "right": 40,
+                "bottom": 37,
+                "paddingTop": 8,
+                "borderTopWidth": 1,
+                "borderTopColor": "#eeeeee",
+                "flexDirection": "row",
+                "justifyContent": "space-between"
+              }
+            },
+            [
+              "text",
+              {
+                "style": {
+                  "fontSize": 8,
+                  "color": "#202020"
+                }
+              },
+              "PROJECT DELIVERY BRIEF · SAMPLE DOCUMENT"
+            ],
+            [
+              "text",
+              {
+                "style": {
+                  "fontSize": 9,
+                  "color": "#202020",
+                  "fontWeight": "bold"
+                }
+              },
+              "PAGE 2 / 2"
+            ]
           ]
         ]
       ]
-    },
-    "data": {
-      "title": "Project brief",
-      "ref": "PJ / 002",
-      "summary": "Prepare a printed field guide for the autumn exhibition.",
-      "items": [
-        {
-          "label": "Goal",
-          "value": "A pocket guide visitors can keep."
-        },
-        {
-          "label": "Deliverables",
-          "value": "Cover, map and twelve exhibit notes."
-        },
-        {
-          "label": "Timeline",
-          "value": "Proof on Monday. Print on Friday."
-        }
-      ],
-      "sign": "Exhibition team"
-    },
-    "heading": "Assignment",
-    "sign": "Prepared for",
-    "pdf": "assets/brief.pdf",
-    "image": "assets/brief.png"
+    }
   },
   {
     "name": "Meeting agenda",
@@ -334,7 +2072,7 @@
             "style": {
               "padding": 46,
               "fontFamily": "Helvetica",
-              "color": "#182b27"
+              "color": "#202020"
             }
           },
           [
@@ -343,7 +2081,7 @@
               "style": {
                 "fontWeight": "bold",
                 "fontSize": 11,
-                "color": "#a32d12",
+                "color": "#202020",
                 "marginBottom": 38
               }
             },
@@ -356,7 +2094,10 @@
                 "fontSize": 12
               }
             },
-            ["field", "ref"]
+            [
+              "field",
+              "ref"
+            ]
           ],
           [
             "text",
@@ -367,7 +2108,10 @@
                 "marginBottom": 20
               }
             },
-            ["field", "title"]
+            [
+              "field",
+              "title"
+            ]
           ],
           [
             "text",
@@ -375,7 +2119,7 @@
               "style": {
                 "fontWeight": "bold",
                 "fontSize": 10,
-                "color": "#a32d12",
+                "color": "#202020",
                 "marginBottom": 6
               }
             },
@@ -389,7 +2133,10 @@
                 "marginBottom": 22
               }
             },
-            ["field", "summary"]
+            [
+              "field",
+              "summary"
+            ]
           ],
           [
             "each",
@@ -399,7 +2146,7 @@
               {
                 "style": {
                   "borderTopWidth": 1,
-                  "borderTopColor": "#a9b0a6",
+                  "borderTopColor": "#202020",
                   "paddingTop": 8,
                   "marginBottom": 10
                 }
@@ -412,7 +2159,10 @@
                     "fontSize": 13
                   }
                 },
-                ["field", "label"]
+                [
+                  "field",
+                  "label"
+                ]
               ],
               [
                 "text",
@@ -422,7 +2172,10 @@
                     "marginTop": 3
                   }
                 },
-                ["field", "value"]
+                [
+                  "field",
+                  "value"
+                ]
               ]
             ]
           ],
@@ -433,7 +2186,7 @@
                 "fontWeight": "bold",
                 "fontSize": 10,
                 "marginTop": 18,
-                "color": "#a32d12"
+                "color": "#202020"
               }
             },
             "MEETING OWNER"
@@ -446,7 +2199,10 @@
                 "marginTop": 5
               }
             },
-            ["field", "sign"]
+            [
+              "field",
+              "sign"
+            ]
           ]
         ]
       ]

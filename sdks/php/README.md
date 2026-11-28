@@ -267,3 +267,7 @@ to the test container.
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE).
+
+## HTML invoices
+
+With HTML enabled on the server, `$client->html('<p>Invoice 42</p>')` returns PDF bytes. Pass print stylesheets, image attachments and the optional PDF/UA-1 profile in the HTML settings. [Deployment and limits](../../docs/self-hosting.md#print-existing-html-invoices)

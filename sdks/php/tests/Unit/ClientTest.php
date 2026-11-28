@@ -50,6 +50,17 @@ final class ClientTest extends TestCase
         self::assertStringNotContainsString('private-', print_r($request, true));
     }
 
+    public function testHtmlEncodesImageAttachments(): void
+    {
+        $transport = new FakeTransport(self::pdf());
+        $pdf = self::client($transport)->html('<p>Hi</p>', ['images' => ['logo' => 'abc']]);
+        self::assertSame(self::PDF, $pdf);
+        $request = $transport->requests[0];
+        self::assertSame('http://pressjet.test/v1/html', $request->url);
+        $body = json_decode((string) $request->body, true, 512, JSON_THROW_ON_ERROR);
+        self::assertEquals(['version' => 1, 'html' => '<p>Hi</p>', 'images' => ['logo' => 'YWJj']], $body);
+    }
+
     public function testGenerateSendsTheDocumentAndReturnsBytes(): void
     {
         $transport = new FakeTransport(self::pdf());

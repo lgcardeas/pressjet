@@ -369,7 +369,17 @@ impl Pool {
 
         shared.active.fetch_add(1, Ordering::Relaxed);
 
-        let outcome = self.run_on_worker(operation, &body, deadline).await;
+        let outcome = if operation == Operation::Html {
+            match crate::html::layout(config, &body, deadline).await {
+                Ok(crate::html::Output::Layout(layout)) => {
+                    self.run_on_worker(Operation::Generate, &layout, deadline).await
+                }
+                Ok(crate::html::Output::Pdf(pdf)) => Ok(pdf),
+                Err(error) => Err(error),
+            }
+        } else {
+            self.run_on_worker(operation, &body, deadline).await
+        };
 
         shared.active.fetch_sub(1, Ordering::Relaxed);
 
@@ -469,6 +479,7 @@ mod frame_tests {
             access_log: false,
             metrics_token: None,
             signer: None,
+            html_socket: None,
         }))
         .unwrap();
         let _held = pool.shared.slots.acquire().await.unwrap();

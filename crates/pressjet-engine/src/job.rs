@@ -68,6 +68,7 @@ fn render(
 
             Ok(rasterize(&bytes, fields.get("options"), limits)?.finish(None))
         }
+        Operation::Html => Err("HTML requires a configured layout service".into()),
         Operation::Generate => generate(fields.get("layout"), limits),
         Operation::Preview => {
             let pdf = generate(fields.get("layout"), limits)?;

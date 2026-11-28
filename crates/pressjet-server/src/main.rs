@@ -10,6 +10,7 @@
 //!   can still be probed.
 
 mod config;
+mod html;
 mod keys;
 mod limiter;
 mod listener;
@@ -157,7 +158,10 @@ fn render(arguments: &[&str]) -> Result<(), String> {
     let name = option(arguments, &["--operation"])?.unwrap_or("generate");
     let operation = Operation::ALL
         .into_iter()
-        .find(|operation| keys::operation_name(*operation) == name && *operation != Operation::Sign)
+        .find(|operation| {
+            keys::operation_name(*operation) == name
+                && !matches!(operation, Operation::Sign | Operation::Html)
+        })
         .ok_or_else(|| format!("unknown operation \"{name}\""))?;
 
     let mut text = Vec::new();

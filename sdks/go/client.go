@@ -222,6 +222,25 @@ func (c *Client) Generate(ctx context.Context, doc *Node) ([]byte, error) {
 	})
 }
 
+// HTMLOptions configures the isolated HTML renderer. Images contain raw PNG or JPEG bytes.
+type HTMLOptions struct {
+	Stylesheets []string          `json:"stylesheets,omitempty"`
+	Images      map[string][]byte `json:"images,omitempty"`
+	OmitImages  []string          `json:"omitImages,omitempty"`
+	Profile     string            `json:"profile,omitempty"`
+	FontFamily  string            `json:"fontFamily,omitempty"`
+}
+
+// HTML prints populated HTML. opts may be nil.
+func (c *Client) HTML(ctx context.Context, html string, opts *HTMLOptions) ([]byte, error) {
+	body := struct {
+		*HTMLOptions
+		Version int    `json:"version"`
+		HTML    string `json:"html"`
+	}{opts, protocolVersion, html}
+	return c.send(ctx, http.MethodPost, "/v1/html", body)
+}
+
 // Preview renders a document and returns the PDF with one PNG per page. opts may be nil.
 func (c *Client) Preview(ctx context.Context, doc *Node, opts *RasterOptions) (*PreviewResult, error) {
 	var answer struct {

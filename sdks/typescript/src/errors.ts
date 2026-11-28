@@ -29,6 +29,7 @@ export const ErrorCode = {
   /** The server is stopping. */
   ShuttingDown: "shutting_down",
   /** The server has no signing certificate. */
+  HtmlNotConfigured: "html_not_configured",
   SigningNotConfigured: "signing_not_configured",
   /** The request body is wrong; `detail` says where. */
   InvalidRequest: "invalid_request",

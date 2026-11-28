@@ -108,6 +108,7 @@ fn title(code: &str) -> &'static str {
         "rate_limited" => "Too many requests for this API key",
         "server_busy" => "The server is at capacity; retry shortly",
         "shutting_down" => "The server is shutting down; retry shortly",
+        "html_not_configured" => "This server has no HTML layout service",
         "signing_not_configured" => "This server has no signing certificate",
         "invalid_request" => "The request is malformed",
         "invalid_document" => "The document cannot be rendered",
@@ -215,6 +216,7 @@ impl App {
         Operation::ALL
             .into_iter()
             .filter(|operation| *operation != Operation::Sign || self.config.signer.is_some())
+            .filter(|operation| *operation != Operation::Html || self.config.html_socket.is_some())
             .map(operation_name)
             .collect()
     }
@@ -355,6 +357,10 @@ impl App {
 
         self.rate_limit(&key, exchange)?;
 
+        if operation == Operation::Html && self.config.html_socket.is_none() {
+            return Err(Failure::new(501, "html_not_configured"));
+        }
+
         if operation == Operation::Sign && self.config.signer.is_none() {
             return Err(Failure::new(501, "signing_not_configured"));
         }
@@ -380,9 +386,14 @@ impl App {
         // The body is read up to the limit even when it declares more, so the caller can finish
         // writing and read the refusal instead of meeting a closed connection. A slow body holds
         // its slots for `body_timeout` at most, and only its own key's share of them.
+        let body_limit = if operation == Operation::Html {
+            config.maximum_request_bytes.min(crate::html::MAX_REQUEST_BYTES)
+        } else {
+            config.maximum_request_bytes
+        };
         let body = match tokio::time::timeout(
             config.body_timeout,
-            to_bytes(request.into_body(), config.maximum_request_bytes),
+            to_bytes(request.into_body(), body_limit),
         )
         .await
         {

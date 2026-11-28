@@ -58,6 +58,15 @@ def test_generate_sends_the_request_and_returns_bytes(server: FakeServer) -> Non
     assert len(request.headers["x-request-id"]) == 32
 
 
+def test_html_encodes_image_attachments(server: FakeServer) -> None:
+    server.reply(Reply(200, PDF))
+    with client_for(server) as client:
+        assert client.html("<p>Hi</p>", {"images": {"logo": b"abc"}}) == PDF
+    [request] = server.received
+    assert request.path == "/v1/html"
+    assert request.json() == {"version": 1, "html": "<p>Hi</p>", "images": {"logo": "YWJj"}}
+
+
 def test_environment_fallbacks(server: FakeServer, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PRESSJET_API_KEY", "pj_sk_env")
     monkeypatch.setenv("PRESSJET_URL", server.url)

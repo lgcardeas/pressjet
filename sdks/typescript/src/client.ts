@@ -14,6 +14,7 @@ import type {
   DocumentNode,
   Flow,
   HealthResult,
+  HtmlOptions,
   PreviewResult,
   RasterOptions,
   RasterResult,
@@ -129,6 +130,17 @@ export class Pressjet {
   /** Renders a document to PDF bytes (`POST /v1/generate`). */
   generate(document: DocumentInput, options?: RequestOptions): Promise<Uint8Array> {
     return this.#bytes("/v1/generate", { version: PROTOCOL_VERSION, layout: document }, options);
+  }
+
+  /** Prints populated HTML with the server's optional isolated layout service. */
+  html(html: string, settings: HtmlOptions = {}, options?: RequestOptions): Promise<Uint8Array> {
+    const images =
+      settings.images === undefined
+        ? undefined
+        : Object.fromEntries(
+            Object.entries(settings.images).map(([url, value]) => [url, toBase64Input(value)]),
+          );
+    return this.#bytes("/v1/html", { ...settings, version: PROTOCOL_VERSION, html, images }, options);
   }
 
   /** Renders a document and returns the PDF with one PNG per page (`POST /v1/preview`). */

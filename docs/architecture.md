@@ -32,6 +32,14 @@ document that loops or exhausts memory can only end its own worker. Results are 
 `(credential digest, operation, body)` with a byte bound and a time to live, and identical requests in flight
 share one render.
 
+## Optional HTML service
+
+The API applies the same key, origin, admission and cache rules to `POST /v1/html`. While holding a pool slot, it opens a private Unix socket to the HTML service. The job carries the remaining deadline, rendering limits and request body. Credentials and signing material stay in the API.
+
+The HTML process validates a closed print profile and lays out the supplied document in a fresh child process. The resolver serves attached images. Standard invoices return positioned JSON to a native worker for validation and PDF writing. Documents with a selected brand font, PDF/UA semantics or box shadows are written inside the isolated child. The PDF/UA finisher uses source element identities to reconnect table fragments across pages and to associate values with their column and row headers.
+
+The container has no external network connection. The parent verifies the font catalog at startup. Its children have a process memory limit and a wall-clock timer. The socket protocol and both images are versioned and deployed together. [Deployment and limits](self-hosting.md#print-existing-html-invoices)
+
 ## The engine
 
 **Validation** (`layout/tree.rs`) checks the tree against closed sets of node kinds, properties and

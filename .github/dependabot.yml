@@ -25,3 +25,9 @@ updates:
   - package-ecosystem: docker
     directory: /
     schedule: { interval: weekly }
+  - package-ecosystem: docker
+    directory: /services/html
+    schedule: { interval: weekly }
+  - package-ecosystem: pip
+    directory: /services/html
+    schedule: { interval: weekly }

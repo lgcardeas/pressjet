@@ -53,6 +53,7 @@ Methods (each takes per-call options to override the timeout and add headers, wh
 | Method | Request | Returns |
 | --- | --- | --- |
 | `generate(document)` | `POST /v1/generate` `{version, layout}` | PDF bytes |
+| `html(html, settings?)` | `POST /v1/html` with version, populated HTML and optional stylesheets, images, omissions, font family and print profile | PDF bytes |
 | `preview(document, options?)` | `POST /v1/preview` `{version, layout, options}` (options default `{}`) | `{ pdf: bytes, totalPages, pages: [{ pageNumber, width, height, png: bytes }] }` |
 | `draw(flow, appendPdfs?)` | `POST /v1/draw` `{version, flow, appendPdfs?}` | PDF bytes |
 | `merge(pdfs)` | `POST /v1/merge` `{version, pdfs}` | PDF bytes |

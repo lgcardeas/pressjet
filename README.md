@@ -4,15 +4,7 @@
 with flexbox; Pressjet lays it out, paginates it and writes the PDF in milliseconds. Run it
 yourself as one small container, and call it from any language.
 
-```text
-                     Pressjet     Gotenberg 8 (Chromium)
-100-page invoice     218 ms       1.19 s
-200-page invoice     493 ms       2.67 s
-1-page documents/s   544          1.6          (one CPU each)
-Docker image         60 MB        2.4 GB
-```
-
-<sub>One CPU and 1 GiB per engine, same machine, same invoice; see [Benchmarks](#benchmarks).</sub>
+On our 500-item native invoice benchmark, Pressjet took **85 ms**, Gotenberg **520 ms**, Browserless **1.04 s**, WeasyPrint **2.33 s** and react-pdf **3.02 s**. Each renderer used its supported input format. The public HTML endpoint has separate measurements below. [Benchmarks, resource use and reproduction](#benchmarks)
 
 ## Why Pressjet
 
@@ -21,9 +13,7 @@ Docker image         60 MB        2.4 GB
   down quadratically.
 - **Small and self-contained.** One Rust binary, fonts compiled in, no browser, no LibreOffice, no
   shell in the image. It starts in milliseconds and idles at under 20 MiB.
-- **Safe with untrusted input.** Every document is validated against a closed schema; nothing is
-  fetched from the network or read from disk; each job runs in a separate worker process with a
-  memory cap and a deadline.
+- **Bounded rendering.** The native engine validates JSON against a closed schema and reads no files during rendering. The optional HTML service runs without external network access and uses attached images and deployment-installed fonts. Both paths enforce admission, memory limits and deadlines.
 - **A real API.** API keys, per-key rate limits, browser keys locked to your origins, error
   answers that say exactly what is wrong and where, Prometheus metrics, and key rotation without a
   restart.
@@ -87,6 +77,10 @@ curl -s http://localhost:8080/v1/generate \
           {"type":"text","properties":{},"children":["Hello, PDF"]}]}]}}' > hello.pdf
 ```
 
+### Print an existing HTML invoice
+
+Enable the optional HTML service and call `await pressjet.html(populatedHtml)`. It supports print CSS, tables with repeated headers, attached logos, deployment-installed fonts and a PDF/UA-1 profile. The native JSON API continues to run in a single Rust container. [Deployment, supported inputs and examples](docs/self-hosting.md#print-existing-html-invoices)
+
 ## SDKs
 
 | Language | Install | Source |
@@ -145,7 +139,38 @@ file and a Kubernetes manifest are in [deploy/](deploy).
 
 ## Benchmarks
 
-For the same invoice rendered by Pressjet, Gotenberg, Browserless, WeasyPrint and react-pdf, see the [fixed-row comparison, CPU and memory charts, raw data and reproduction steps](bench/competitors/README.md).
+Five renderers generated the same synthetic invoices with 1, 100 and 500 line items. The table shows the **500-item invoice (17 pages)** from the instrumented run on November 27, 2026. Each container had 1 CPU and 1 GiB of RAM. Timing started after warm-up, with one client and seven sequential requests per renderer and size.
+
+All values are medians per invoice. Peak RAM is the highest container memory sample recorded during each request.
+
+| Renderer | HTTP latency (ms) | CPU time (ms) | Peak RAM (MiB) | PDF size (KiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Pressjet 0.1.0 | 84.56 | 83.97 | 15.79 | 97.31 |
+| Gotenberg 9.10.3 | 519.59 | 540.11 | 265.55 | 53.13 |
+| Browserless Chromium 2.64.4 | 1,043.35 | 1,055.29 | 461.82 | 375.24 |
+| WeasyPrint 70.0 | 2,328.03 | 2,323.04 | 81.66 | 50.73 |
+| react-pdf 4.9.2 | 3,016.95 | 3,057.55 | 124.76 | 48.69 |
+
+Pressjet had the lowest latency and CPU time on this workload. react-pdf produced the smallest PDF. Pressjet rendered its native JSON tree, react-pdf used React components, and the other three engines rendered HTML. Font embedding and tagging defaults varied. RAM includes the service and its child processes, sampled every 5 ms, so short peaks can be missed.
+
+![Latency, CPU and sampled peak container memory for all five renderers at three invoice sizes](bench/results/invoice-resources.png)
+
+[Per-request measurements](bench/results/invoice-resources-2026-11-27.csv) · [Summary CSV](bench/results/invoice-resource-summary.csv) · [Method, page previews and reproduction steps](bench/competitors/README.md)
+
+### Identical HTML input
+
+The [local HTML importer](experiments/html-invoices/COMMON.md) computes print layout with WeasyPrint and writes the PDF with Pressjet. The [four-engine comparison](experiments/html-invoices/COMMON.md#reproduce-the-identical-html-benchmark) sends identical HTML to each service and times the full request through the benchmark adapters. These measurements predate the public HTML endpoint. For an 18-item invoice with one warm client, median HTTP times were **48.85 ms** for Pressjet, **154.94 ms** for WeasyPrint, **422.43 ms** for Gotenberg and **906.05 ms** for Browserless.
+
+### Public HTML endpoint and native JSON
+
+On a 500-item freight invoice the production API took **4.01 s from HTML** and **51.59 ms from native JSON** (median of seven warm requests per format, cache disabled). Both outputs contained all 500 items and the correct total. The HTML worker computes print layout before native PDF writing. Use these endpoint measurements when sizing the HTML deployment.
+
+![HTTP latency, combined CPU time and separate container memory for 1, 100 and 500 invoice items](bench/results/html-production.png)
+
+[Per-request measurements](bench/results/html-production.csv) · [Hardware, quotas and reproduction](docs/self-hosting.md#measure-html-and-native-invoices)
+
+
+### Page scaling and concurrent clients with Gotenberg 8
 
 Measured on 2026-11-27 with [bench/bench.py](bench/bench.py), which anyone can rerun. Each engine ran
 in a container limited to 1 CPU and 1 GiB on the same machine. The document is a synthetic invoice
@@ -163,8 +188,7 @@ document, so no cache answered, and Pressjet ran with one worker.
 | 500 | 1.08 s | not run | 2.2 ms |
 
 With 8 concurrent clients and one CPU each, Pressjet rendered 544 one-page documents per second
-(p95 22 ms) and Gotenberg 1.6 (p95 7.5 s). Pressjet keeps no state between requests, so more
-instances behind a load balancer add capacity one for one.
+(p95 22 ms) and Gotenberg 1.6 (p95 7.5 s).
 
 ## Project layout
 

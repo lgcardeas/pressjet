@@ -123,6 +123,20 @@ class Client
     }
 
     /**
+     * Prints populated HTML. Image strings are raw bytes; Base64 values pass through.
+     *
+     * @param array{stylesheets?: list<string>, images?: array<string, string|Base64>, omitImages?: list<string>, profile?: 'standard'|'pdf-ua-1', fontFamily?: string} $settings
+     */
+    public function html(string $html, array $settings = [], ?RequestOptions $options = null): string
+    {
+        $payload = ['html' => $html] + $settings;
+        if (isset($settings['images'])) {
+            $payload['images'] = (object) array_map([Base64::class, 'of'], $settings['images']);
+        }
+        return $this->post('/v1/html', $payload, $options)->body;
+    }
+
+    /**
      * Renders a document and returns the PDF with an image of each page.
      *
      * @param RasterOptions $rasterOptions

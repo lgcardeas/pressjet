@@ -395,3 +395,21 @@ func TestFormattedClientOmitsCredentials(t *testing.T) {
 		t.Fatal("formatted client exposed a credential")
 	}
 }
+
+func TestHTMLImageAttachment(t *testing.T) {
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Version int
+			HTML    string
+			Images  map[string]string
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || r.URL.Path != "/v1/html" || body.Version != 1 || body.HTML != "<p>Hi</p>" || body.Images["logo"] != "YWJj" {
+			t.Errorf("unexpected HTML request: %+v, %v", body, err)
+		}
+		_, _ = io.WriteString(w, "pdf")
+	})
+	pdf, err := client.HTML(context.Background(), "<p>Hi</p>", &HTMLOptions{Images: map[string][]byte{"logo": []byte("abc")}})
+	if err != nil || string(pdf) != "pdf" {
+		t.Fatalf("HTML returned %q, %v", pdf, err)
+	}
+}

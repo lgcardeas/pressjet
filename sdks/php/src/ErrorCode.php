@@ -23,6 +23,7 @@ enum ErrorCode: string
     case RateLimited = 'rate_limited';
     case ServerBusy = 'server_busy';
     case ShuttingDown = 'shutting_down';
+    case HtmlNotConfigured = 'html_not_configured';
     case SigningNotConfigured = 'signing_not_configured';
     case InvalidRequest = 'invalid_request';
     case InvalidDocument = 'invalid_document';

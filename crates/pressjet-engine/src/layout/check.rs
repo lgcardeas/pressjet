@@ -183,12 +183,6 @@ fn nearest<'a>(key: &str, candidates: &[&'a str]) -> Option<&'a str> {
 fn style_advice(key: &str) -> String {
     let known = match key {
         "border" => "Use borderWidth: \"1 solid #dddddd\".",
-        "borderTop" | "borderTopStyle" => "Use borderTopWidth and borderTopColor.",
-        "borderBottom" | "borderBottomStyle" => "Use borderBottomWidth and borderBottomColor.",
-        "borderLeft" | "borderRight" | "borderLeftWidth" | "borderRightWidth"
-        | "borderLeftColor" | "borderRightColor" => {
-            "Only the top and bottom borders can differ from borderWidth. Draw a side rule as a view with width: 1 and a backgroundColor."
-        }
         "borderTopLeftRadius"
         | "borderTopRightRadius"
         | "borderBottomLeftRadius"
@@ -330,7 +324,8 @@ fn keywords(key: &str) -> Option<&'static [&'static str]> {
         "alignItems" | "alignSelf" => &["flex-start", "flex-end", "center", "stretch", "baseline"],
         "textAlign" => &["left", "right", "center", "justify"],
         "position" => &["relative", "absolute"],
-        "borderStyle" => &["solid", "dashed", "dotted"],
+        "borderStyle" | "borderTopStyle" | "borderRightStyle" | "borderBottomStyle"
+        | "borderLeftStyle" => &["solid", "dashed", "dotted", "none", "hidden"],
         "objectFit" => &["fill", "contain", "cover", "none", "scale-down"],
         _ => return None,
     })

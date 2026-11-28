@@ -176,6 +176,44 @@ mod tests {
     }
 
     #[test]
+    fn a_border_on_one_side_paints_inside_that_side_only() {
+        // The view sits at (32, 32), 200 by 100 points.
+        for (side, key) in
+            [(0, "borderTop"), (1, "borderRight"), (2, "borderBottom"), (3, "borderLeft")]
+        {
+            let rule = node(
+                "view",
+                json!({ "style": { "width": 200, "height": 100, key: "2 solid #333333" } }),
+                vec![],
+            );
+            let pdf = generate(Some(&document(vec![rule])), &LIMITS).expect("a PDF");
+            let doc = lopdf::Document::load_mem(&pdf).expect("a readable PDF");
+            let content = doc.get_and_decode_page_content(doc.get_pages()[&1]).expect("content");
+            let points: Vec<(f32, f32)> = content
+                .operations
+                .iter()
+                .filter(|op| matches!(op.operator.as_str(), "m" | "l"))
+                .map(|op| {
+                    let coordinate =
+                        |index: usize| op.operands[index].as_float().expect("a number");
+                    (coordinate(0), coordinate(1))
+                })
+                .collect();
+            let inside = |(x, y): (f32, f32)| match side {
+                0 => (32.0..=34.0).contains(&y),
+                1 => (230.0..=232.0).contains(&x),
+                2 => (130.0..=132.0).contains(&y),
+                _ => (32.0..=34.0).contains(&x),
+            };
+
+            assert!(
+                !content.operations.iter().any(|op| matches!(op.operator.as_str(), "W" | "W*"))
+            );
+            assert!(!points.is_empty() && points.into_iter().all(inside), "{key}");
+        }
+    }
+
+    #[test]
     fn draws_every_border_style_and_image_fit() {
         let mut bytes = Vec::new();
 

@@ -265,6 +265,83 @@ fn side_share(side: usize, bounds: Bounds, widths: [f32; 4]) -> Option<Path> {
     polygon(&[(left, top), (right, top), (right, bottom), (left, bottom)])
 }
 
+/// Borders on a box with square corners. Facing borders wider than the box share it in
+/// proportion to their widths, as the rounded painting does.
+fn paint_square_borders(surface: &mut Surface, node: &Node, bounds: Bounds, widths: [f32; 4]) {
+    let Bounds { x, y, width, height } = bounds;
+    let (right, bottom) = (x + width, y + height);
+    let fit = |near: f32, far: f32, room: f32| {
+        if near + far > room && near + far > 0.0 {
+            (near * room / (near + far), far * room / (near + far))
+        } else {
+            (near, far)
+        }
+    };
+    let (top, below) = fit(widths[TOP], widths[BOTTOM], height);
+    let (left, side) = fit(widths[LEFT], widths[RIGHT], width);
+    let inner = (x + left, y + top, right - side, bottom - below);
+
+    for edge in [TOP, RIGHT, BOTTOM, LEFT] {
+        if widths[edge] <= 0.0 {
+            continue;
+        }
+
+        let style = node.style.border_style[edge];
+        let color = node.style.border_color[edge];
+        let paint = fill(color, paint_opacity(color, node));
+
+        if style == BorderStyle::Solid {
+            let corners = match edge {
+                TOP => [(x, y), (right, y), (inner.2, inner.1), (inner.0, inner.1)],
+                RIGHT => [(right, y), (right, bottom), (inner.2, inner.3), (inner.2, inner.1)],
+                BOTTOM => [(right, bottom), (x, bottom), (inner.0, inner.3), (inner.2, inner.3)],
+                _ => [(x, bottom), (x, y), (inner.0, inner.1), (inner.0, inner.3)],
+            };
+
+            if let Some(path) = polygon(&corners) {
+                surface.set_fill(Some(paint));
+                surface.draw_path(&path);
+            }
+
+            continue;
+        }
+
+        // Dashes and dots run along the middle of the side, from corner to corner.
+        let band = [top, side, below, left][edge];
+        let (start, end) = match edge {
+            TOP => ((x, y + band / 2.0), (right, y + band / 2.0)),
+            RIGHT => ((right - band / 2.0, y), (right - band / 2.0, bottom)),
+            BOTTOM => ((right, bottom - band / 2.0), (x, bottom - band / 2.0)),
+            _ => ((x + band / 2.0, bottom), (x + band / 2.0, y)),
+        };
+        let mut builder = PathBuilder::new();
+
+        builder.move_to(start.0, start.1);
+        builder.line_to(end.0, end.1);
+
+        let Some(path) = builder.finish() else { continue };
+        let dash = if style == BorderStyle::Dashed { band * 2.0 } else { band };
+        let cap = if style == BorderStyle::Dotted { LineCap::Round } else { LineCap::Butt };
+        let gap = if style == BorderStyle::Dotted { band * 2.0 } else { band * 1.2 };
+
+        surface.set_fill(None);
+        surface.set_stroke(Some(Stroke {
+            paint: paint.paint,
+            width: band,
+            miter_limit: 10.0,
+            line_cap: cap,
+            line_join: LineJoin::Miter,
+            opacity: paint.opacity,
+            dash: Some(StrokeDash {
+                array: if style == BorderStyle::Dotted { vec![0.0, gap] } else { vec![dash, gap] },
+                offset: if style == BorderStyle::Dotted { -band / 2.0 } else { 0.0 },
+            }),
+        }));
+        surface.draw_path(&path);
+        surface.set_stroke(None);
+    }
+}
+
 fn paint_borders(surface: &mut Surface, node: &Node, bounds: Bounds) {
     let widths = node.frame.border;
 
@@ -274,44 +351,28 @@ fn paint_borders(surface: &mut Surface, node: &Node, bounds: Bounds) {
 
     let style = &node.style;
     let radii = corner_radii(node, bounds);
-    // Paint straight horizontal rules at their actual size. A full-box clip with
-    // coincident inner and outer edges can leave hairlines on the three unused sides.
-    if widths[LEFT] == 0.0
-        && widths[RIGHT] == 0.0
-        && radii == [0.0; 4]
-        && widths[TOP] + widths[BOTTOM] <= bounds.height
-        && [TOP, BOTTOM]
-            .iter()
-            .all(|&side| widths[side] == 0.0 || style.border_style[side] == BorderStyle::Solid)
-    {
-        surface.set_stroke(None);
-        for side in [TOP, BOTTOM] {
-            let height = widths[side];
-            if height > 0.0 {
-                let y = if side == TOP { bounds.y } else { bounds.y + bounds.height - height };
-                let x = bounds.x;
-                let right = x + bounds.width;
-                if let Some(path) =
-                    polygon(&[(x, y), (right, y), (right, y + height), (x, y + height)])
-                {
-                    let color = style.border_color[side];
-                    surface.set_fill(Some(fill(color, paint_opacity(color, node))));
-                    surface.draw_path(&path);
-                }
-            }
-        }
-        return;
-    }
-    let Some(ring) = border_ring(bounds, radii, widths) else { return };
-
-    let uniform = widths.iter().all(|width| *width > 0.0)
-        && style.border_style.iter().all(|side| *side == BorderStyle::Solid)
-        && style.border_color.iter().all(|color| *color == style.border_color[TOP]);
 
     surface.set_stroke(None);
 
-    if uniform {
-        let color = style.border_color[TOP];
+    // Square corners: each side is its own trapezoid, mitred where it meets a neighbouring border,
+    // so nothing is clipped and a side without a border paints nothing at all.
+    if radii == [0.0; 4] {
+        paint_square_borders(surface, node, bounds, widths);
+
+        return;
+    }
+
+    let Some(ring) = border_ring(bounds, radii, widths) else { return };
+    let drawn: Vec<usize> =
+        [TOP, RIGHT, BOTTOM, LEFT].into_iter().filter(|side| widths[*side] > 0.0).collect();
+    let one_paint = drawn.iter().all(|side| {
+        style.border_style[*side] == BorderStyle::Solid
+            && style.border_color[*side] == style.border_color[drawn[0]]
+    });
+
+    if one_paint {
+        // The ring is exactly the border area, whatever the widths: fill it without a clip.
+        let color = style.border_color[drawn[0]];
         let mut ring_fill = fill(color, paint_opacity(color, node));
 
         ring_fill.rule = FillRule::EvenOdd;

@@ -521,17 +521,26 @@ impl Style {
                 }
             }
             "borderWidth" | "borderColor" | "borderStyle" => {
-                self.apply_border(key, value, container)
+                self.apply_border(key, value, container, &[TOP, RIGHT, BOTTOM, LEFT])
             }
-            "borderTopWidth" => self.border_width[TOP] = points(value, container).unwrap_or(0.0),
-            "borderBottomWidth" => {
-                self.border_width[BOTTOM] = points(value, container).unwrap_or(0.0)
+            "borderTop" | "borderRight" | "borderBottom" | "borderLeft" => {
+                self.apply_border(key, value, container, &[side_of(key)])
             }
-            "borderTopColor" => {
-                self.border_color[TOP] = text.and_then(Color::parse).unwrap_or(Color::BLACK)
+            "borderTopWidth" | "borderRightWidth" | "borderBottomWidth" | "borderLeftWidth" => {
+                self.border_width[side_of(key.trim_end_matches("Width"))] =
+                    points(value, container).unwrap_or(0.0)
             }
-            "borderBottomColor" => {
-                self.border_color[BOTTOM] = text.and_then(Color::parse).unwrap_or(Color::BLACK)
+            "borderTopColor" | "borderRightColor" | "borderBottomColor" | "borderLeftColor" => {
+                self.border_color[side_of(key.trim_end_matches("Color"))] =
+                    text.and_then(Color::parse).unwrap_or(Color::BLACK)
+            }
+            "borderTopStyle" | "borderRightStyle" | "borderBottomStyle" | "borderLeftStyle" => {
+                let side = side_of(key.trim_end_matches("Style"));
+
+                match border_style(text.unwrap_or_default()) {
+                    Some(style) => self.border_style[side] = style,
+                    None => self.border_width[side] = 0.0,
+                }
             }
             "objectFit" => {
                 self.object_fit = match text {
@@ -576,8 +585,8 @@ impl Style {
     }
 
     /// `borderWidth`, `borderColor` and `borderStyle` take one value, or the whole
-    /// `<width> <style> <color>` shorthand.
-    fn apply_border(&mut self, key: &str, value: &Value, container: Container) {
+    /// `<width> <style> <color>` shorthand, which `borderTop` and the other sides also take.
+    fn apply_border(&mut self, key: &str, value: &Value, container: Container, sides: &[usize]) {
         let all = parts(value);
 
         let (width, style, color) = if all.len() >= 3 && length_text(&all[0], container).is_some() {
@@ -590,27 +599,28 @@ impl Style {
             };
 
             match key {
-                "borderWidth" => (Some(single), None, None),
+                "borderColor" => (None, None, Some(single)),
                 "borderStyle" => (None, Some(single), None),
-                _ => (None, None, Some(single)),
+                _ => (Some(single), None, None),
             }
         };
 
-        if let Some(Length::Points(width)) = width.and_then(|width| length_text(&width, container))
-        {
-            self.border_width = [width; 4];
-        }
+        for &side in sides {
+            if let Some(Length::Points(width)) =
+                width.as_ref().and_then(|width| length_text(width, container))
+            {
+                self.border_width[side] = width;
+            }
 
-        if let Some(style) = style {
-            self.border_style = [match style.as_str() {
-                "dashed" => BorderStyle::Dashed,
-                "dotted" => BorderStyle::Dotted,
-                _ => BorderStyle::Solid,
-            }; 4];
-        }
+            match style.as_deref().map(border_style) {
+                Some(Some(style)) => self.border_style[side] = style,
+                Some(None) => self.border_width[side] = 0.0,
+                None => {}
+            }
 
-        if let Some(color) = color.and_then(|color| Color::parse(&color)) {
-            self.border_color = [color; 4];
+            if let Some(color) = color.as_deref().and_then(Color::parse) {
+                self.border_color[side] = color;
+            }
         }
     }
 
@@ -661,6 +671,16 @@ fn expand(sides: &[Length]) -> [Length; 4] {
     let fourth = *sides.get(3).unwrap_or(&second);
 
     [first, second, third, fourth]
+}
+
+/// A border style keyword, or `None` for `none` and `hidden`, which remove the border.
+fn border_style(name: &str) -> Option<BorderStyle> {
+    match name {
+        "dashed" => Some(BorderStyle::Dashed),
+        "dotted" => Some(BorderStyle::Dotted),
+        "none" | "hidden" => None,
+        _ => Some(BorderStyle::Solid),
+    }
 }
 
 fn side_of(key: &str) -> usize {

@@ -6,6 +6,10 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Performance
+
+- The optional HTML worker lays out repeated, single-line invoice rows in Rust and uses the print engine for complex HTML and page boundaries. The deployment can select the reference path with `PRESSJET_HTML_NATIVE_ROWS=0`.
+
 ### Fixed
 
 - The validator rejects properties defined for a different node type and blocks inside inline text.

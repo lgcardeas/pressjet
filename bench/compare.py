@@ -30,10 +30,10 @@ CSS_FOOTER = """<style>@page { @bottom-left {
 } }</style>"""
 
 
-def render(engine, host, port, rows, resource_sample=None):
-    if engine in ("weasyprint", "gotenberg", "browserless", "pressjet-html"):
-        html = gotenberg_html(rows).replace("</head>", CSS_FOOTER + "</head>")
-        if engine == "pressjet-html":
+def render(engine, host, port, rows, resource_sample=None, html_source=None):
+    if engine in ("weasyprint", "gotenberg", "browserless", "pressjet-html", "pressjet-html-reference"):
+        html = html_source or gotenberg_html(rows).replace("</head>", CSS_FOOTER + "</head>")
+        if engine in ("pressjet-html", "pressjet-html-reference"):
             path = "/v1/html"
             body = json.dumps({"version": 1, "html": html}).encode()
             headers = {"Content-Type": "application/json", "Authorization": f"Bearer {os.environ['PRESSJET_API_KEY']}"}
@@ -90,7 +90,10 @@ def main():
     parser.add_argument("--save-examples", type=Path)
     parser.add_argument("--resource-csv", type=Path, help="Record per-request Linux cgroup v2 metrics")
     parser.add_argument("--both-inputs", action="store_true", help="Also measure the public HTML endpoint and its isolated worker")
+    parser.add_argument("--html-reference", action="store_true", help="Include a second HTML deployment with native row layout disabled")
     args = parser.parse_args()
+    if args.html_reference and not args.both_inputs:
+        parser.error("--html-reference requires --both-inputs")
     if args.samples < 1 or min(args.rows) < 1:
         parser.error("samples and row counts must be positive")
     if args.save_examples:
@@ -101,6 +104,8 @@ def main():
     services = dict(SERVICES)
     if args.both_inputs:
         services["pressjet-html"] = ("pj-bench-html-api", 8080)
+    if args.html_reference:
+        services["pressjet-html-reference"] = ("pj-bench-html-reference-api", 8080)
     for name, (container, port) in services.items():
         host = subprocess.check_output(
             ["docker", "inspect", "-f", '{{(index .NetworkSettings.Networks "pj-invoice-bench").IPAddress}}', container],
@@ -120,16 +125,24 @@ def main():
             groups[name] = [container_group(container)]
             if name == "pressjet-html":
                 groups[name].append(container_group("pj-bench-html-worker"))
+            if name == "pressjet-html-reference":
+                groups[name].append(container_group("pj-bench-html-reference-worker"))
     for rows in args.rows:
         samples = {name: [] for name in hosts}
         sizes = {name: [] for name in hosts}
         quality = {}
         for iteration in range(args.samples + 1):
+            html_source = None
+            reference_pair = {}
+            if args.html_reference:
+                html_source = gotenberg_html(rows).replace("</head>", CSS_FOOTER + "</head>")
             names = list(hosts)
             offset = iteration % len(names)
             for name in names[offset:] + names[:offset]:
                 sample = Sample(*groups[name]) if args.resource_csv and iteration else None
-                pdf, ms = render(name, *hosts[name], rows, sample)
+                pdf, ms = render(name, *hosts[name], rows, sample, html_source)
+                if args.html_reference and name in ("pressjet-html", "pressjet-html-reference"):
+                    reference_pair[name] = pdf
                 pages, footer = validate(pdf, rows)
                 if iteration == 0:
                     quality[name] = (pages, footer)
@@ -146,6 +159,8 @@ def main():
                             "page_footers": footer, "pdf_bytes": len(pdf), "latency_ms": ms,
                             **sample.metrics(),
                         })
+            if args.html_reference and reference_pair["pressjet-html"] != reference_pair["pressjet-html-reference"]:
+                raise ValueError(f"HTML PDF bytes differ at {rows} rows in round {iteration}")
         for name, values in samples.items():
             pages, footer = quality[name]
             report = {

@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+import math
 from pathlib import Path
 from statistics import median
 
@@ -14,6 +15,7 @@ from matplotlib.colors import LogNorm, Normalize
 
 NAMES = {
     "pressjet": "Pressjet JSON", "pressjet-html": "Pressjet HTML", "gotenberg": "Gotenberg", "browserless": "Browserless",
+    "pressjet-html-reference": "Pressjet HTML (reference)",
     "weasyprint": "WeasyPrint", "react-pdf": "react-pdf",
 }
 
@@ -31,6 +33,7 @@ def summarize(path):
 
         summary.append({
             "engine": engine, "rows": size, "samples": len(rows),
+            "p95_latency_ms": sorted(float(r["latency_ms"]) for r in rows)[math.ceil(.95 * len(rows)) - 1],
             "median_latency_ms": middle("latency_ms"), "median_cpu_ms": middle("cpu_ms"),
             "median_cpu_pct_one_core": middle("cpu_pct_one_core"),
             "median_ram_before_mib": middle("ram_before_mib"),
@@ -70,7 +73,7 @@ def plot(summary, target):
                 dark = 0.21 * red + 0.72 * green + 0.07 * blue < 0.53
                 ax.text(j, i, f"{value:,.1f}", ha="center", va="center",
                         color="white" if dark else "#152027", fontsize=11)
-    fig.subplots_adjust(left=.13, right=.99, top=.85, bottom=.10, wspace=.33, hspace=.50)
+    fig.subplots_adjust(left=.18 if "pressjet-html-reference" in engines else .13, right=.99, top=.85, bottom=.10, wspace=.33, hspace=.50)
     fig.suptitle("Invoice rendering under a 1 CPU / 1 GiB limit", x=.015, y=.98,
                  ha="left", fontsize=19, fontweight="bold")
     fig.text(.015, .91, "Warm sequential requests  |  Cell values are medians across measured requests.", fontsize=11)

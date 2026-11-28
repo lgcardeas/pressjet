@@ -38,6 +38,8 @@ The API applies the same key, origin, admission and cache rules to `POST /v1/htm
 
 The HTML process validates a closed print profile and lays out the supplied document in a fresh child process. The resolver serves attached images. Standard invoices return positioned JSON to a native worker for validation and PDF writing. Documents with a selected brand font, PDF/UA semantics or box shadows are written inside the isolated child. The PDF/UA finisher uses source element identities to reconnect table fragments across pages and to associate values with their column and row headers.
 
+For standard HTML, the isolated process can use the [Rust row layout engine](../services/html/native/src/lib.rs). Its HTML5 tokenizer handles explicitly nested print markup and passes the resulting tree through the same input policy. The worker measures one representative flex row with the document's fonts and shapes each distinct cell value within the job. Rust resolves fixed and growing column widths, positions the text, and groups complete rows by the space available on each page. The print engine renders the remaining page content, including ambiguous boundary rows and CSS page counters. The worker verifies each group's position and expanded box count before writing the positioned document. If the CSS depends on sibling position, text needs wrapping, or the measured geometry disagrees, it renders the original tree within the existing worker deadline.
+
 The container has no external network connection. The parent verifies the font catalog at startup. Its children have a process memory limit and a wall-clock timer. The socket protocol and both images are versioned and deployed together. [Deployment and limits](self-hosting.md#print-existing-html-invoices)
 
 ## The engine

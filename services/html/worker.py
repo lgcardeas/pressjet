@@ -19,6 +19,7 @@ from accessible import finish_tables
 from fontTools.ttLib import TTFont
 from print_html import css_diagnostics, document_tree, layout_html
 from print_input import BASE, ProfileError
+from native_rows import parse_print_html, render_rows
 
 MIB = 1024 * 1024
 MAX_FRAME = 4 * MIB
@@ -79,7 +80,7 @@ def unique(pairs):
     return result
 
 
-def render(data, limits, families, html_limit):
+def render(data, limits, families, html_limit, *, use_native_rows=True):
     pages, pixels, nodes, maximum = limits
     try:
         req = json.loads(data.decode("utf-8"), object_pairs_hook=unique)
@@ -133,8 +134,12 @@ def render(data, limits, families, html_limit):
         opener_limit=min(nodes * 2, max(256, html_limit // 64)),
         cell_limit=min(nodes, max(1024, html_limit // 32)),
     )
+    native = use_native_rows and profile == "standard" and font is None and not (css or raw or omit)
     doc, layout, assets, warnings = layout_html(
-        source, css, images, omit, font=font, **kwargs
+        source, css, images, omit, font=font,
+        row_renderer=render_rows if native else None,
+        print_parser=parse_print_html if native else None,
+        **kwargs
     )
     if (
         profile == "standard"
@@ -211,6 +216,7 @@ class Handler(socketserver.StreamRequestHandler):
                 (pages, pixels, nodes, maximum),
                 self.server.families,
                 self.server.html_limit,
+                use_native_rows=self.server.use_native_rows,
             )
         except BadRequest:
             self.wfile.write(b"\x01")
@@ -258,6 +264,10 @@ def serve(path):
             raise RuntimeError("expected a socket")
         path.unlink()
     with Server(str(path), Handler) as server:
+        native_rows = os.getenv("PRESSJET_HTML_NATIVE_ROWS", "1")
+        if native_rows not in {"0", "1"}:
+            raise ValueError("invalid PRESSJET_HTML_NATIVE_ROWS")
+        server.use_native_rows = native_rows == "1"
         server.families = catalog()
         server.html_limit = int(os.getenv("PRESSJET_HTML_MAX_BYTES", "16384"))
         if not 16384 <= server.html_limit <= 262144:

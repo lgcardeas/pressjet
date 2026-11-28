@@ -1,4 +1,17 @@
 # Apply over compose.yaml. All renderers share the same logical CPU in sequential tests.
+x-html-worker: &html-worker
+  image: pressjet-html:benchmark
+  network_mode: none
+  cpuset: "${BENCH_CPU:-0}"
+  cpus: 1
+  mem_limit: 512m
+  memswap_limit: 512m
+  pids_limit: 64
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  tmpfs: [/tmp:size=64m]
+
 services:
   pressjet:
     image: pressjet:comparison
@@ -7,7 +20,7 @@ services:
     entrypoint: ["/usr/local/bin/pressjet"]
     volumes: !reset []
     cpuset: "${BENCH_CPU:-0}"
-  pressjet-html:
+  pressjet-html: &html-api
     pull_policy: never
     image: pressjet:comparison
     container_name: pj-bench-html-api
@@ -26,24 +39,32 @@ services:
     volumes:
       - html-socket:/run/pressjet-html:ro
   html-worker:
+    <<: *html-worker
     container_name: pj-bench-html-worker
     build:
       context: ../..
       dockerfile: services/html/Dockerfile
-    network_mode: none
-    cpuset: "${BENCH_CPU:-0}"
-    cpus: 1
-    mem_limit: 512m
-    memswap_limit: 512m
-    pids_limit: 64
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
-    tmpfs: [/tmp:size=64m]
     volumes:
       - html-socket:/run/pressjet-html
     environment:
+      PRESSJET_HTML_NATIVE_ROWS: "${PRESSJET_HTML_NATIVE_ROWS:-1}"
       PRESSJET_HTML_MAX_BYTES: "262144"
+  html-reference-api:
+    <<: *html-api
+    profiles: [html-reference]
+    container_name: pj-bench-html-reference-api
+    depends_on: [html-reference-worker, pressjet]
+    volumes: [html-reference-socket:/run/pressjet-html:ro]
+  html-reference-worker:
+    <<: *html-worker
+    pull_policy: never
+    depends_on: [html-worker]
+    profiles: [html-reference]
+    container_name: pj-bench-html-reference-worker
+    environment:
+      PRESSJET_HTML_MAX_BYTES: "262144"
+      PRESSJET_HTML_NATIVE_ROWS: "0"
+    volumes: [html-reference-socket:/run/pressjet-html]
   gotenberg:
     cpuset: "${BENCH_CPU:-0}"
   browserless:
@@ -54,3 +75,4 @@ services:
     cpuset: "${BENCH_CPU:-0}"
 volumes:
   html-socket:
+  html-reference-socket:

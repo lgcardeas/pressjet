@@ -110,13 +110,17 @@ impl PixelBudget {
         let reader = ImageReader::new(Cursor::new(&bytes))
             .with_guessed_format()
             .map_err(|_| unreadable())?;
-        let format = reader.format();
+        let format = match reader.format() {
+            Some(format @ (ImageFormat::Png | ImageFormat::Jpeg)) => format,
+            Some(_) => return Err("Embedded images must be PNG or JPEG".into()),
+            None => return Err(unreadable()),
+        };
         let mut decoder = reader.into_decoder().map_err(|_| unreadable())?;
         let (stored_width, stored_height) = decoder.dimensions();
 
         // Only JPEG carries a camera orientation that viewers honour.
         let orientation = match format {
-            Some(ImageFormat::Jpeg) => decoder.orientation().unwrap_or(Orientation::NoTransforms),
+            ImageFormat::Jpeg => decoder.orientation().unwrap_or(Orientation::NoTransforms),
             _ => Orientation::NoTransforms,
         };
 
@@ -131,8 +135,8 @@ impl PixelBudget {
         let data: Arc<dyn AsRef<[u8]> + Send + Sync> = Arc::new(bytes);
 
         let image = match format {
-            Some(ImageFormat::Png) => Image::from_png(data.into(), true),
-            Some(ImageFormat::Jpeg) => Image::from_jpeg(data.into(), true),
+            ImageFormat::Png => Image::from_png(data.into(), true),
+            ImageFormat::Jpeg => Image::from_jpeg(data.into(), true),
             _ => return Err("Embedded images must be PNG or JPEG".into()),
         }
         .map_err(|_| unreadable())?;
@@ -158,6 +162,28 @@ mod tests {
     use serde_json::json;
 
     use super::decode_base64;
+    use base64::Engine;
+
+    #[test]
+    fn unsupported_image_types_are_refused_before_decoder_setup() {
+        let bytes = b"RIFF0000WEBP".to_vec();
+        assert_eq!(
+            super::PixelBudget::new(100).admit(bytes).err().as_deref(),
+            Some("Embedded images must be PNG or JPEG")
+        );
+    }
+
+    #[test]
+    fn all_padding_lengths_round_trip_with_and_without_a_data_url() {
+        for length in 1..=256 {
+            let bytes: Vec<u8> = (0..length).map(|i| (i * 73) as u8).collect();
+            let text = base64::engine::general_purpose::STANDARD.encode(&bytes);
+            for prefix in ["", "data:application/pdf;base64,"] {
+                assert_eq!(decode_base64(Some(&json!(format!("{prefix}{text}")))).unwrap(), bytes);
+                assert!(decode_base64(Some(&json!(format!("{prefix}{text}#")))).is_err());
+            }
+        }
+    }
 
     #[test]
     fn reads_plain_base64_and_data_urls_only() {

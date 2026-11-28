@@ -182,7 +182,7 @@ fn should_break(
     height: f32,
     page_has_flow: bool,
 ) -> bool {
-    if child.fixed.is_some() {
+    if child.is_fixed() {
         return false;
     }
 
@@ -225,7 +225,7 @@ fn plan_cut(height: f32, content_area: f32, nodes: &VecDeque<Node>, window_end: 
     for index in (0..end).rev() {
         let node = &nodes[index];
         let reach = node.frame.top + node.frame.height;
-        let own = if node.fixed.is_none() { Some(reach) } else { None };
+        let own = if !node.is_fixed() { Some(reach) } else { None };
 
         furthest_after[index] = match (furthest_after[index + 1], own) {
             (Some(after), Some(own)) => Some(after.max(own)),
@@ -511,6 +511,14 @@ mod tests {
 
     fn node(kind: &str, properties: Value, children: Vec<Value>) -> Value {
         json!({ "type": kind, "properties": properties, "children": children })
+    }
+
+    #[test]
+    fn explicit_false_fixed_respects_a_page_break() {
+        let mut second = text("second");
+        second["properties"]["fixed"] = json!(false);
+        second["properties"]["break"] = json!(true);
+        assert_eq!(pages(vec![text("first"), second]).len(), 2);
     }
 
     fn text(content: &str) -> Value {

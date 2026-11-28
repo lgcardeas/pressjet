@@ -122,11 +122,7 @@ async function readLimited(response: Response, limit: number): Promise<Uint8Arra
     throw new PressjetResponseTooLargeError(limit);
   }
   if (!response.body) {
-    const whole = new Uint8Array(await response.arrayBuffer());
-    if (whole.byteLength > limit) {
-      throw new PressjetResponseTooLargeError(limit);
-    }
-    return whole;
+    return new Uint8Array();
   }
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -170,13 +166,18 @@ function sleep(milliseconds: number, signal: AbortSignal): Promise<void> {
 }
 
 function buildHeaders(config: TransportConfig, request: HttpRequest, options: RequestOptions): Headers {
-  const headers = new Headers({ accept: request.accept });
-  if (request.body !== undefined) headers.set("content-type", "application/json");
-  if (config.apiKey) headers.set("authorization", `Bearer ${config.apiKey}`);
-  if (config.userAgent) headers.set("user-agent", config.userAgent);
-  for (const [name, value] of Object.entries(config.headers)) headers.set(name, value);
-  for (const [name, value] of Object.entries(options.headers ?? {})) headers.set(name, value);
-  return headers;
+  try {
+    const headers = new Headers({ accept: request.accept });
+    if (request.body !== undefined) headers.set("content-type", "application/json");
+    if (config.apiKey) headers.set("authorization", `Bearer ${config.apiKey}`);
+    if (config.userAgent) headers.set("user-agent", config.userAgent);
+    for (const [name, value] of Object.entries(config.headers)) headers.set(name, value);
+    for (const [name, value] of Object.entries(options.headers ?? {})) headers.set(name, value);
+    return headers;
+  } catch {
+    // Implementations may include the full header value in their TypeError.
+    throw new TypeError("Invalid request header");
+  }
 }
 
 type Attempt =
@@ -197,6 +198,10 @@ export async function send(
   const userSignal = options.signal;
   userSignal?.throwIfAborted();
 
+  const body = request.body === undefined ? undefined : JSON.stringify(request.body);
+  const url = `${config.baseUrl}${request.path}`;
+  const baseHeaders = buildHeaders(config, request, options);
+
   const controller = new AbortController();
   let timedOut = false;
   const timer = setTimeout(() => {
@@ -206,10 +211,6 @@ export async function send(
   const forwardAbort = (): void => controller.abort(userSignal?.reason);
   userSignal?.addEventListener("abort", forwardAbort, { once: true });
 
-  const body = request.body === undefined ? undefined : JSON.stringify(request.body);
-  const url = `${config.baseUrl}${request.path}`;
-  const baseHeaders = buildHeaders(config, request, options);
-
   const stopped = (cause: unknown): unknown =>
     timedOut ? new PressjetTimeoutError(timeoutMs, { cause }) : (userSignal?.reason ?? cause);
 
@@ -218,7 +219,12 @@ export async function send(
     const requestId = headers.get("x-request-id") ?? newRequestId();
     headers.set("x-request-id", requestId);
     try {
-      const init: RequestInit = { method: request.method, headers, signal: controller.signal };
+      const init: RequestInit = {
+        method: request.method,
+        redirect: "manual",
+        headers,
+        signal: controller.signal,
+      };
       if (body !== undefined) init.body = body;
       const response = await config.fetch(url, init);
       const answerBody = await readLimited(response, config.maxResponseBytes);

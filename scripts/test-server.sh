@@ -4,7 +4,7 @@
 #
 #   scripts/test-server.sh [port]          runs in the foreground
 #
-# It prints the two variables the SDK test suites read:
+# The SDK test suites read:
 #   PRESSJET_TEST_URL=http://127.0.0.1:<port>
 #   PRESSJET_TEST_API_KEY=<key>
 # The binary is target/static/release/pressjet (scripts/build-binary.sh), or PRESSJET_BINARY.
@@ -21,7 +21,7 @@ if [ ! -x "$binary" ]; then
 fi
 
 echo "PRESSJET_TEST_URL=http://127.0.0.1:$port"
-echo "PRESSJET_TEST_API_KEY=$key"
+echo "Using the configured integration-test API key."
 
 export PRESSJET_HOST=127.0.0.1
 export PRESSJET_PORT="$port"

@@ -2,6 +2,7 @@
 
 import email.utils
 import json
+import math
 import random
 import socket
 import time
@@ -9,7 +10,7 @@ import urllib.error
 import urllib.request
 import uuid
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from email.message import Message
 from http import HTTPStatus
@@ -54,12 +55,25 @@ class Response:
 
 @dataclass(frozen=True)
 class Settings:
-    api_key: Optional[str]
+    api_key: Optional[str] = field(repr=False)
     base_url: str
     timeout: float
     max_retries: int
     max_response_bytes: int
-    headers: Mapping[str, str]
+    headers: Mapping[str, str] = field(repr=False)
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Message,
+        newurl: str,
+    ) -> None:
+        return None
 
 
 class Transport:
@@ -67,7 +81,7 @@ class Transport:
 
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
-        self._opener = urllib.request.build_opener()
+        self._opener = urllib.request.build_opener(_NoRedirect())
 
     def send(
         self,
@@ -105,7 +119,7 @@ class Transport:
                     raise
                 attempt += 1
                 continue
-            if response.status < 400:
+            if 200 <= response.status < 300:
                 return response
             error = _problem(response)
             if response.status in RETRY_STATUSES and attempt < settings.max_retries:
@@ -119,6 +133,8 @@ class Transport:
         merged: dict[str, tuple[str, str]] = {}
 
         def put(name: str, value: str) -> None:
+            if any(c in value for c in ("\r", "\n", "\x00")) or not _latin1(value):
+                raise ValueError("Invalid request header value")
             merged[name.lower()] = (name, value)
 
         put("User-Agent", USER_AGENT)
@@ -190,6 +206,10 @@ class Transport:
         return True
 
 
+def _latin1(value: str) -> bool:
+    return all(ord(char) <= 255 for char in value)
+
+
 def _encode_json(body: Mapping[str, Any]) -> bytes:
     return json.dumps(body, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
 
@@ -215,7 +235,7 @@ def parse_retry_after(value: Optional[str]) -> Optional[float]:
         if when.tzinfo is None:
             when = when.replace(tzinfo=timezone.utc)
         seconds = (when - datetime.now(timezone.utc)).total_seconds()
-    return max(seconds, 0.0)
+    return max(seconds, 0.0) if math.isfinite(seconds) else None
 
 
 def _problem(response: Response) -> APIError:

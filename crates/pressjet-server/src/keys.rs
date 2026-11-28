@@ -46,6 +46,7 @@ pub enum Kind {
 /// One key as the server knows it, without its secret.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Key {
+    pub cache_scope: Digest32,
     /// A stable name for logs, metrics and rate limits. Never the secret.
     pub id: String,
     pub kind: Kind,
@@ -202,9 +203,10 @@ fn read_key(entry: &Map<String, Value>, index: usize) -> Result<(Digest32, Key),
         .and_then(parse_hex)
         .ok_or_else(|| format!("{at}: hash must be \"sha256:\" and 64 hex digits"))?;
 
-    let kind = match entry.get("kind").and_then(Value::as_str) {
-        None | Some("secret") => Kind::Secret,
-        Some("publishable") => Kind::Publishable,
+    let kind = match entry.get("kind") {
+        None => Kind::Secret,
+        Some(value) if value.as_str() == Some("secret") => Kind::Secret,
+        Some(value) if value.as_str() == Some("publishable") => Kind::Publishable,
         Some(_) => return Err(format!("{at}: kind must be \"secret\" or \"publishable\"")),
     };
 
@@ -249,6 +251,7 @@ fn read_key(entry: &Map<String, Value>, index: usize) -> Result<(Digest32, Key),
     Ok((
         digest,
         Key {
+            cache_scope: digest,
             id: id.to_owned(),
             kind,
             operations,
@@ -263,6 +266,7 @@ impl KeyRing {
     /// One secret key allowed every operation, as `PRESSJET_API_KEY` configures it.
     pub fn single(secret: &str, rate_limit: Option<RateLimit>) -> KeyRing {
         let key = Key {
+            cache_scope: digest(secret),
             id: "default".into(),
             kind: Kind::Secret,
             operations: Operation::ALL.to_vec(),
@@ -282,6 +286,7 @@ impl KeyRing {
             .and_then(Value::as_array)
             .ok_or("the file must be an object with a \"keys\" list")?;
         let mut keys = HashMap::new();
+        let mut digests = std::collections::HashSet::new();
         let mut ids = std::collections::HashSet::new();
 
         for (index, entry) in entries.iter().enumerate() {
@@ -298,7 +303,7 @@ impl KeyRing {
                 return Err(format!("keys[{index}]: the id \"{}\" is used twice", key.id));
             }
 
-            if keys.contains_key(&digest) {
+            if !digests.insert(digest) {
                 return Err(format!("keys[{index}]: the same key is listed twice"));
             }
 
@@ -311,11 +316,24 @@ impl KeyRing {
     }
 
     pub fn read(path: &Path) -> Result<KeyRing, String> {
+        Self::changed(path, &mut None)?.ok_or_else(|| "Missing initial key ring".into())
+    }
+
+    /// Only a successfully parsed file advances the fingerprint.
+    pub fn changed(
+        path: &Path,
+        previous: &mut Option<Digest32>,
+    ) -> Result<Option<KeyRing>, String> {
         let text = std::fs::read_to_string(path)
             .map_err(|error| format!("Cannot read the key file {}: {error}", path.display()))?;
-
-        KeyRing::parse(&text)
-            .map_err(|reason| format!("Invalid key file {}: {reason}", path.display()))
+        let fingerprint = digest(&text);
+        if previous.as_ref() == Some(&fingerprint) {
+            return Ok(None);
+        }
+        let ring = Self::parse(&text)
+            .map_err(|reason| format!("Invalid key file {}: {reason}", path.display()))?;
+        *previous = Some(fingerprint);
+        Ok(Some(ring))
     }
 
     pub fn find(&self, secret: &str) -> Option<Arc<Key>> {
@@ -390,6 +408,15 @@ mod tests {
     }
 
     #[test]
+    fn rotating_a_credential_changes_its_cache_scope() {
+        let (first, entry) = generate(Kind::Secret, "tenant").unwrap();
+        let (second, replacement) = generate(Kind::Secret, "tenant").unwrap();
+        let before = file(&entry).unwrap().find(&first).unwrap();
+        let after = file(&replacement).unwrap().find(&second).unwrap();
+        assert_ne!(before.cache_scope, after.cache_scope);
+    }
+
+    #[test]
     fn a_secret_with_the_wrong_prefix_is_refused() {
         let secret = format!("{PUBLISHABLE_PREFIX}abc");
         let entry = format!("{{\"id\":\"a\",\"hash\":\"sha256:{}\"}}", hex(&digest(&secret)));
@@ -420,6 +447,34 @@ mod tests {
             "cd".repeat(32)
         )));
         assert!(KeyRing::parse("[]").is_err());
+    }
+
+    #[test]
+    fn key_kind_and_disabled_duplicates_are_checked() {
+        let (_, entry) = generate(Kind::Secret, "first").unwrap();
+        assert!(file(&entry.replace('}', ",\"kind\":null}")).is_err());
+        let disabled = entry.replace('}', ",\"disabled\":true}");
+        let other = entry.replace("first", "second");
+        assert!(file(&format!("{disabled},{other}")).is_err());
+        assert!(file(&format!("{other},{disabled}")).is_err());
+    }
+
+    #[test]
+    fn key_reload_tracks_only_successful_reads() {
+        let path =
+            std::env::temp_dir().join(format!("pressjet-reload-{}.json", std::process::id()));
+        let (_, entry) = generate(Kind::Secret, "first").unwrap();
+        std::fs::write(&path, format!(r#"{{"keys":[{entry}]}}"#)).unwrap();
+        let mut last = None;
+        assert_eq!(KeyRing::changed(&path, &mut last).unwrap().unwrap().len(), 1);
+        let valid = last;
+        std::fs::write(&path, "[").unwrap();
+        assert!(KeyRing::changed(&path, &mut last).is_err());
+        assert_eq!(last, valid);
+        std::fs::write(&path, r#"{"keys":[]}"#).unwrap();
+        assert_eq!(KeyRing::changed(&path, &mut last).unwrap().unwrap().len(), 0);
+        assert!(KeyRing::changed(&path, &mut last).unwrap().is_none());
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]

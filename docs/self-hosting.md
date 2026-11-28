@@ -60,7 +60,7 @@ Each command prints the key once and the entry to add to the file:
 | `maxConcurrent` | Requests this key may have in progress at once (1–8192); default `PRESSJET_MAX_CONCURRENT_PER_KEY`. |
 | `disabled` | `true` keeps the entry but stops the key from working. |
 
-The server checks the file's modification time every five seconds and reloads it. A file that no
+The server checks the file every five seconds and reloads it when its contents change. A file that no
 longer parses is reported on standard error and the previous keys stay in force, so a typo never
 locks everyone out. To rotate a key: add the new one, move clients to it, then disable or remove the
 old one.

@@ -29,7 +29,7 @@ server's environment and with `RLIMIT_DATA` set. A job frame (`protocol.rs`) car
 limits, body and, for sign jobs only, the signing identity; a result frame carries a status byte and
 the output or the refusal. A job past its deadline has its process killed and replaced, so a
 document that loops or exhausts memory can only end its own worker. Results are cached by
-`(key id, operation, body)` with a byte bound and a time to live, and identical requests in flight
+`(credential digest, operation, body)` with a byte bound and a time to live, and identical requests in flight
 share one render.
 
 ## The engine

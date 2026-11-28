@@ -44,37 +44,37 @@ pub struct App {
     pub keys: RwLock<Arc<KeyRing>>,
     pub limiter: Limiter,
     pub metrics: Metrics,
-    admitted: AtomicUsize,
+    admitted: Arc<AtomicUsize>,
     /// Requests admitted per key id, so one key cannot take every slot.
-    admitted_per_key: Mutex<HashMap<String, usize>>,
+    admitted_per_key: Arc<Mutex<HashMap<String, usize>>>,
     /// The key every request uses when authentication is disabled.
     anonymous: Option<Arc<Key>>,
 }
 
 /// Releases the admission slot when the request ends, however it ends.
-struct Admission<'a>(&'a AtomicUsize);
+struct Admission(Arc<AtomicUsize>);
 
-impl Drop for Admission<'_> {
+impl Drop for Admission {
     fn drop(&mut self) {
         self.0.fetch_sub(1, Ordering::Relaxed);
     }
 }
 
 /// Releases a key's admission slot when the request ends.
-struct KeyAdmission<'a> {
-    counts: &'a Mutex<HashMap<String, usize>>,
-    key: &'a str,
+struct KeyAdmission {
+    counts: Arc<Mutex<HashMap<String, usize>>>,
+    key: String,
 }
 
-impl Drop for KeyAdmission<'_> {
+impl Drop for KeyAdmission {
     fn drop(&mut self) {
         let mut counts = self.counts.lock().expect("admissions per key");
 
-        if let Some(count) = counts.get_mut(self.key) {
+        if let Some(count) = counts.get_mut(&self.key) {
             *count -= 1;
 
             if *count == 0 {
-                counts.remove(self.key);
+                counts.remove(&self.key);
             }
         }
     }
@@ -185,6 +185,7 @@ impl App {
         let anonymous = match &config.authentication {
             Authentication::Disabled { rate_limit } => Some(Arc::new(Key {
                 id: "anonymous".into(),
+                cache_scope: [0; 32],
                 kind: Kind::Secret,
                 operations: Operation::ALL.to_vec(),
                 allowed_origins: Vec::new(),
@@ -200,8 +201,8 @@ impl App {
             keys: RwLock::new(Arc::new(keys)),
             limiter: Limiter::default(),
             metrics: Metrics::default(),
-            admitted: AtomicUsize::new(0),
-            admitted_per_key: Mutex::new(HashMap::new()),
+            admitted: Arc::default(),
+            admitted_per_key: Arc::default(),
             anonymous,
         }
     }
@@ -368,9 +369,9 @@ impl App {
         }
 
         let config = &self.config;
-        let _key_admission = self.admit_for_key(&key)?;
+        let key_admission = self.admit_for_key(&key)?;
         let admitted = self.admitted.fetch_add(1, Ordering::Relaxed);
-        let _admission = Admission(&self.admitted);
+        let admission = Admission(self.admitted.clone());
 
         if admitted >= config.workers + config.maximum_queue {
             return Err(Failure::new(503, "server_busy"));
@@ -392,7 +393,8 @@ impl App {
 
         exchange.bytes_in = body.len();
 
-        let bytes = self.pool.submit(operation, &key.id, body).await?;
+        let bytes =
+            self.pool.submit(operation, &key.cache_scope, body, (admission, key_admission)).await?;
 
         exchange.bytes_out = Some(bytes.len());
 
@@ -400,7 +402,7 @@ impl App {
     }
 
     /// Takes one of the key's admission slots, or refuses when it has all its share in use.
-    fn admit_for_key<'a>(&'a self, key: &'a Key) -> Result<KeyAdmission<'a>, Failure> {
+    fn admit_for_key(&self, key: &Key) -> Result<KeyAdmission, Failure> {
         let limit = key.maximum_concurrent.unwrap_or(self.config.maximum_per_key);
         let mut counts = self.admitted_per_key.lock().expect("admissions per key");
         let count = counts.entry(key.id.clone()).or_default();
@@ -416,7 +418,7 @@ impl App {
 
         *count += 1;
 
-        Ok(KeyAdmission { counts: &self.admitted_per_key, key: &key.id })
+        Ok(KeyAdmission { counts: self.admitted_per_key.clone(), key: key.id.clone() })
     }
 
     /// Adds the headers every answer carries and records the request.

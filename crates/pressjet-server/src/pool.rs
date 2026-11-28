@@ -27,7 +27,8 @@ use pressjet_engine::Operation;
 
 use crate::config::Config;
 use crate::protocol::{
-    encode_job_header, encode_job_trailer, STATUS_DONE, STATUS_LIMIT, STATUS_REQUEST,
+    encode_job_header, encode_job_trailer, STATUS_DOCUMENT, STATUS_DONE, STATUS_LIMIT,
+    STATUS_REQUEST,
 };
 
 /// Why a job did not produce output: the HTTP status, a stable code and, when the engine refused
@@ -147,6 +148,19 @@ struct Worker {
     output: ChildStdout,
 }
 
+/// Validate the worker's frame header before reserving memory in the server process.
+fn check_result_frame(status: u8, length: usize, maximum: usize) -> std::io::Result<()> {
+    let limit = match status {
+        STATUS_DONE => maximum,
+        STATUS_DOCUMENT | STATUS_REQUEST | STATUS_LIMIT => 16 * 1024,
+        _ => return Err(std::io::ErrorKind::InvalidData.into()),
+    };
+    if length > limit {
+        return Err(std::io::ErrorKind::InvalidData.into());
+    }
+    Ok(())
+}
+
 impl Worker {
     fn start(executable: &PathBuf, heap_mb: usize) -> std::io::Result<Worker> {
         let mut child = Command::new(executable)
@@ -170,6 +184,7 @@ impl Worker {
     async fn exchange(
         &mut self,
         frames: [&[u8]; 3],
+        maximum: usize,
     ) -> std::io::Result<Result<Vec<u8>, (u8, Vec<u8>)>> {
         for frame in frames {
             self.input.write_all(frame).await?;
@@ -179,6 +194,7 @@ impl Worker {
 
         let status = self.output.read_u8().await?;
         let length = self.output.read_u32_le().await? as usize;
+        check_result_frame(status, length, maximum)?;
         let mut payload = vec![0u8; length];
 
         self.output.read_exact(&mut payload).await?;
@@ -267,11 +283,16 @@ impl Pool {
         self.shared.idle.lock().expect("idle workers").clear();
     }
 
-    /// Runs `body` as `operation` for the caller `scope` (its key id), or answers from the cache.
-    pub async fn submit(&self, operation: Operation, scope: &str, body: Bytes) -> Outcome {
+    /// Runs `body` as `operation` for the caller `scope` (its credential digest), or answers from the cache.
+    pub async fn submit(
+        &self,
+        operation: Operation,
+        scope: &[u8; 32],
+        body: Bytes,
+        admission: impl Send + 'static,
+    ) -> Outcome {
         let shared = &self.shared;
         let key: Key = Sha256::new()
-            .chain_update((scope.len() as u64).to_le_bytes())
             .chain_update(scope)
             .chain_update(operation.path())
             .chain_update(&body)
@@ -295,11 +316,7 @@ impl Pool {
             if let Some(receiver) = state.pending.get(&key) {
                 receiver.clone()
             } else {
-                let no_capacity = shared.queued.load(Ordering::Relaxed)
-                    >= shared.config.maximum_queue
-                    && shared.active.load(Ordering::Relaxed) >= shared.config.workers;
-
-                if no_capacity {
+                if state.pending.len() >= shared.config.maximum_queue + shared.config.workers {
                     return Err(BUSY);
                 }
 
@@ -312,6 +329,7 @@ impl Pool {
                 let pool = self.clone();
 
                 tokio::spawn(async move {
+                    let _admission = admission;
                     let outcome = pool.run(operation, body).await;
                     let mut state = pool.shared.state.lock().expect("pool state");
 
@@ -387,7 +405,12 @@ impl Pool {
         let trailer = encode_job_trailer(signer);
 
         // An expired or broken worker is dropped, which kills its process; the next job starts one.
-        let result = match timeout_at(deadline, worker.exchange([&header, body, &trailer])).await {
+        let result = match timeout_at(
+            deadline,
+            worker.exchange([&header, body, &trailer], config.limits.maximum_response_bytes),
+        )
+        .await
+        {
             Err(_) => return Err(TIMEOUT),
             Ok(Err(_)) => return Err(WORKER_FAILED),
             Ok(Ok(result)) => result,
@@ -415,5 +438,71 @@ impl Pool {
                 Err(Failure { status, code, detail: Some(reason) })
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod frame_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn detached_work_keeps_its_reservation_and_counts_toward_capacity() {
+        let timeout = std::time::Duration::from_secs(5);
+        let pool = Pool::new(Arc::new(Config {
+            host: "127.0.0.1".into(),
+            port: 0,
+            authentication: crate::config::Authentication::Disabled { rate_limit: None },
+            workers: 1,
+            maximum_queue: 1,
+            maximum_per_key: 1,
+            maximum_connections: 1,
+            header_timeout: timeout,
+            body_timeout: timeout,
+            timeout,
+            maximum_request_bytes: 1024,
+            limits: Default::default(),
+            worker_heap_mb: 64,
+            cache_bytes: 0,
+            cache_ttl: timeout,
+            log_failures: false,
+            access_log: false,
+            metrics_token: None,
+            signer: None,
+        }))
+        .unwrap();
+        let _held = pool.shared.slots.acquire().await.unwrap();
+        let reservation = Arc::new(());
+        let observed = Arc::downgrade(&reservation);
+        let mut first =
+            Box::pin(pool.submit(Operation::Generate, &[1; 32], Bytes::new(), reservation));
+        let mut second = Box::pin(pool.submit(Operation::Generate, &[2; 32], Bytes::new(), ()));
+        tokio::select! {
+            biased;
+            _ = &mut first => panic!("first job must wait for a worker"),
+            _ = &mut second => panic!("second job must wait for a worker"),
+            _ = std::future::ready(()) => {}
+        }
+        drop(first);
+        assert!(observed.upgrade().is_some());
+        let failure =
+            pool.submit(Operation::Generate, &[3; 32], Bytes::new(), ()).await.unwrap_err();
+        assert_eq!(failure.code, BUSY.code);
+        pool.shared.slots.close();
+        assert!(second.await.is_err());
+        tokio::time::timeout(timeout, async {
+            while observed.upgrade().is_some() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+    }
+
+    #[test]
+    fn response_headers_bound_allocation_before_reading() {
+        assert!(check_result_frame(STATUS_DONE, 8, 8).is_ok());
+        assert!(check_result_frame(STATUS_DONE, 9, 8).is_err());
+        assert!(check_result_frame(STATUS_DOCUMENT, 16 * 1024 + 1, usize::MAX).is_err());
+        assert!(check_result_frame(255, 0, 8).is_err());
     }
 }

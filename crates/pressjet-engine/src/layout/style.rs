@@ -644,6 +644,12 @@ mod tests {
     }
 
     #[test]
+    fn resolves_css_color_space_syntax() {
+        let red = Color::parse("#ff0000").unwrap();
+        assert_eq!(Color::parse("color(srgb 1 0 0)"), Some(red));
+    }
+
+    #[test]
     fn expands_shorthands_in_written_order() {
         let style = resolve(
             json!({ "padding": "4 8", "paddingTop": 1, "margin": "1 2 3 4", "paddingHorizontal": 9 }),

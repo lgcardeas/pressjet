@@ -9,19 +9,20 @@ use crate::protocol::{read_job, write_result};
 
 /// Caps the memory one worker may allocate, so a hostile document ends its own process only.
 #[allow(unsafe_code)]
-fn limit_memory(megabytes: usize) {
+fn limit_memory(megabytes: usize) -> io::Result<()> {
     let bytes = (megabytes as libc::rlim_t).saturating_mul(1024 * 1024);
     let limit = libc::rlimit { rlim_cur: bytes, rlim_max: bytes };
 
     // SAFETY: `setrlimit` only reads the struct it is given; a failure leaves the process as it was.
-    unsafe {
-        libc::setrlimit(libc::RLIMIT_DATA, &limit);
+    if unsafe { libc::setrlimit(libc::RLIMIT_DATA, &limit) } != 0 {
+        return Err(io::Error::last_os_error());
     }
+    Ok(())
 }
 
 pub fn run(heap_mb: Option<usize>) -> io::Result<()> {
     if let Some(megabytes) = heap_mb {
-        limit_memory(megabytes);
+        limit_memory(megabytes)?;
     }
 
     let mut input = BufReader::with_capacity(1 << 16, io::stdin().lock());

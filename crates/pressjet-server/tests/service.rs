@@ -353,6 +353,33 @@ fn renders_and_describes_every_refusal() {
 }
 
 /// Runs `pressjet keys new` and returns the secret and the key-file entry it printed.
+#[cfg(target_os = "linux")]
+#[test]
+fn worker_refuses_to_start_when_it_cannot_install_its_memory_limit() {
+    let result = Command::new("sh")
+        .args(["-ec", r#"ulimit -d 65536; exec "$1" worker 128"#, "test", BINARY])
+        .stdin(Stdio::null())
+        .status()
+        .unwrap();
+    assert_eq!(result.code(), Some(1));
+    let invalid =
+        Command::new(BINARY).args(["worker", "invalid"]).stdin(Stdio::null()).status().unwrap();
+    assert_eq!(invalid.code(), Some(2));
+}
+
+#[test]
+fn refuses_a_browser_key_as_the_single_server_secret() {
+    let output = Command::new(BINARY)
+        .env_clear()
+        .env("PRESSJET_API_KEY", format!("pj_pk_{}", "x".repeat(32)))
+        .arg("serve")
+        .env("PRESSJET_MAX_REQUEST_BYTES", "invalid")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("server secret"));
+}
+
 fn new_key(arguments: &[&str]) -> (String, Value) {
     let output =
         Command::new(BINARY).args(["keys", "new"]).args(arguments).output().expect("keys new runs");

@@ -2,8 +2,11 @@
 
 import asyncio
 import os
+import re
+import subprocess
 from collections.abc import Iterator
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -82,7 +85,7 @@ def test_rasterize(client: Client, invoice_pdf: bytes) -> None:
     assert raster.pages[0].png.startswith(PNG_SIGNATURE)
 
 
-def test_sign(client: Client, invoice_pdf: bytes) -> None:
+def test_sign(client: Client, invoice_pdf: bytes, tmp_path: Path) -> None:
     signed = client.sign(
         invoice_pdf,
         name="Pressjet SDK test",
@@ -90,7 +93,34 @@ def test_sign(client: Client, invoice_pdf: bytes) -> None:
         signing_time=datetime.now(timezone.utc),
     )
     assert signed.startswith(b"%PDF-")
-    assert b"/ByteRange" in signed
+    match = re.search(rb"/ByteRange\[0 (\d+) (\d+) (\d+)\s*\]", signed)
+    assert match is not None
+    start, end, tail = (int(n) for n in match.groups())
+    assert end + tail == len(signed)
+    assert signed[start : start + 1] == b"<" and signed[end - 1 : end] == b">"
+    (tmp_path / "cms.der").write_bytes(bytes.fromhex(signed[start + 1 : end - 1].decode("ascii")))
+    (tmp_path / "content").write_bytes(signed[:start] + signed[end:])
+    subprocess.run(
+        [
+            "openssl",
+            "cms",
+            "-verify",
+            "-binary",
+            "-inform",
+            "DER",
+            "-in",
+            "cms.der",
+            "-content",
+            "content",
+            "-noverify",
+            "-out",
+            "verified",
+        ],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+    )
+    assert (tmp_path / "verified").read_bytes() == (tmp_path / "content").read_bytes()
 
 
 def test_invalid_document_names_a_json_pointer(client: Client) -> None:

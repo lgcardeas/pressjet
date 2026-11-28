@@ -113,6 +113,10 @@ fn authentication() -> Result<Authentication, String> {
         (Some(_), Some(_), _) => {
             Err("Set either PRESSJET_API_KEY or PRESSJET_API_KEYS_FILE, not both".into())
         }
+        (Some(key), None, false) if key.starts_with(crate::keys::PUBLISHABLE_PREFIX) => {
+            Err("PRESSJET_API_KEY must be a server secret; configure browser keys in the key file"
+                .into())
+        }
         (Some(key), None, false) if key.trim() != key => {
             Err("PRESSJET_API_KEY has spaces or a line break around it; remove them".into())
         }

@@ -58,6 +58,16 @@ class Client
     private readonly array $headers;
     private readonly Transport $transport;
 
+    /** @return array<string, int|float> Configuration safe to include in diagnostics. */
+    public function __debugInfo(): array
+    {
+        return [
+            'timeout' => $this->timeout,
+            'maxRetries' => $this->maxRetries,
+            'maxResponseBytes' => $this->maxResponseBytes,
+        ];
+    }
+
     /**
      * @param string|null $apiKey Sent as `Authorization: Bearer <key>`; defaults to the
      *                            `PRESSJET_API_KEY` environment variable.
@@ -91,6 +101,9 @@ class Client
         }
 
         $apiKey ??= self::environment('PRESSJET_API_KEY');
+        if ($apiKey !== null) {
+            self::checkHeaders(['Authorization' => 'Bearer ' . $apiKey]);
+        }
         $this->apiKey = $apiKey === '' ? null : $apiKey;
         $this->baseUrl = rtrim($baseUrl ?? self::environment('PRESSJET_URL') ?? self::DEFAULT_BASE_URL, '/');
         $this->headers = self::checkHeaders($headers);
@@ -279,7 +292,6 @@ class Client
             throw new \InvalidArgumentException('timeout must be greater than 0 seconds');
         }
 
-        $headers = $this->requestHeaders($body !== null, $options);
         $deadline = self::now() + $timeout;
         $lastFailure = null;
 
@@ -294,6 +306,7 @@ class Client
                 );
             }
 
+            $headers = $this->requestHeaders($body !== null, $options);
             $request = new Request($method, $this->baseUrl . $path, $headers, $body, $remaining, $this->maxResponseBytes);
 
             try {

@@ -275,6 +275,13 @@ fn attribute(kind: &str, value: &[u8]) -> Vec<u8> {
     der::sequence(&[&der::oid(kind), &der::item(der::SET, value)])
 }
 
+/// DER orders the members of a SET OF by their complete encodings.
+fn certificate_set(certificates: &[Vec<u8>]) -> Vec<u8> {
+    let mut members: Vec<_> = certificates.iter().map(Vec::as_slice).collect();
+    members.sort_unstable();
+    der::item(der::CONTEXT_0, &members.concat())
+}
+
 /// CMS SignedData for `ETSI.CAdES.detached` over `content`.
 fn cades_detached_signature(content_digest: &[u8], identity: &Identity) -> Result<Vec<u8>, String> {
     let failed = || "The document could not be signed".to_string();
@@ -317,11 +324,17 @@ fn cades_detached_signature(content_digest: &[u8], identity: &Identity) -> Resul
         &version,
         &der::item(der::SET, &algorithm(OID_SHA256)),
         &der::sequence(&[&der::oid(OID_DATA)]),
-        &der::item(der::CONTEXT_0, &identity.certificates.concat()),
+        &certificate_set(&identity.certificates),
         &der::item(der::SET, &signer_info),
     ]);
 
     Ok(der::sequence(&[&der::oid(OID_SIGNED_DATA), &der::item(der::CONTEXT_0, &signed_data)]))
+}
+
+/// The serialized placeholders must identify exactly one location in the document.
+fn unique_offset(bytes: &[u8], marker: &[u8]) -> Option<usize> {
+    let start = find(bytes, marker, 0)?;
+    find(bytes, marker, start + 1).is_none().then_some(start)
 }
 
 /// Adds the signature dictionary, then signs the bytes around its placeholder.
@@ -345,10 +358,10 @@ pub fn sign_document(
     placeholder[0] = b'<';
     placeholder[RESERVED_BYTES * 2 + 1] = b'>';
 
-    let contents_start = find(&bytes, &placeholder, 0).ok_or_else(failed)?;
+    let contents_start = unique_offset(&bytes, &placeholder).ok_or_else(failed)?;
     let contents_end = contents_start + placeholder.len();
     let range_marker = format!("{RANGE_PLACEHOLDER} {RANGE_PLACEHOLDER} {RANGE_PLACEHOLDER}");
-    let range_start = find(&bytes, range_marker.as_bytes(), 0).ok_or_else(failed)?;
+    let range_start = unique_offset(&bytes, range_marker.as_bytes()).ok_or_else(failed)?;
     let range = format!("{} {} {}", contents_start, contents_end, bytes.len() - contents_end);
 
     if range.len() > range_marker.len() {
@@ -535,6 +548,20 @@ mod tests {
         );
 
         assert!(verified.is_ok());
+    }
+
+    #[test]
+    fn certificate_set_is_independent_of_chain_order() {
+        let a = vec![0x30, 0x01, 0x01];
+        let b = vec![0x30, 0x01, 0x02];
+        assert_eq!(super::certificate_set(&[b, a]), [0xa0, 6, 0x30, 1, 1, 0x30, 1, 2]);
+    }
+
+    #[test]
+    fn placeholder_offsets_must_be_unambiguous() {
+        assert_eq!(super::unique_offset(b"before marker after", b"marker"), Some(7));
+        assert_eq!(super::unique_offset(b"twice twice", b"twice"), None);
+        assert_eq!(super::unique_offset(b"absent", b"marker"), None);
     }
 
     #[test]

@@ -13,6 +13,7 @@ use Pressjet\Exception\ConnectionException;
 use Pressjet\Exception\ResponseTooLargeException;
 use Pressjet\Exception\TimeoutException;
 use Pressjet\Exception\UnexpectedResponseException;
+use Pressjet\Http\Request;
 use Pressjet\Http\Response;
 use Pressjet\RequestOptions;
 use Pressjet\Tests\Support\FakeTransport;
@@ -97,11 +98,14 @@ final class ClientTest extends TestCase
 
         self::assertSame(self::PDF, $client->generate(Fixtures::invoice()));
         self::assertCount(3, $transport->requests);
-        self::assertNotSame($transport->requests[0]->headers['X-Request-Id'], $transport->requests[1]->headers['X-Request-Id']);
         self::assertCount(2, $client->sleeps);
         self::assertEqualsWithDelta(0.5, $client->sleeps[0], 0.125);
         self::assertEqualsWithDelta(1.0, $client->sleeps[1], 0.25);
-        self::assertSame($transport->requests[0]->headers['X-Request-Id'], $transport->requests[2]->headers['X-Request-Id']);
+        $ids = array_map(
+            static fn (Request $request): string => $request->headers['X-Request-Id'],
+            $transport->requests,
+        );
+        self::assertCount(3, array_unique($ids));
     }
 
     public function testRetryAfterIsHonored(): void

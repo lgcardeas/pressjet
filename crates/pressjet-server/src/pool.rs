@@ -445,6 +445,59 @@ impl Pool {
 mod frame_tests {
     use super::*;
 
+    #[tokio::test]
+    async fn detached_work_keeps_its_reservation_and_counts_toward_capacity() {
+        let timeout = std::time::Duration::from_secs(5);
+        let pool = Pool::new(Arc::new(Config {
+            host: "127.0.0.1".into(),
+            port: 0,
+            authentication: crate::config::Authentication::Disabled { rate_limit: None },
+            workers: 1,
+            maximum_queue: 1,
+            maximum_per_key: 1,
+            maximum_connections: 1,
+            header_timeout: timeout,
+            body_timeout: timeout,
+            timeout,
+            maximum_request_bytes: 1024,
+            limits: Default::default(),
+            worker_heap_mb: 64,
+            cache_bytes: 0,
+            cache_ttl: timeout,
+            log_failures: false,
+            access_log: false,
+            metrics_token: None,
+            signer: None,
+        }))
+        .unwrap();
+        let _held = pool.shared.slots.acquire().await.unwrap();
+        let reservation = Arc::new(());
+        let observed = Arc::downgrade(&reservation);
+        let mut first =
+            Box::pin(pool.submit(Operation::Generate, &[1; 32], Bytes::new(), reservation));
+        let mut second = Box::pin(pool.submit(Operation::Generate, &[2; 32], Bytes::new(), ()));
+        tokio::select! {
+            biased;
+            _ = &mut first => panic!("first job must wait for a worker"),
+            _ = &mut second => panic!("second job must wait for a worker"),
+            _ = std::future::ready(()) => {}
+        }
+        drop(first);
+        assert!(observed.upgrade().is_some());
+        let failure =
+            pool.submit(Operation::Generate, &[3; 32], Bytes::new(), ()).await.unwrap_err();
+        assert_eq!(failure.code, BUSY.code);
+        pool.shared.slots.close();
+        assert!(second.await.is_err());
+        tokio::time::timeout(timeout, async {
+            while observed.upgrade().is_some() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+    }
+
     #[test]
     fn response_headers_bound_allocation_before_reading() {
         assert!(check_result_frame(STATUS_DONE, 8, 8).is_ok());

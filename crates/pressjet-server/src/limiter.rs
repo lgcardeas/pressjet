@@ -10,6 +10,7 @@ use crate::keys::RateLimit;
 struct Bucket {
     tokens: f64,
     updated: Instant,
+    full_at: Instant,
 }
 
 /// What a request learned about its key's limit, for the response headers.
@@ -26,11 +27,17 @@ pub struct Decision {
 
 #[derive(Default)]
 pub struct Limiter {
-    buckets: Mutex<HashMap<String, Bucket>>,
+    state: Mutex<State>,
 }
 
-/// Buckets idle this long are full again and can be forgotten.
-const FORGET_AFTER: Duration = Duration::from_secs(600);
+#[derive(Default)]
+struct State {
+    buckets: HashMap<String, Bucket>,
+    last_cleanup: Option<Instant>,
+}
+
+/// Minimum interval between scans of a large bucket table.
+const CLEANUP_INTERVAL: Duration = Duration::from_secs(600);
 
 impl Limiter {
     pub fn check(&self, key: &str, limit: RateLimit) -> Decision {
@@ -40,14 +47,22 @@ impl Limiter {
     fn check_at(&self, key: &str, limit: RateLimit, now: Instant) -> Decision {
         let rate = f64::from(limit.per_minute) / 60.0;
         let capacity = f64::from(limit.burst);
-        let mut buckets = self.buckets.lock().expect("rate limit buckets");
+        let mut state = self.state.lock().expect("rate limit buckets");
 
-        if buckets.len() > 10_000 {
-            buckets.retain(|_, bucket| now.duration_since(bucket.updated) < FORGET_AFTER);
+        if state.buckets.len() > 10_000
+            && state.last_cleanup.is_none_or(|last| now.duration_since(last) >= CLEANUP_INTERVAL)
+        {
+            state.buckets.retain(|_, bucket| bucket.full_at > now);
+            state.last_cleanup = Some(now);
         }
 
-        let bucket =
-            buckets.entry(key.to_owned()).or_insert(Bucket { tokens: capacity, updated: now });
+        let bucket = state.buckets.entry(key.to_owned()).or_insert(Bucket {
+            tokens: capacity,
+            updated: now,
+            full_at: now,
+        });
+        // Concurrent checks can reach the lock in a different order than they read the clock.
+        let now = now.max(bucket.updated);
         let earned = now.duration_since(bucket.updated).as_secs_f64() * rate;
 
         bucket.tokens = (bucket.tokens + earned).min(capacity);
@@ -60,13 +75,15 @@ impl Limiter {
         }
 
         let missing = capacity - bucket.tokens;
+        let reset = (missing / rate).ceil() as u64;
+        bucket.full_at = now + Duration::from_secs(reset);
 
         Decision {
             allowed,
             limit: limit.burst,
             remaining: bucket.tokens.floor() as u32,
             retry_after: if allowed { 0 } else { ((1.0 - bucket.tokens) / rate).ceil() as u64 },
-            reset: (missing / rate).ceil() as u64,
+            reset,
         }
     }
 }
@@ -74,6 +91,38 @@ impl Limiter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reordered_checks_do_not_earn_the_same_interval_twice() {
+        let limiter = Limiter::default();
+        let limit = RateLimit { per_minute: 60, burst: 1 };
+        let early = Instant::now();
+        let late = early + Duration::from_secs(1);
+        assert!(limiter.check_at("a", limit, late).allowed);
+        assert!(!limiter.check_at("a", limit, early).allowed);
+        assert!(!limiter.check_at("a", limit, late).allowed);
+    }
+
+    #[test]
+    fn cleanup_preserves_a_partly_refilled_bucket() {
+        let limiter = Limiter::default();
+        let start = Instant::now();
+        let later = start + CLEANUP_INTERVAL;
+        let limit = RateLimit { per_minute: 1, burst: 20 };
+        for _ in 0..limit.burst {
+            assert!(limiter.check_at("slow", limit, start).allowed);
+        }
+        {
+            let mut state = limiter.state.lock().unwrap();
+            for id in 0..10_000 {
+                state
+                    .buckets
+                    .insert(id.to_string(), Bucket { tokens: 1.0, updated: start, full_at: start });
+            }
+        }
+        assert_eq!(limiter.check_at("slow", limit, later).remaining, 9);
+        assert_eq!(limiter.state.lock().unwrap().buckets.len(), 1);
+    }
 
     #[test]
     fn spends_the_burst_then_refills_at_the_rate() {

@@ -11,6 +11,8 @@ All notable changes are listed here. The format follows
 - The validator rejects properties defined for a different node type and blocks inside inline text.
   Earlier versions ignored those properties and omitted the blocks during painting.
 - Documents with an explicit `fixed: false` now honor the same page breaks as an omitted flag.
+- Documents using CSS color functions such as `color(srgb 1 0 0)` now paint the specified
+  color. The older parser could ignore these declarations and paint the fallback color.
 - Signed PDFs with multiple certificates use DER certificate-set ordering.
 
 ### Added

@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      name="description"
+      content="Download Pressjet Beta 1 for Linux and install its TypeScript, Python, Go or PHP SDK."
+    />
+    <title>Install Beta 1 · Pressjet</title>
+    <link rel="stylesheet" href="blog/blog.css" />
+    <link rel="icon" href="pressjet-icon.svg" />
+  </head>
+  <body>
+    <header>
+      <div class="wrap head">
+        <a class="brand" href="./"
+          ><img src="pressjet-icon.svg" alt="" />Pressjet</a
+        >
+        <nav>
+          <a href="./#benchmarks">Benchmarks</a><a href="blog/">Blog</a>
+        </nav>
+      </div>
+    </header>
+    <main class="wrap story">
+      <div class="storyhead">
+        <div class="kicker"><span class="dot"></span>v0.1.0-beta.1</div>
+        <h1>Get the first beta.</h1>
+        <p class="lead">
+          One Linux executable renders a file or serves your application. Choose
+          a binary, or use an SDK to add export to an existing app.
+        </p>
+        <a
+          class="button"
+          href="https://github.com/tonysantana1492/pressjet/releases/tag/v0.1.0-beta.1"
+          >Open release downloads ↗</a
+        >
+      </div>
+      <div class="columns">
+        <article class="prose">
+          <h2 id="binary">Print a PDF locally</h2>
+          <p>
+            Download the archive for Linux
+            <a
+              href="https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.1/pressjet-v0.1.0-beta.1-x86_64-unknown-linux-musl.tar.gz"
+              >x86-64</a
+            >
+            or
+            <a
+              href="https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.1/pressjet-v0.1.0-beta.1-aarch64-unknown-linux-musl.tar.gz"
+              >ARM64</a
+            >
+            and its matching checksum from the release. Extract the archive and
+            run these commands inside it.
+          </p>
+          <pre><code>printf '%s\n' '{"type":"document","properties":{},"children":[{"type":"page","properties":{},"children":[{"type":"text","properties":{},"children":["First print"]}]}]}' &gt; hello.json
+./pressjet render hello.json -o hello.pdf</code></pre>
+          <h2 id="sdks">Install the SDK for your app</h2>
+          <ul>
+            <li>
+              <strong>Node.js 22+ / TypeScript.</strong> Install the SDK tarball
+              and the Linux renderer tarball for your CPU to render in the
+              application process’s local environment.
+            </li>
+            <li>
+              <strong>Python 3.11+.</strong> Install the universal
+              <code>0.1.0b1</code> wheel and call the HTTP API.
+            </li>
+            <li>
+              <strong>Go 1.26+.</strong> Pin the module with
+              <code
+                >go get
+                github.com/tonysantana1492/pressjet/sdks/go@v0.1.0-beta.1</code
+              >.
+            </li>
+            <li>
+              <strong>PHP 8.3+.</strong> Extract the SDK archive and install it
+              as a Composer path repository.
+            </li>
+          </ul>
+          <p>
+            <a
+              href="https://github.com/tonysantana1492/pressjet/blob/main/docs/beta.md#choose-an-sdk"
+              >Copy the installation commands for your SDK ↗</a
+            >
+          </p>
+          <h2 id="service">Run the HTTP service</h2>
+          <pre><code>export PRESSJET_API_KEY="$(openssl rand -hex 32)"
+docker run --rm -p 127.0.0.1:8080:8080 \
+  -e PRESSJET_API_KEY ghcr.io/tonysantana1492/pressjet:0.1.0-beta.1</code></pre>
+          <p>
+            For an offline install, download the matching Docker image archive
+            from the release and use <code>docker load -i FILE.tar.gz</code>.
+            For HTML, pair the API with the isolated HTML worker. The deployment
+            guide also covers configuring signing certificates, API keys and
+            Prometheus metrics.
+          </p>
+          <p class="refs">
+            <a
+              href="https://github.com/tonysantana1492/pressjet/blob/main/docs/self-hosting.md"
+              >Self-hosting guide ↗</a
+            >
+            ·
+            <a
+              href="https://github.com/tonysantana1492/pressjet/blob/main/docs/document-format.md"
+              >Document format ↗</a
+            >
+            ·
+            <a href="https://github.com/tonysantana1492/pressjet/issues"
+              >Report a beta issue ↗</a
+            >
+          </p>
+        </article>
+        <aside class="toc">
+          <div class="kicker">On this page</div>
+          <a href="#binary">Linux binary</a><a href="#sdks">Four SDKs</a
+          ><a href="#service">HTTP service</a>
+        </aside>
+      </div>
+    </main>
+  </body>
+</html>

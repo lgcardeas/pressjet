@@ -1,0 +1,5 @@
+arm,trial,inputAll,cacheRead,output,thinking,sumModelSeconds,physicalPages,valid,error
+native-fragments,1,1723,0,1866,1234,17.244,0,False,Native section layout differs
+body-slots,1,1507,0,261,0,5.875,1,True,
+native-fragments,2,1726,1087,1778,1111,18.649,1,True,
+body-slots,2,1503,0,254,0,10.309,1,True,

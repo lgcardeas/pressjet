@@ -1,0 +1,24 @@
+{
+  "v": 1,
+  "root": [
+    "document",
+    [
+      "page",
+      { "size": "A4", "style": { "padding": 44, "fontSize": 11 } },
+      ["text", { "style": { "fontSize": 22, "fontWeight": "bold", "marginBottom": 12 } }, ["field", "title"]],
+      [
+        "each",
+        "sections",
+        [
+          "view",
+          [
+            "text",
+            { "style": { "fontSize": 15, "fontWeight": "bold", "marginTop": 8 } },
+            ["field", "heading"]
+          ],
+          ["each", "paragraphs", ["text", { "style": { "marginTop": 4 } }, ["field", "body"]]]
+        ]
+      ]
+    ]
+  ]
+}

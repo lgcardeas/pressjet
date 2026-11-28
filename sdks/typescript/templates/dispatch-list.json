@@ -1,0 +1,12 @@
+{
+  "v": 1,
+  "root": [
+    "document",
+    { "title": "Dispatch list" },
+    [
+      "page",
+      { "size": "A4", "style": { "padding": 32 } },
+      ["each", "pages", ["text", { "style": { "fontSize": 14 } }, ["field", "label"]]]
+    ]
+  ]
+}

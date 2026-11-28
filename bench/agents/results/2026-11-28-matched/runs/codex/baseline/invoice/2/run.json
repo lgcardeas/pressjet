@@ -1,0 +1,81 @@
+{
+ "agent": "codex",
+ "arm": "baseline",
+ "task": "invoice",
+ "repetition": 2,
+ "seconds": 69.6,
+ "timedOut": false,
+ "model": "gpt-6.1-terra",
+ "agentVersion": null,
+ "skills": [],
+ "failed": false,
+ "inputTokens": 325833,
+ "cachedInputTokens": 302720,
+ "outputTokens": 3204,
+ "costUsd": null,
+ "turns": null,
+ "toolCalls": 11,
+ "usedPressjet": false,
+ "usedSkill": true,
+ "verify": {
+  "ok": true,
+  "passed": 10,
+  "total": 10,
+  "pages": 6,
+  "checks": [
+   {
+    "check": "readable",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "pages",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "required_text",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "once_each",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "each_page_text",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "page_numbers",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "same_page",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "rows_not_split",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "inside_page",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "no_overlap",
+    "pass": true,
+    "detail": ""
+   }
+  ]
+ },
+ "exitCode": 0,
+ "rendererOperations": {},
+ "usageReported": true
+}

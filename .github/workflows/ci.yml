@@ -173,6 +173,11 @@ jobs:
           assert.equal(Buffer.from(pdf.subarray(0, 5)).toString(), "%PDF-");
           assert.deepEqual(await createRequire(import.meta.url)("pressjet/local").renderLocal(doc), pdf);
           JS
+          echo '{"pages":[{"label":"Dispatch A"},{"label":"Dispatch B"}]}' > data.json
+          ./node_modules/.bin/pressjet-template check dispatch-slips data.json > check.json
+          node -e 'const r = require("./check.json"); require("node:assert/strict").deepEqual([r.ok, r.pageCount], [true, 2])'
+          ./node_modules/.bin/pressjet-template render dispatch-slips data.json export.pdf
+          test "$(head -c 5 export.pdf)" = "%PDF-"
 
   go:
     name: Go SDK (Go ${{ matrix.go }})

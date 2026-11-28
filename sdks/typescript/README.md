@@ -1,5 +1,7 @@
 # pressjet
 
+**Beta 1** · [Install this SDK from the versioned GitHub release](https://github.com/tonysantana1492/pressjet/blob/v0.1.0-beta.1/docs/beta.md#choose-an-sdk).
+
 The official TypeScript and JavaScript SDK for [Pressjet](https://github.com/tonysantana1492/pressjet),
 the open PDF rendering service. Build documents with plain functions or JSX, and render, preview,
 merge, rasterize and sign PDFs on a Pressjet server.
@@ -11,8 +13,8 @@ merge, rasterize and sign PDFs on a Pressjet server.
 ## Install
 
 ```sh
-pnpm add pressjet
-# or: npm install pressjet / yarn add pressjet / bun add pressjet
+release=https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.1
+npm install "$release/pressjet-0.1.0-beta.1.tgz"
 ```
 
 ## Export a PDF locally in Node.js
@@ -29,8 +31,14 @@ const invoice = document({ title: "Invoice 42" }, page({}, text({}, "Invoice 42"
 await writeFile("invoice-42.pdf", await renderLocal(invoice));
 ```
 
-A tagged npm release includes an optional native package for Linux x64 or ARM64. Keep optional
-dependencies enabled when installing. When bundling a Node app, keep the SDK and its native
+For local rendering on Linux, also install the platform package from the same release:
+
+```sh
+arch=$(node -p 'process.arch')
+npm install "$release/pressjet-linux-$arch-0.1.0-beta.1.tgz"
+```
+
+Keep optional dependencies enabled when installing. When bundling a Node app, keep the SDK and its native
 package external and ship both with the app. The main SDK import also works in browsers.
 
 To supply your own matching executable, pass `{ binaryPath }` or set `PRESSJET_BINARY`. The SDK
@@ -41,6 +49,37 @@ tries the explicit path, then the environment setting, then the installed platfo
 Use embedded image bytes, base64 or data URLs. Each render has a 60-second timeout, configurable
 with `timeoutMs`, and accepts an `AbortSignal` as `signal`. Renderer errors reject the promise
 with the CLI diagnostic. For HTML/CSS input, use the HTTP client’s `html` method.
+
+## Author a PDF with application data
+
+Give the model the field names and their types. Keep the actual records in your application.
+A version 1 template describes the layout once, and `expandTemplate` returns a native document
+that you can pass to `renderLocal`, `generate`, `preview` or `check`.
+
+```ts
+import { renderLocal } from "pressjet/local";
+import { expandTemplate } from "pressjet/template";
+
+const template = {
+  v: 1,
+  root: [
+    "document",
+    ["page", ["each", "items", ["text", ["field", "description"], " — ", ["field", "price"]]]],
+  ],
+};
+const items = [{ description: "Design", price: "$120.00" }];
+const pdf = await renderLocal(expandTemplate(template, { items }));
+```
+
+A node is an array containing its native name, an optional literal properties object and its children.
+For a runtime image, use `["image", {"src": ["field", "logo"]}]` and provide the current record’s
+`logo` as an embedded PNG or JPEG base64 string or image data URL. The application supplies the image bytes.
+Inside text, strings are literal. `["field", "name"]` inserts the current record’s own string or
+finite number. Supply formatted dates, currencies and identifiers as strings. `["each", "items", child]`
+emits the child once for each record, in order. Nested loops read the current row.
+A missing field, invalid directive or expansion over budget throws a `TypeError` with its template
+location. Pass parsed JSON objects as template and data. Native style and image decoding checks
+still run when the document reaches the renderer.
 
 ## Quick start with the HTTP client
 

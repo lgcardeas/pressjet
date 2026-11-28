@@ -1,3 +1,5 @@
+import { parseJson, readCheck } from "./answers.js";
+import type { CheckResult } from "./types.js";
 import { execFile } from "node:child_process";
 import { DEFAULT_MAX_RESPONSE_BYTES, DEFAULT_TIMEOUT_MS, type DocumentInput } from "./client.js";
 
@@ -24,9 +26,23 @@ async function installedBinary(): Promise<string> {
 }
 
 /** Renders a Pressjet document or JSX element to PDF bytes in a local Node.js child process. */
-export async function renderLocal(
+export function renderLocal(document: DocumentInput, options: LocalRenderOptions = {}): Promise<Uint8Array> {
+  return runLocal("generate", document, options);
+}
+
+/** Runs the native layout checks locally. The report includes the expanded document's JSON pointers. */
+export async function checkLocal(
   document: DocumentInput,
   options: LocalRenderOptions = {},
+): Promise<CheckResult> {
+  const bytes = await runLocal("check", document, options);
+  return readCheck(parseJson(bytes, "local"), "local");
+}
+
+async function runLocal(
+  operation: "generate" | "check",
+  document: DocumentInput,
+  options: LocalRenderOptions,
 ): Promise<Uint8Array> {
   const timeout = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   if (!Number.isInteger(timeout) || timeout < 1 || timeout > 2_147_483_647) {
@@ -39,7 +55,7 @@ export async function renderLocal(
   return new Promise((resolve, reject) => {
     const child = execFile(
       binary,
-      ["render", "-", "--quiet", "--embedded-images-only"],
+      ["render", "-", "--operation", operation, "--quiet", "--embedded-images-only"],
       {
         encoding: "buffer",
         timeout,

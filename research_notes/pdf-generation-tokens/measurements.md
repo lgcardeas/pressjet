@@ -1,0 +1,25 @@
+# Cost and fidelity by page count
+
+## Separating layout and application data
+
+The payload benchmark counts the complete prescribed prompts and replies for ten protocol/workload combinations using OpenAI's `o200k_base` and `cl100k_base` tokenizers. It includes each task, applicable guide, data contract and sample. A full agent session also incurs tool, history, reasoning and retry tokens. [Methods](../../bench/agents/tokens/README.md) · [tiktoken](https://github.com/openai/tiktoken)
+
+- For a ledger of twelve three-cell rows per page, native JSON used 459 input / 1,213 output tokens at one page and 54,161 / 240,184 at 200. A bound template using a sample took 294 / 138 at both sizes. At 200 pages the reductions were 99.46% in input, 99.94% in output and 99.85% combined. For input and output the second tokenizer gave the same rounded savings. [Counts](../../bench/agents/tokens/results/tokens.csv)
+- When the model read every record, the 200-page template required 54,273 / 138. A JavaScript builder receiving data externally took 214 / 184 at every size, or 398 tokens combined against 432 for the template. Both can be reused without a new model call. The template adds a restricted, validated authoring interface. [Counts](../../bench/agents/tokens/results/tokens.csv) · [Authoring protocol](../../bench/agents/tokens/README.md)
+- Keeping all records in the output and replacing object keys with positional tuples saved 22.07% of ledger output at 200 pages. Applied to four historical Codex documents, tuples with inline values saved 11.28–16.48% of file tokens and yielded identical PDF bytes. [Ledger](../../bench/agents/tokens/results/tokens.csv) · [Historical documents](../../bench/agents/tokens/results/historical.csv)
+
+## Two hundred pages of new text
+
+The synthetic corpus contains four roughly fifty-word paragraphs per page with distinct topics and samples. At 200 pages native JSON used 4,523 input / 73,341 output tokens. Inline tuples used 4,510 / 67,138. Returning content for an app-held template took 4,462 / 52,933, saving 27.83% of output and 26.29% combined. [Counts](../../bench/agents/tokens/results/tokens.csv) · [Workloads](../../bench/agents/tokens/workloads.mjs)
+
+With independent requests of up to four pages, total output was 268, 2,639, 13,185, 26,541 and 53,178 tokens at 1, 10, 50, 100 and 200 pages. At 200 pages, 50 simulated payloads each needed at most 1,072 reply tokens. Repeated instructions raised total input to 9,950. Combined savings against a single theoretical native tree were 18.93%. The harness reassembled all batches in order and compared the expanded tree with the independent builder reference. [Raw counts](../../bench/agents/tokens/results/tokens.csv) · [Reassembly and verification](../../bench/agents/tokens/render.mjs)
+
+At fixed density and batch size, traffic grows linearly with text length. Different layouts per page or a request to summarize the whole work change the task. Resending the entire accumulated document on each call can produce quadratic input growth. The synthetic workload measures payload size. Creativity, consistency across chapters and first-pass success on 200 pages of new writing require separate experiments. A single 240,184-token ledger reply can also exceed a provider's output limit. [Protocol and limitations](../../bench/agents/tokens/README.md)
+
+## Timing and fidelity
+
+Each of three modes ran 18 times per workload and size. Blocks rotated through all six orders. The timer included parsing and one real `renderLocal` call. At 200 pages, native and template median times were 274.80 and 274.10 ms for the ledger, and 198.27 and 210.90 ms for prose. The median paired change was −0.27% for the ledger (approximate 95% bootstrap interval −2.94% to +1.35%) and +1.44% for prose (−4.80% to +5.62%). [Timings](../../bench/agents/tokens/results/timing.csv) · [Paired intervals](../../bench/agents/tokens/results/paired.csv)
+
+For the 200-page ledger, preparation took 6.02 ms for native JSON, 1.84 ms for a template with external data and 15.48 ms for inline tuples. The median paired total-time increase for inline tuples was 3.34%. At one page native/template median times were 6.07 / 6.13 ms for the ledger and 7.96 / 7.69 ms for prose. Large inline templates add measurable compilation work. [Timings](../../bench/agents/tokens/results/timing.csv) · [Within-round changes](../../bench/agents/tokens/results/paired.csv)
+
+All 540 timed renders matched the reference bytes. In all ten size/workload combinations, Poppler confirmed the physical page count and every expected piece of text in page order. The four historical documents also matched the original trees and PDF bytes. These are measurements on one pinned Linux x64 host. The prose interval allows a small slowdown. Byte equality establishes fidelity to a known design. Model selection of a design and provider latency need their own measurements. [Checks](../../bench/agents/tokens/render.mjs) · [PDF hashes](../../bench/agents/tokens/results/pdfs.csv) · [Environment](../../bench/agents/tokens/results/environment.json)

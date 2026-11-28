@@ -4,6 +4,13 @@ An agent that can run a command can make a PDF with Pressjet: it writes the docu
 runs one command, and reads a report that says what is wrong and how to fix it. No server, no
 network, no PDF library, and no code written by the model has to run to draw the page.
 
+## Export from application data
+
+When the app already has the rows or prose, send the model a field contract and a layout brief.
+Save its template and bind the real data in the app. A known layout can render again with zero
+model calls. The Node SDK includes `pressjet-template` to render or check these documents and
+three starter layouts. [Workflow, prompt and limits](templates.md)
+
 ## The three pieces
 
 1. **The binary.** `pressjet render doc.json -o out.pdf` writes the PDF and prints the layout
@@ -45,5 +52,5 @@ without Pressjet and publishes every transcript, every PDF and the checks that j
 
 ## What comes next
 
-[plan.md](plan.md): MCP inside the binary, templates with data, and the open specification of the
+[plan.md](plan.md): MCP inside the binary, hosted template storage, and the open specification of the
 document format and the layout report.

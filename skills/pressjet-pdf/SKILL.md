@@ -27,6 +27,14 @@ Fix every `error`; a `warning` means the content is complete but the page looks 
 again until the report is clean. Look at a PNG only for what a report cannot judge (balance,
 spacing, emphasis); one page at `--scale 0.6` is enough.
 
+## Documents from app data
+
+If the Node SDK's `pressjet-template` is installed, use its `--help` for the short template
+grammar. Read the field contract and design the layout once. The app binds its own records or
+images and runs `pressjet-template render template.json data.json out.pdf`. Reuse the saved
+layout on later exports. `pressjet-template check template.json data.json` returns a short
+diagnostic summary.
+
 ## The document
 
 Every node is `{ "type", "properties", "children" }`. All three keys are required, even when

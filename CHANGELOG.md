@@ -4,7 +4,9 @@ All notable changes are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org).
 
-## [Unreleased]
+## 0.1.0-beta.1 · 2026-11-28
+
+First public prerelease. [Install the binary and SDKs](docs/beta.md). The launch includes the benchmark explorer, six static guides, a local PDF SDK, reusable JSON templates and a static website with a WebAssembly PDF playground and optional on-device AI.
 
 ### Performance
 

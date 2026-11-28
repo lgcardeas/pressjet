@@ -25,6 +25,7 @@ import gzip
 import json
 import os
 import pathlib
+import random
 import re
 import shutil
 import subprocess
@@ -32,6 +33,7 @@ import sys
 import time
 
 import verify
+import matched_runtime
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
@@ -55,11 +57,17 @@ FOREIGN_SKILL = re.compile(r"/home/user/[^\s'\"]*SKILL\.md")
 OMITTED = "[omitted: this command printed a skill installed on the machine, which is not part of this repository]"
 
 
-def command(agent: str, model: str | None, effort: str | None) -> list[str]:
+PRESET_HINT = (
+    " This app already has a reviewed layout for this task. Use "
+    "`pressjet-template render dispatch-slips labels.json out.pdf` to apply it."
+)
+
+
+def command(agent: str, model: str | None, effort: str | None, prompt: str = PROMPT) -> list[str]:
     if agent == "claude":
         chosen = ["--model", model] if model else []
 
-        return ["claude", "-p", PROMPT, *chosen, "--setting-sources", "project", "--strict-mcp-config",
+        return ["claude", "-p", prompt, *chosen, "--setting-sources", "project", "--strict-mcp-config",
                 "--output-format", "stream-json", "--verbose", "--no-session-persistence",
                 "--permission-mode", "bypassPermissions"]
 
@@ -67,7 +75,7 @@ def command(agent: str, model: str | None, effort: str | None) -> list[str]:
     reasoning = ["-c", f'model_reasoning_effort="{effort}"'] if effort else []
 
     return ["codex", "exec", "--json", "--ephemeral", "--skip-git-repo-check", "--ignore-user-config",
-            "-s", "workspace-write", *chosen, *reasoning, PROMPT]
+            "-s", "workspace-write", *chosen, *reasoning, prompt]
 
 
 def environment(arm: str, tools: pathlib.Path, libraries: pathlib.Path | None) -> dict[str, str]:
@@ -167,6 +175,8 @@ def run_one(agent: str, arm: str, task: str, number: int, options: argparse.Name
     if options.resume and (folder / "run.json").exists():
         return json.loads((folder / "run.json").read_text())
 
+    if options.matched and folder.exists():
+        raise FileExistsError(f"Matched study cell already exists: {folder}. Use a fresh study name or --resume.")
     shutil.rmtree(work, ignore_errors=True)
     shutil.rmtree(folder, ignore_errors=True)
     work.mkdir(parents=True)
@@ -185,15 +195,27 @@ def run_one(agent: str, arm: str, task: str, number: int, options: argparse.Name
     started = time.monotonic()
     timed_out = False
 
+    prompt = PROMPT + PRESET_HINT if options.preset_hint else PROMPT
+    args = command(agent, model, options.codex_effort, prompt)
+    env = environment(arm, options.tools, options.libraries)
+    if options.matched:
+        env["PRESSJET_BENCH_OPERATIONS"] = str(work / ".renderer-operations")
+        if agent == "codex":
+            # Codex already creates a workspace-write sandbox. Nesting it inside bwrap
+            # prevents shell tools from starting on hosts with restricted user namespaces.
+            scratch = work / ".tmp"
+            scratch.mkdir()
+            env["TMPDIR"] = str(scratch)
+        else:
+            args = matched_runtime.isolate(args, work, agent, options.tools, arm, options.libraries)
     try:
-        process = subprocess.run(
-            command(agent, model, options.codex_effort), cwd=work, env=environment(arm, options.tools, options.libraries),
-            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=options.timeout,
-        )
-        stream = process.stdout
+        process = subprocess.run(args, cwd=work, env=env, stdin=subprocess.DEVNULL,
+                                 capture_output=True, text=True, timeout=options.timeout)
+        stream, stderr, exit_code = process.stdout, process.stderr, process.returncode
     except subprocess.TimeoutExpired as expired:
         timed_out = True
         stream = expired.stdout.decode() if isinstance(expired.stdout, bytes) else (expired.stdout or "")
+        stderr, exit_code = "timeout", None
 
     seconds = time.monotonic() - started
     events = []
@@ -204,8 +226,12 @@ def run_one(agent: str, arm: str, task: str, number: int, options: argparse.Name
         except json.JSONDecodeError:
             pass
 
-    with gzip.open(folder / "transcript.jsonl.gz", "wt") as transcript:
-        transcript.write(publishable(stream, work))
+    if options.matched:
+        private = options.work / "private" / folder.relative_to(out)
+        matched_runtime.save_evidence(folder, private, stream, stderr, events)
+    else:
+        with gzip.open(folder / "transcript.jsonl.gz", "wt") as transcript:
+            transcript.write(publishable(stream, work))
 
     produced = work / "out.pdf"
 
@@ -214,7 +240,7 @@ def run_one(agent: str, arm: str, task: str, number: int, options: argparse.Name
 
     kept = folder / "work"
 
-    for path in sorted(work.rglob("*")):
+    for path in ([] if options.matched else sorted(work.rglob("*"))):
         relative = path.relative_to(work)
         skipped = relative.parts[0].startswith(".") or relative.name in given or relative.name == "out.pdf" or "__pycache__" in relative.parts
 
@@ -233,6 +259,16 @@ def run_one(agent: str, arm: str, task: str, number: int, options: argparse.Name
         "timedOut": timed_out, **measured, "verify": verify.verify(checks, str(folder / "out.pdf")),
     }
 
+    if options.matched:
+        record["exitCode"] = exit_code
+        if options.preset_hint:
+            record["presetHint"] = True
+        record["rendererOperations"] = matched_runtime.operation_counts(work)
+        record["usedPressjet"] = any(op in ("pressjet render (0)", "pressjet-template render (0)")
+                                      for op in record["rendererOperations"])
+        record["usageReported"] = any(event.get("type") in ("turn.completed", "result")
+                                       and "output_tokens" in (event.get("usage") or {}) for event in events)
+
     (folder / "run.json").write_text(json.dumps(record, indent=1, ensure_ascii=False) + "\n")
     shutil.rmtree(work, ignore_errors=True)
 
@@ -248,7 +284,7 @@ def main() -> int:
     parser.add_argument("--name", required=True, help="the results folder, usually a date")
     parser.add_argument("--agents", nargs="+", default=["codex", "claude"], choices=["codex", "claude"])
     parser.add_argument("--arms", nargs="+", default=["baseline", "pressjet"], choices=["baseline", "pressjet"])
-    parser.add_argument("--tasks", nargs="+", default=sorted(path.name for path in TASKS.iterdir() if path.is_dir()))
+    parser.add_argument("--tasks", nargs="+", default=sorted(p.parent.name for p in TASKS.glob("*/TASK.md")))
     parser.add_argument("--repetitions", type=int, default=3)
     parser.add_argument("--first", type=int, default=1, help="the number of the first repetition, to add runs")
     parser.add_argument("--resume", action="store_true", help="keep the runs already recorded and do only the missing ones")
@@ -259,7 +295,12 @@ def main() -> int:
     parser.add_argument("--codex-effort", default=None)
     parser.add_argument("--libraries", type=pathlib.Path, default=None, help="a folder of Python packages both arms get on PYTHONPATH")
     parser.add_argument("--work", type=pathlib.Path, default=pathlib.Path(os.environ.get("TMPDIR", "/tmp")) / "pressjet-agent-bench")
+    parser.add_argument("--matched", action="store_true", help="isolated replication with SDK templates, counterbalanced arms and public usage-only traces")
+    parser.add_argument("--preset-hint", action="store_true", help="separate guided-dispatch study: tell the agent the reviewed template command")
     options = parser.parse_args()
+    if options.preset_hint and (not options.matched or options.arms != ["pressjet"]
+                                or not set(options.tasks) <= {"dispatch-1", "dispatch-200"}):
+        parser.error("--preset-hint requires --matched --arms pressjet and only dispatch tasks")
 
     if "pressjet" in options.arms and not BINARY.exists():
         print(f"No binary at {BINARY}; build it with scripts/build-binary.sh", file=sys.stderr)
@@ -269,11 +310,24 @@ def main() -> int:
     out = HERE / "results" / options.name
     options.tools = options.work / "tools"
     options.tools.mkdir(parents=True, exist_ok=True)
-    shutil.copy(BINARY, options.tools / "pressjet")
+    if options.matched:
+        matched_runtime.prepare(options.tools, BINARY)
+    else:
+        shutil.copy(BINARY, options.tools / "pressjet")
 
     runs = [(agent, arm, task, number)
             for number in range(options.first, options.first + options.repetitions)
             for task in options.tasks for agent in options.agents for arm in options.arms]
+
+    if options.matched:
+        runs = []
+        for number in range(options.first, options.first + options.repetitions):
+            tasks = list(options.tasks)
+            random.Random(7641 + number).shuffle(tasks)
+            for index, task in enumerate(tasks):
+                for agent in options.agents:
+                    arms = options.arms if (number + index) % 2 else reversed(options.arms)
+                    runs.extend((agent, arm, task, number) for arm in arms)
 
     with concurrent.futures.ThreadPoolExecutor(options.jobs) as pool:
         list(pool.map(lambda run: run_one(*run, options, out), runs))

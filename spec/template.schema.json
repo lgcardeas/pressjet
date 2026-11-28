@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/tonysantana1492/pressjet/spec/template.schema.json",
+  "title": "Pressjet authoring template v1",
+  "description": "Expand a layout against JSON records to produce a native Pressjet document. Data-dependent fields, resource limits and pagination are checked during expansion and rendering.",
+  "type": "object",
+  "required": ["v", "root"],
+  "additionalProperties": false,
+  "properties": {
+    "v": { "const": 1 },
+    "root": { "$ref": "#/$defs/document" }
+  },
+  "$defs": {
+    "key": { "type": "string", "maxLength": 160 },
+    "each": {
+      "type": "array", "minItems": 3, "maxItems": 3,
+      "prefixItems": [{ "const": "each" }, { "$ref": "#/$defs/key" }]
+    },
+    "field": {
+      "type": "array", "minItems": 2, "maxItems": 2,
+      "prefixItems": [{ "const": "field" }, { "$ref": "#/$defs/key" }]
+    },
+    "document": {
+      "type": "array", "minItems": 2,
+      "prefixItems": [
+        { "const": "document" },
+        { "anyOf": [
+          { "$ref": "document.schema.json#/$defs/document/properties/properties" },
+          { "$ref": "#/$defs/pageSlot" }
+        ] }
+      ],
+      "if": { "prefixItems": [true, { "type": "object" }] },
+      "then": { "minItems": 3 },
+      "items": { "$ref": "#/$defs/pageSlot" }
+    },
+    "pageSlot": {
+      "anyOf": [
+        { "$ref": "#/$defs/page" },
+        { "$ref": "#/$defs/each", "prefixItems": [true, true, { "$ref": "#/$defs/pageSlot" }] }
+      ]
+    },
+    "page": {
+      "type": "array", "minItems": 1,
+      "prefixItems": [
+        { "const": "page" },
+        { "anyOf": [
+          { "$ref": "document.schema.json#/$defs/page/properties/properties" },
+          { "$ref": "#/$defs/block" }
+        ] }
+      ],
+      "items": { "$ref": "#/$defs/block" }
+    },
+    "block": {
+      "anyOf": [
+        { "$ref": "#/$defs/view" }, { "$ref": "#/$defs/text" }, { "$ref": "#/$defs/image" },
+        { "$ref": "#/$defs/each", "prefixItems": [true, true, { "$ref": "#/$defs/block" }] }
+      ]
+    },
+    "view": {
+      "type": "array", "minItems": 1,
+      "prefixItems": [
+        { "const": "view" },
+        { "anyOf": [
+          { "$ref": "document.schema.json#/$defs/view/properties/properties" },
+          { "$ref": "#/$defs/block" }
+        ] }
+      ],
+      "items": { "$ref": "#/$defs/block" }
+    },
+    "text": {
+      "type": "array", "minItems": 1,
+      "prefixItems": [
+        { "const": "text" },
+        { "anyOf": [
+          { "$ref": "document.schema.json#/$defs/text/properties/properties" },
+          { "$ref": "#/$defs/span" }
+        ] }
+      ],
+      "items": { "$ref": "#/$defs/span" }
+    },
+    "span": {
+      "anyOf": [
+        { "type": "string", "maxLength": 100000 }, { "$ref": "#/$defs/field" },
+        { "$ref": "#/$defs/text" }, { "$ref": "#/$defs/image" },
+        { "$ref": "#/$defs/each", "prefixItems": [true, true, { "$ref": "#/$defs/span" }] }
+      ]
+    },
+    "image": {
+      "type": "array", "minItems": 2, "maxItems": 2,
+      "prefixItems": [
+        { "const": "image" },
+        {
+          "type": "object", "required": ["src"], "additionalProperties": false,
+          "properties": {
+            "style": { "$ref": "document.schema.json#/$defs/style" },
+            "wrap": { "type": "boolean" }, "break": { "type": "boolean" }, "fixed": { "type": "boolean" },
+            "src": { "anyOf": [{ "$ref": "#/$defs/field" }, { "type": "string", "pattern": "^(?:data:image/(?:png|jpeg);base64,)?(?:iVBORw0KGgo|/9j/)[A-Za-z0-9+/]*={0,2}$" }] }
+          }
+        }
+      ]
+    }
+  }
+}

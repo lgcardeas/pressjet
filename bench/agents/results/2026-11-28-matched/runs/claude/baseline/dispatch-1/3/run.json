@@ -1,0 +1,66 @@
+{
+ "agent": "claude",
+ "arm": "baseline",
+ "task": "dispatch-1",
+ "repetition": 3,
+ "seconds": 12.4,
+ "timedOut": false,
+ "model": "claude-sonnet-5-5",
+ "agentVersion": "2.1.310",
+ "skills": [],
+ "failed": false,
+ "inputTokens": 91196,
+ "cachedInputTokens": 83594,
+ "outputTokens": 874,
+ "costUsd": 0.0474874,
+ "turns": 5,
+ "toolCalls": 4,
+ "usedPressjet": false,
+ "usedSkill": false,
+ "verify": {
+  "ok": true,
+  "passed": 7,
+  "total": 7,
+  "pages": 1,
+  "checks": [
+   {
+    "check": "readable",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "pages",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "page_labels",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "a4_portrait",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "pdf_title",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "inside_page",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "no_overlap",
+    "pass": true,
+    "detail": ""
+   }
+  ]
+ },
+ "exitCode": 0,
+ "rendererOperations": {},
+ "usageReported": true
+}

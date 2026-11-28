@@ -1,10 +1,12 @@
 # Pressjet
 
+**Beta 1** · [Get the binary and SDKs](docs/beta.md) · [Interactive benchmarks](https://tonysantana1492.github.io/pressjet/#benchmarks) · [Product site and playground](https://tonysantana1492.github.io/pressjet/) · [Blog](https://tonysantana1492.github.io/pressjet/blog/)
+
 **PDF generation that keeps up.** Describe a document as pages, boxes, text and images, styled
 with flexbox; Pressjet lays it out, paginates it and writes the PDF in milliseconds. Run it
 yourself as one small container, and call it from any language.
 
-Compare Pressjet’s native JSON and public HTML endpoints with Gotenberg, Browserless, WeasyPrint and react-pdf on the same invoice workload. [Timings, CPU, RAM and reproduction](#benchmarks)
+**17 pages in 39.91 ms.** On a 500-item invoice, Pressjet served native JSON in 89.8–98.2% less time than Gotenberg, Browserless, react-pdf and WeasyPrint. Pressjet served the HTML version in 236.93 ms. These are median HTTP times from 21 warm sequential requests per configuration on one logical CPU. [Compare timings, CPU and memory](https://tonysantana1492.github.io/pressjet/#benchmarks) · [Method and data](#benchmarks)
 
 ## Why Pressjet
 
@@ -38,25 +40,36 @@ const invoice = document({ title: "Invoice 42" }, page({}, text({}, "Invoice 42"
 await writeFile("invoice-42.pdf", await renderLocal(invoice));
 ```
 
-The release package selects a native executable for Linux x64 or ARM64 during `npm install pressjet`.
+The release package selects a native executable for Linux x64 or ARM64 when installed with its matching native package.
 The app runs it on demand. For source builds and custom executable paths, see the
 [local SDK instructions](sdks/typescript/README.md#export-a-pdf-locally-in-nodejs).
+
+### Generate a PDF with an AI-authored layout
+
+Give the model the field names and the design brief once. Bind application data to the saved
+JSON template and pass the resulting native document to `renderLocal`. A known layout can
+render any number of records without another model call. The SDK includes a template authoring
+command and three starter designs. [Authoring guide](docs/agents/templates.md) ·
+[Live model trials](bench/agents/template-trials/README.md) ·
+[1–200 page measurements](bench/agents/tokens/README.md)
 
 ### Render over HTTP
 
 Run the server:
 
 ```bash
-docker run --rm -p 8080:8080 -e PRESSJET_API_KEY=$(openssl rand -hex 24) ghcr.io/tonysantana1492/pressjet
+export PRESSJET_API_KEY="$(openssl rand -hex 32)"
+docker run -d --rm -p 127.0.0.1:8080:8080 -e PRESSJET_API_KEY ghcr.io/tonysantana1492/pressjet:0.1.0-beta.1
 ```
 
-Before the first release is published, build the image from this repository instead:
-`docker build -t ghcr.io/tonysantana1492/pressjet .`
+To build the image from a source checkout:
+`docker build -t ghcr.io/tonysantana1492/pressjet:0.1.0-beta.1 .`
 
 Render from TypeScript:
 
 ```bash
-npm install pressjet
+release=https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.1
+npm install "$release/pressjet-0.1.0-beta.1.tgz"
 ```
 
 ```ts
@@ -103,13 +116,15 @@ Enable the optional HTML service and call `await pressjet.html(populatedHtml)`. 
 
 ## SDKs
 
-| Language | Install | Source |
+| Language | Beta installation | Source |
 | --- | --- | --- |
-| TypeScript / JavaScript | `npm install pressjet` | [sdks/typescript](sdks/typescript) |
-| Go | `go get github.com/tonysantana1492/pressjet/sdks/go` | [sdks/go](sdks/go) |
-| PHP | `composer require pressjet/pressjet` | [sdks/php](sdks/php) |
-| Python | `pip install pressjet` | [sdks/python](sdks/python) |
-| Anything else | HTTP + JSON | [spec/openapi.yaml](spec/openapi.yaml) |
+| TypeScript / JavaScript | SDK tarball and matching Linux renderer for local export | [TypeScript SDK](sdks/typescript) |
+| Python | Universal wheel for Python 3.11+ | [Python SDK](sdks/python) |
+| Go | `go get github.com/tonysantana1492/pressjet/sdks/go@v0.1.0-beta.1` | [Go SDK](sdks/go) |
+| PHP | ZIP as a Composer path repository | [PHP SDK](sdks/php) |
+| Other languages | HTTP + JSON | [OpenAPI](spec/openapi.yaml) |
+
+[Copy the beta installation commands](docs/beta.md#choose-an-sdk).
 
 Every SDK builds the same [conformance document](spec/fixtures/invoice.document.json) in its tests,
 so a document means the same thing in every language. How SDKs behave is fixed in
@@ -144,11 +159,11 @@ One image, configured with environment variables:
 ```bash
 docker run -d -p 8080:8080 \
   -e PRESSJET_API_KEYS_FILE=/keys/keys.json -v $PWD/keys:/keys:ro \
-  ghcr.io/tonysantana1492/pressjet
+  ghcr.io/tonysantana1492/pressjet:0.1.0-beta.1
 ```
 
 ```bash
-docker run --rm ghcr.io/tonysantana1492/pressjet keys new --id my-backend
+docker run --rm ghcr.io/tonysantana1492/pressjet:0.1.0-beta.1 keys new --id my-backend
 ```
 
 prints a new key and the line to add to the key file. The file is re-read when it changes, so keys
@@ -176,52 +191,72 @@ key at once with its replacement. It is specified in [docs/layout-report.md](doc
 and served at `POST /v1/check`. The [Agent Skill](skills/README.md) teaches an agent the format;
 `pressjet guide` prints the same guide. More in [docs/agents](docs/agents/README.md).
 
-### Measured: agents making PDFs with and without Pressjet
+### Measured PDF exports with Claude Code and Codex
 
-Claude Code and Codex were each given four documents to produce (a 140-line invoice, a report
-with a table, a data sheet full of symbols and non-Latin names, a contract), once as they come and
-once with the Pressjet skill and binary available. Same model, same prompt, same machine, same
-PDF libraries installed; the prompt never mentions Pressjet. Each PDF was judged by 6 to 11 checks
-that read it with poppler, not with Pressjet.
+**Codex used 47.2% fewer output tokens and took 38.7% less time with Pressjet on four PDF
+tasks.** All 12 Codex exports in each condition passed the independent PDF checks.
 
-Run of 2026-11-28, one run per cell, averages over the four tasks:
+On 28 November 2026 we ran **72 complete agent sessions** with the same model, task files, prompt
+and installed PDF libraries within each agent. The default configuration let the agent choose its
+own tools. The Pressjet configuration also supplied the project skill, the native renderer and the
+template CLI. The primary prompt asked for a finished, checked PDF and left the method to the
+agent. A follow-up added **12 sessions** with an explicit instruction to use an installed layout.
+[Full benchmark report](reports/pdf-agent-benchmark.md) · [Study design and artifacts](bench/agents/results/2026-11-28-matched/README.md)
 
-| Agent | Arm | Correct PDFs | Checks passed | Output tokens | Input tokens | Time | Cost |
+**Four general tasks.** Each agent produced a 140-line invoice, a report with a table, a technical
+data sheet and a contract three times in each condition. Values are means per assigned export,
+including attempts whose PDF failed a check. Total input includes cache reads. Fresh input excludes
+those reads and includes cache writes. Time is wall clock for the entire CLI session. USD is
+Claude Code’s reported estimate. Codex did not report a price.
+
+| Agent | Available workflow | PDFs passing all checks | Total input | Fresh input | Output | Time | USD per attempt |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Claude Code (`claude-sonnet-5-5`) | alone | 4 of 4 | 37 of 37 | 3,167 | 140k | 27 s | $0.098 |
-| Claude Code (`claude-sonnet-5-5`) | with Pressjet | 4 of 4 | 37 of 37 | 2,251 | 135k | 20 s | $0.094 |
-| Codex (`gpt-6.1-terra`) | alone | 4 of 4 | 37 of 37 | 2,025 | 174k | 49 s | not reported |
-| Codex (`gpt-6.1-terra`) | with Pressjet | 4 of 4 | 37 of 37 | 1,465 | 203k | 42 s | not reported |
+| Claude Code | Default | 12/12 | 114,023 | 11,735 | 2,340 | 20.2 s | $0.0806 |
+| Claude Code | Pressjet available | 11/12 | 145,706 | 14,901 | 2,202 | 19.0 s | $0.0947 |
+| Codex | Default | 12/12 | 214,821 | 18,042 | 2,441 | 57.3 s | — |
+| Codex | Pressjet available | 12/12 | 158,904 | 18,701 | 1,288 | 35.1 s | — |
 
-What this run shows, and what it does not:
+Output savings ranged from **44.4% to 50.1% for Codex** in a descriptive 95% bootstrap interval,
+resampling the three pairs within each fixed task. Claude Code averaged 5.9% less output, with
+a wider interval spanning an 11.1% increase to a 20.8% reduction.
+[Per-task results and intervals](bench/agents/results/2026-11-28-matched/tables.md)
 
-- **Both ways produced a correct PDF every time.** On these tasks and these models Pressjet did
-  not make the difference between a right and a wrong document. The agents alone wrote ReportLab
-  programs and checked them with `pdftotext`.
-- **With Pressjet the agents wrote less and finished sooner**: 29% fewer output tokens and 26%
-  less time for Claude Code, 28% and 14% for Codex. Claude Code's cost fell 4%.
-- **Codex read more with Pressjet**: 17% more input tokens. Codex on this machine already had a
-  third-party `pdf` skill; with Pressjet it read both.
-- **The agent chose Pressjet in 8 of 8 runs** where it was available, without being told to.
-- **One run per cell is not enough to trust a difference on a single task.** In two of the eight
-  pairs the Pressjet run used more input tokens or more tool calls. More repetitions are the next
-  step; until then, read the averages as an indication.
-- **The checks do not judge looks.** All sixteen PDFs are in the repository to compare:
-  [first pages side by side](bench/agents/results/2026-11-28/first-pages.png).
-- **Known gap:** no task uses CJK, Arabic, Hebrew or emoji. Pressjet cannot draw them yet and
-  would fail such a task; the report says so when a document contains them.
+Codex consumed 26.0% less total input with Pressjet while its fresh input rose 3.7%.
+Claude Code's total input rose 27.8% and its estimated cost per attempt rose 17.5%. One
+Pressjet report wrapped a column heading across two lines and missed the single-line check.
+The baseline PDFs identify their producers as ReportLab (all 12 Codex exports and 10 Claude
+exports) or WeasyPrint (two Claude exports). All 24 general-task treatment PDFs identify Pressjet.
+[Scored outputs and producer metadata](bench/agents/results/2026-11-28-matched/runs.csv)
 
-A pilot run before these exposed an engine defect (a heading printed over the next line); it was
-fixed before the runs above, and is described with them. Per-task numbers, every transcript,
-every file the agents wrote and the method are in
-[bench/agents](bench/agents/README.md) and
-[bench/agents/results/2026-11-28](bench/agents/results/2026-11-28/README.md). To repeat it:
+**One versus 200 dispatch slips.** These tasks fit an existing Pressjet layout. Each cell below shows
+mean **total input / output tokens** from three complete agent sessions. In the guided follow-up
+the application supplied the exact template command after earlier sessions had revealed how agents
+used the available tools. The default column reuses the original observations.
 
-```bash
-scripts/build-binary.sh
-python3 bench/agents/run.py --name my-run --agents codex claude --repetitions 3
-python3 bench/agents/report.py my-run
-```
+| Agent | Pages | Default | Pressjet available | Installed template named |
+| --- | ---: | ---: | ---: | ---: |
+| Claude Code | 1 | 91,218 / 850 | 83,900 / 723 | 73,245 / 362 |
+| Claude Code | 200 | 92,287 / 906 | 84,424 / 725 | 80,981 / 613 |
+| Codex | 1 | 97,092 / 837 | 96,461 / 392 | 88,774 / 532 |
+| Codex | 200 | 126,810 / 875 | 126,107 / 652 | 108,248 / 622 |
+
+Agents invoked the template CLI in **0/12** unprompted dispatch exports and **12/12**
+guided exports. At 200 pages, supplying the command reduced full-session output by **32.3% for
+Claude Code and 28.9% for Codex** relative to their default workflows. All 12 guided PDFs passed.
+The application already had the design, so the guided figures exclude initial template authoring.
+[Guided costs, times and PDFs](bench/agents/results/2026-11-28-guided/tables.md)
+
+An earlier authoring test measured 99.47% fewer output tokens when the alternative was asking
+the model to emit the full JSON document. In the end-to-end sessions above, the default agents
+could write a short program to iterate over the records locally. [Template authoring and scaling report](reports/pdf-generation-tokens.md) · [Exact prompts and results](bench/agents/template-trials/README.md)
+
+![Input and output tokens for every primary benchmark session, grouped by agent and task](bench/agents/results/2026-11-28-matched/tokens-by-task.png)
+
+Each dot is one session, including its tool calls and checks. These measurements use Claude Code
+2.1.310 with Sonnet 5.5 and Codex CLI 0.164.0 with GPT-6.1 Terra on this host. The default arm
+includes the PDF tooling installed here. Poppler checked selectable content, pagination and
+selected geometry. Visual design quality and some typography requirements need separate review.
+[Per-run CSV](bench/agents/results/2026-11-28-matched/runs.csv) · [Offline verification and reproduction](bench/agents/results/2026-11-28-matched/README.md) · [Earlier single-repetition study](bench/agents/results/2026-11-28/README.md)
 
 ## Benchmarks
 

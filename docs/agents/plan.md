@@ -1,9 +1,9 @@
 # Pressjet for AI agents: plan
 
-Status (2026-11-28): phase 0 has a first run of 16 and phase 1 is built except the two items
-marked below; later phases are specified here and not started. The
-research behind this plan is in
-[reports/Integración de Pressjet con agentes de AI.md](../../reports/Integración%20de%20Pressjet%20con%20agentes%20de%20AI.md).
+The initial 16-session study established a baseline for the agent workflow. The follow-up
+compares the default and Pressjet configurations across 72 sessions. Phase 1 has two open
+items listed below, and the local template work in phase 3 is available in the TypeScript SDK.
+[Agent benchmark](../../reports/pdf-agent-benchmark.md) · [Template authoring and scaling](../../reports/pdf-generation-tokens.md)
 
 ## Goal
 
@@ -111,7 +111,9 @@ not, keep the tree and publish provider-safe schema profiles for structured outp
 
 ### Phase 3: reuse
 
-- Templates stored by content digest and rendered with data (`template` + `data`), so a repeated
+- Local SDK templates with data, bounded expansion and a CLI are implemented.
+  [Authoring contract and examples](templates.md)
+- Hosted templates stored by content digest and rendered with data (`template` + `data`), so a repeated
   document spends no layout tokens. The agent designs the template once and proves it with the
   layout report.
 - JSON Patch editing for the remote MCP channel only. In the sandbox the document is a file the

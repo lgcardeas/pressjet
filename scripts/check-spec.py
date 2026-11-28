@@ -10,6 +10,7 @@ import pathlib
 import sys
 
 import jsonschema
+from referencing import Registry, Resource
 from openapi_spec_validator import validate
 from openapi_spec_validator.readers import read_from_filename
 
@@ -31,6 +32,15 @@ def main() -> int:
         document = json.loads((SPEC / "fixtures" / fixture).read_text())
         jsonschema.Draft202012Validator(schema).validate(document)
         print(f"{fixture} follows {schema_name}")
+
+    native = json.loads((SPEC / "document.schema.json").read_text())
+    registry = Registry().with_resource(native["$id"], Resource.from_contents(native))
+    template = json.loads((SPEC / "template.schema.json").read_text())
+    jsonschema.Draft202012Validator.check_schema(template)
+    validator = jsonschema.Draft202012Validator(template, registry=registry)
+    for path in sorted((SPEC.parent / "sdks/typescript/templates").glob("*.json")):
+        validator.validate(json.loads(path.read_text()))
+        print(f"{path.name} follows template.schema.json")
 
     specification, base_uri = read_from_filename(str(SPEC / "openapi.yaml"))
     validate(specification, base_uri=base_uri)

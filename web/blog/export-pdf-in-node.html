@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Build a packing slip from application data and hand the resulting bytes to the user."
+    />
+    <title>Put Export PDF inside a Node app · Pressjet Blog</title>
+    <link rel="icon" href="../pressjet-icon.svg" />
+    <link rel="stylesheet" href="blog.css" />
+  </head>
+  <body>
+    <header>
+      <div class="wrap head">
+        <a class="brand" href="../index.html"
+          ><img alt="" src="../pressjet-icon.svg" />Pressjet</a
+        >
+        <nav aria-label="Main navigation">
+          <a href="../index.html">Product</a
+          ><a class="perf" href="../index.html#benchmarks">Benchmarks</a
+          ><a href="index.html">Blog</a>
+        </nav>
+      </div>
+    </header>
+    <main class="wrap story">
+      <div class="storyhead">
+        <a class="back" href="index.html">← All articles</a>
+        <div class="kicker"><span class="dot"></span>Integration</div>
+        <h1>Put Export PDF inside a Node app</h1>
+        <p class="lead">
+          Build a packing slip from application data and hand the resulting
+          bytes to the user.
+        </p>
+      </div>
+      <div class="columns">
+        <article class="prose" aria-label="Put Export PDF inside a Node app">
+          <p>
+            A warehouse operator has already picked the order and confirmed its
+            contents. When they click Export PDF, the application has the order
+            number, the customer’s display name and every line item. A local
+            render lets the Node process use those values directly and return a
+            packing slip in the same request.
+          </p>
+          <h2 id="section-1">Build the slip where the order lives</h2>
+          <p>
+            The TypeScript SDK’s builders describe the document. In a Linux Node
+            application with the SDK and matching renderer installed,
+            <code>renderLocal</code> starts the native binary for one export and
+            resolves with PDF bytes. This example writes the result to disk so
+            you can inspect it before connecting a download button.
+          </p>
+          <pre
+            tabindex="0"
+          ><code>import { writeFile } from &quot;node:fs/promises&quot;;
+import { document, page, text } from &quot;pressjet&quot;;
+import { renderLocal } from &quot;pressjet/local&quot;;
+
+const order = { id: &quot;0041&quot;, items: [&quot;4 proof sets&quot;, &quot;1 cover sheet&quot;] };
+const slip = document({ title: &quot;Packing slip &quot; + order.id },
+  page({ size: &quot;A4&quot;, style: { padding: 40 } },
+    text({ style: { fontSize: 22 } }, &quot;Packing slip &quot; + order.id),
+    ...order.items.map(item =&gt; text({}, item))
+  )
+);
+const bytes = await renderLocal(slip);
+await writeFile(&quot;packing-slip.pdf&quot;, bytes);</code></pre>
+          <h2 id="section-2">Wire the result to the download action</h2>
+          <p>
+            In the existing authenticated order route, load the authorized
+            order, build the same tree and set the response content type to
+            <code>application/pdf</code>. A
+            <code>Content-Disposition</code> attachment filename based on the
+            internal order ID lets the operator recognize it in Downloads.
+            Return the bytes only after rendering succeeds, so an invalid layout
+            produces an application error instead of a partial PDF.
+          </p>
+          <p>
+            Test the packaged app on its target architecture. A tagged SDK
+            release can select an optional native package for Linux x64 or
+            ARM64. A source build can point <code>PRESSJET_BINARY</code> at the
+            matching executable. Keep the optional package when bundling, and
+            embed any PNG or JPEG bytes in the document. To cancel abandoned
+            work, pass the request’s abort signal to <code>renderLocal</code>.
+          </p>
+          <p>
+            For an acceptance test, open the resulting slip and check that
+            “0041” keeps its leading zeros and both items appear in source
+            order. Repeat with an order long enough to span several pages. That
+            second fixture tests the behavior the short example can’t show.
+          </p>
+          <p class="refs">
+            <a
+              href="https://github.com/tonysantana1492/pressjet/blob/ac8e676a6030781a4e2bf28c46c9f9e3b9f2436e/sdks/typescript/README.md#export-a-pdf-locally-in-nodejs"
+              >Local SDK setup and options</a
+            >
+            ·
+            <a
+              href="https://github.com/tonysantana1492/pressjet/blob/ac8e676a6030781a4e2bf28c46c9f9e3b9f2436e/docs/document-format.md"
+              >Document nodes and pagination</a
+            >
+          </p>
+        </article>
+        <aside class="toc">
+          <div class="kicker">In this article</div>
+          <a href="#section-1">Build the slip where the order lives</a
+          ><a href="#section-2">Wire the result to the download action</a>
+        </aside>
+      </div>
+      <div class="entryfoot">
+        <span>Read next</span
+        ><a class="titlelink" href="accessible-invoice.html"
+          >Give every invoice amount a column header</a
+        ><a href="index.html">All articles ↗</a>
+      </div>
+    </main>
+    <footer>
+      <div class="wrap end">
+        <a class="brand" href="../index.html"
+          ><img alt="" src="../pressjet-icon.svg" />Pressjet</a
+        ><a href="index.html">All articles ↑</a>
+      </div>
+    </footer>
+  </body>
+</html>

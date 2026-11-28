@@ -1,0 +1,86 @@
+{
+  "json": {
+    "body": {
+      "version": 1,
+      "layout": {
+        "type": "document",
+        "properties": {
+          "title": "Invoice 1042"
+        },
+        "children": [
+          {
+            "type": "page",
+            "properties": {
+              "size": "A4",
+              "style": {
+                "padding": 44,
+                "fontFamily": "Helvetica",
+                "color": "#203932"
+              }
+            },
+            "children": [
+              {
+                "type": "text",
+                "properties": {
+                  "style": {
+                    "fontSize": 12,
+                    "fontWeight": "bold",
+                    "color": "#aa371f",
+                    "marginBottom": 24
+                  }
+                },
+                "children": ["PRESSJET  /  PRINT STUDIO"]
+              },
+              {
+                "type": "text",
+                "properties": {
+                  "style": {
+                    "fontSize": 32,
+                    "fontWeight": "bold",
+                    "marginBottom": 20
+                  }
+                },
+                "children": ["Invoice 1042"]
+              },
+              {
+                "type": "text",
+                "properties": {
+                  "style": {
+                    "fontSize": 15,
+                    "marginBottom": 6
+                  }
+                },
+                "children": ["Four press proofs"]
+              },
+              {
+                "type": "text",
+                "properties": {
+                  "style": {
+                    "fontSize": 15,
+                    "fontWeight": "bold"
+                  }
+                },
+                "children": ["Total due: USD 128.00"]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "pdf": "assets/invoice-json.pdf",
+    "image": "assets/invoice-json.png",
+    "path": "/v1/generate",
+    "bytes": 16564
+  },
+  "html": {
+    "body": {
+      "version": 1,
+      "html": "<!doctype html>\n<html lang=\"en\">\n<head>\n  <title>Invoice 1042</title>\n  <style>\n    @page { size: A4; margin: 44pt; }\n    body { margin: 0; color: #203932; font: 15pt sans-serif; }\n    header { color: #aa371f; font-size: 12pt; font-weight: bold; }\n    h1 { font-size: 32pt; margin: 24pt 0 20pt; }\n    p { margin: 0 0 6pt; }\n  </style>\n</head>\n<body>\n  <header>PRESSJET  /  PRINT STUDIO</header>\n  <h1>Invoice 1042</h1>\n  <p>Four press proofs</p>\n  <strong>Total due: USD 128.00</strong>\n</body>\n</html>"
+    },
+    "pdf": "assets/invoice-html.pdf",
+    "image": "assets/invoice-html.png",
+    "path": "/v1/html",
+    "bytes": 16172
+  },
+  "signed": "blog/samples/signed-invoice.pdf"
+}

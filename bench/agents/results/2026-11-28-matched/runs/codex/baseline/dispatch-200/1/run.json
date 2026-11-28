@@ -1,0 +1,66 @@
+{
+ "agent": "codex",
+ "arm": "baseline",
+ "task": "dispatch-200",
+ "repetition": 1,
+ "seconds": 23.2,
+ "timedOut": false,
+ "model": "gpt-6.1-terra",
+ "agentVersion": null,
+ "skills": [],
+ "failed": false,
+ "inputTokens": 117502,
+ "cachedInputTokens": 104576,
+ "outputTokens": 791,
+ "costUsd": null,
+ "turns": null,
+ "toolCalls": 5,
+ "usedPressjet": false,
+ "usedSkill": true,
+ "verify": {
+  "ok": true,
+  "passed": 7,
+  "total": 7,
+  "pages": 200,
+  "checks": [
+   {
+    "check": "readable",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "pages",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "page_labels",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "a4_portrait",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "pdf_title",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "inside_page",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "no_overlap",
+    "pass": true,
+    "detail": ""
+   }
+  ]
+ },
+ "exitCode": 0,
+ "rendererOperations": {},
+ "usageReported": true
+}

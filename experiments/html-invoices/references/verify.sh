@@ -13,6 +13,12 @@ offline() {
         -v "$pilot:/pilot:ro" -w /pilot --entrypoint python "$image" -B "$@"
 }
 
+# This is attachment configuration. The importer receives no template name.
+common_anvil() {
+    offline print_html.py --css references/anvil/invoice.css --css references/anvil/invoice-pdf.css \
+        --css references/anvil/page-margins.css --omit-image https://app.useanvil.com/img/email-logo-black.png \
+        --image https://github.com/anvilco/html-pdf-invoice-template/raw/main/img/heart.png references/anvil/heart.png
+}
 offline -m unittest
 for family in sparksuite anvil; do
     offline references/render.py "$family" > "$out/$family.pdf"
@@ -24,4 +30,11 @@ offline import_invoice.py < "$pilot/references/anvil/items-pilot.html" > "$out/i
 python3 "$pilot/references/check.py" --make-long > "$out/long.html"
 offline migrate_reference.py anvil < "$out/long.html" > "$out/long.json"
 "$binary" render "$out/long.json" -o "$out/long.pdf"
+common_anvil < "$pilot/references/anvil/invoice.html" > "$out/anvil-common.json"
+offline print_html.py --image https://sparksuite.github.io/simple-html-invoice-template/images/logo.png \
+    references/sparksuite/logo.png < "$pilot/references/sparksuite/invoice.html" > "$out/sparksuite-common.json"
+common_anvil < "$out/long.html" > "$out/long-common.json"
+for name in sparksuite anvil long; do
+    "$binary" render "$out/$name-common.json" -o "$out/$name-common.pdf"
+done
 python3 "$pilot/references/check.py" "$out"

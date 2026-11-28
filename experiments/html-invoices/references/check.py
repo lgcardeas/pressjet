@@ -108,5 +108,7 @@ if __name__ == "__main__":
     ):
         check(directory / f"{family}.pdf", rows, total)
         compare(directory / f"{family}.pdf", directory / f"{family}-native.pdf", rows, total)
+        compare(directory / f"{family}.pdf", directory / f"{family}-common.pdf", rows, total)
+    check_continuation(directory / "long-common.pdf")
     check(directory / "items.pdf", ANVIL_ROWS, "$105.00")
     check_continuation(directory / "long.pdf")

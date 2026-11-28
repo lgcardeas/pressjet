@@ -20,6 +20,7 @@ import type {
   TextNode,
   TextProperties,
   ViewNode,
+  ViewProperties,
 } from "./types.js";
 
 /** Values dropped from children, so conditional content reads naturally. */
@@ -42,6 +43,9 @@ export type PageOptions = Options<PageProperties>;
 
 /** Options of {@link view} and {@link text}. */
 export type BoxOptions = Options<BoxProperties>;
+
+/** Options of {@link view}. */
+export type ViewOptions = Options<ViewProperties>;
 
 /** Options of {@link image}. */
 export interface ImageOptions extends BoxOptions {
@@ -114,8 +118,10 @@ export function page(options: PageOptions = {}, ...children: readonly Children<B
 }
 
 /** Builds a flexbox container. */
-export function view(options: BoxOptions = {}, ...children: readonly Children<BlockNode>[]): ViewNode {
-  return { type: "view", properties: boxProperties(options), children: flattenChildren(children) };
+export function view(options: ViewOptions = {}, ...children: readonly Children<BlockNode>[]): ViewNode {
+  const properties: ViewProperties = boxProperties(options);
+  if (options.keepTogether !== undefined) properties.keepTogether = options.keepTogether;
+  return { type: "view", properties, children: flattenChildren(children) };
 }
 
 /** Builds a paragraph, or a span when nested in another text. Numbers become strings. */

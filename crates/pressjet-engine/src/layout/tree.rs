@@ -164,7 +164,7 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
     Some(match kind {
         "document" => &["title", "author"],
         "page" => &["size", "style"],
-        "view" => &["fixed", "wrap", "break", "style"],
+        "view" => &["fixed", "wrap", "break", "style", "keepTogether"],
         "text" => &["fixed", "wrap", "break", "style", "pageNumberText"],
         "image" => &["fixed", "wrap", "break", "style", "src"],
         _ => return None,
@@ -181,6 +181,7 @@ pub struct Node {
     /// An omitted property is stored as `None`.
     pub fixed: Option<bool>,
     pub wrap: bool,
+    pub keep_together: bool,
     pub page_break: bool,
     pub children: VecDeque<Node>,
     /// The children a pass over the remaining content laid out: the first `window_end`. The rest
@@ -424,7 +425,7 @@ impl Builder<'_> {
             }
         }
 
-        for name in ["fixed", "wrap", "break"] {
+        for name in ["fixed", "wrap", "break", "keepTogether"] {
             if properties.get(name).is_some_and(|value| !value.is_boolean()) {
                 return Err(self.at("expected a boolean", &format!("/properties/{name}")));
             }
@@ -503,6 +504,7 @@ impl Builder<'_> {
             fixed: flag("fixed"),
             // An image never splits across pages.
             wrap: kind != "image" && flag("wrap").unwrap_or(true),
+            keep_together: flag("keepTogether").unwrap_or(false),
             page_break: flag("break").unwrap_or(false),
             children: VecDeque::new(),
             window_end: 0,

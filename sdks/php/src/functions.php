@@ -149,6 +149,7 @@ function page(array $properties, mixed ...$children): Page
  *     }|null,
  *     fixed?: bool|null,
  *     wrap?: bool|null,
+ *     keepTogether?: bool|null,
  *     break?: bool|null,
  * } $properties `fixed` repeats the node on every page its parent spans, `wrap: false` keeps
  *              it on one page, `break` starts it on a new page.

@@ -9,7 +9,7 @@ namespace Pressjet;
  */
 final class View extends Node
 {
-    public const PROPERTIES = ['style', 'fixed', 'wrap', 'break'];
+    public const PROPERTIES = ['style', 'fixed', 'wrap', 'break', 'keepTogether'];
 
     /**
      * @param array<mixed> $properties

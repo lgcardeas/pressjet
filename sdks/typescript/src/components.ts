@@ -7,6 +7,7 @@
 
 import {
   type BoxOptions,
+  type ViewOptions,
   DEFAULT_PAGE_NUMBER_TEMPLATE,
   type DocumentOptions,
   document,
@@ -56,7 +57,7 @@ export interface DocumentProps extends DocumentOptions, ChildrenProps {}
 export interface PageProps extends PageOptions, ChildrenProps {}
 
 /** Props of {@link View}. */
-export interface ViewProps extends BoxOptions, ChildrenProps {}
+export interface ViewProps extends ViewOptions, ChildrenProps {}
 
 /** Props of {@link Text}. */
 export interface TextProps extends BoxOptions, ChildrenProps {}

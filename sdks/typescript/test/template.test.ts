@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { document, image, page as nativePage, type PressjetNode } from "pressjet";
+import { document, image, page as nativePage, view, type PressjetNode } from "pressjet";
 import { renderLocal } from "pressjet/local";
 import { expandTemplate } from "pressjet/template";
 import { describe, expect, it } from "vitest";
@@ -19,6 +19,15 @@ describe("document templates", () => {
     expect(expandTemplate({ v: 1, root: compact(buildInvoice()) })).toStrictEqual(
       readFixtureJson("invoice.document.json"),
     );
+  });
+
+  it("keeps the native view grouping flag in builders and templates", () => {
+    const properties = { keepTogether: true };
+    expect(view(properties).properties).toEqual(properties);
+    expect(expandTemplate(page(["view", properties]))).toEqual(
+      document({}, nativePage({}, view(properties))),
+    );
+    expect(() => expandTemplate(page(["view", { keepTogether: "yes" }]))).toThrow();
   });
 
   it("binds embedded images from the current row without interpolating arbitrary properties", () => {

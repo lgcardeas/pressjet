@@ -110,7 +110,7 @@ BlockProperties = TypedDict(
 
 
 class ViewProperties(BlockProperties, total=False):
-    pass
+    keepTogether: bool
 
 
 class TextProperties(BlockProperties, total=False):

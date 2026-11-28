@@ -154,6 +154,28 @@ mod tests {
     }
 
     #[test]
+    fn straight_signature_rule_paints_only_its_ink_band() {
+        let rule = node(
+            "view",
+            json!({ "style": { "width": 220, "height": 54, "borderBottomWidth": 0.75 } }),
+            vec![],
+        );
+        let pdf = generate(Some(&document(vec![rule])), &LIMITS).expect("a PDF");
+        let doc = lopdf::Document::load_mem(&pdf).expect("a readable PDF");
+        let content = doc.get_and_decode_page_content(doc.get_pages()[&1]).expect("page content");
+        // A full-area clip with coincident edges can leave hairlines in PDF readers.
+        assert!(!content.operations.iter().any(|op| matches!(op.operator.as_str(), "W" | "W*")));
+        let ys: Vec<_> = content
+            .operations
+            .iter()
+            .filter(|op| matches!(op.operator.as_str(), "m" | "l"))
+            .map(|op| op.operands[1].as_float().expect("coordinate"))
+            .collect();
+        assert!(ys.contains(&85.25) && ys.contains(&86.0));
+        assert!(ys.iter().all(|&y| (85.25..=86.0).contains(&y)));
+    }
+
+    #[test]
     fn draws_every_border_style_and_image_fit() {
         let mut bytes = Vec::new();
 

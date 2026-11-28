@@ -458,6 +458,11 @@
               "type": "boolean",
               "description": "Repeat on every page the parent spans (headers, footers)."
             },
+            "keepTogether": {
+              "type": "boolean",
+              "default": false,
+              "description": "Keep the view on one page when it fits. Taller views paginate through their children."
+            },
             "wrap": {
               "type": "boolean",
               "default": true,

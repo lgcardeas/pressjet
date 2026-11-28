@@ -35,6 +35,7 @@ pub struct Config {
     pub maximum_connections: usize,
     /// How long request headers may take to arrive.
     pub header_timeout: Duration,
+    pub write_timeout: Duration,
     /// How long a request body may take to arrive once admitted.
     pub body_timeout: Duration,
     pub timeout: Duration,
@@ -194,6 +195,12 @@ pub fn read() -> Result<Config, String> {
             10_000,
             100,
             120_000,
+        )? as u64),
+        write_timeout: Duration::from_millis(integer(
+            "PRESSJET_WRITE_TIMEOUT_MS",
+            30_000,
+            100,
+            300_000,
         )? as u64),
         body_timeout: Duration::from_millis(integer(
             "PRESSJET_BODY_TIMEOUT_MS",

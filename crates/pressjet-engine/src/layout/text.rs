@@ -2,9 +2,8 @@
 //!
 //! A text block is shaped once with rustybuzz; breaking it into lines for a given width is then a
 //! walk over the shaped glyphs. Lines break at Unicode line-break opportunities, first fit, and a
-//! word wider than the line breaks between its characters. Line height and ascent follow
-//! react-pdf's textkit: a line is as tall as its tallest run, and its baseline sits one ascent
-//! below its top.
+//! word wider than the line breaks between its characters. The tallest run sets the line
+//! height, and the baseline sits one ascent below the top.
 
 use std::ops::Range;
 
@@ -20,7 +19,7 @@ pub struct Span {
     pub face: FaceId,
     pub size: f32,
     pub color: Color,
-    /// When set it replaces the alpha of the color, as react-pdf does.
+    /// Overrides the color alpha when present.
     pub opacity: Option<f32>,
     pub letter_spacing: f32,
     pub line_height: Option<f32>,

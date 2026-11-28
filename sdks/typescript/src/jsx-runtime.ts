@@ -1,6 +1,6 @@
 /**
  * The JSX runtime. With `"jsx": "react-jsx"` and `"jsxImportSource": "pressjet"`, TypeScript and
- * bundlers call {@link jsx} for every element; no React is involved.
+ * bundlers call {@link jsx} for every element.
  *
  * @module
  */

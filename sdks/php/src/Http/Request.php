@@ -7,7 +7,7 @@ namespace Pressjet\Http;
 /**
  * One HTTP attempt as the client hands it to a {@see Transport}.
  */
-final class Request
+final class Request implements \JsonSerializable
 {
     /**
      * @param string $method `GET` or `POST`.
@@ -25,5 +25,17 @@ final class Request
         public readonly float $timeout,
         public readonly int $maxResponseBytes,
     ) {
+    }
+
+    /** @return array{timeout: float, maxResponseBytes: int} */
+    public function __debugInfo(): array
+    {
+        return ['timeout' => $this->timeout, 'maxResponseBytes' => $this->maxResponseBytes];
+    }
+
+    /** @return array{timeout: float, maxResponseBytes: int} */
+    public function jsonSerialize(): array
+    {
+        return $this->__debugInfo();
     }
 }

@@ -457,6 +457,7 @@ mod frame_tests {
             maximum_per_key: 1,
             maximum_connections: 1,
             header_timeout: timeout,
+            write_timeout: timeout,
             body_timeout: timeout,
             timeout,
             maximum_request_bytes: 1024,

@@ -5,7 +5,7 @@ the open PDF rendering service. Build documents with plain functions or JSX, and
 merge, rasterize and sign PDFs on a Pressjet server.
 
 - No runtime dependencies.
-- Runs on Node 18+, Deno, Bun, browsers and edge runtimes: it only needs `fetch`.
+- Runs on Node 22+, Deno, Bun, browsers and edge runtimes: it only needs `fetch`.
 - ESM and CommonJS, with types.
 
 ## Install
@@ -62,6 +62,7 @@ checks them.
 | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | `generate(document)`                       | PDF bytes (`Uint8Array`)                                                                                                                  |
 | `preview(document, rasterOptions?)`        | `{ pdf, totalPages, pages: [{ pageNumber, width, height, png }] }`                                                                        |
+| `check(document)`                          | The layout report: `{ ok, pageCount, pages, diagnostics: [{ code, severity, pointer, page?, message, fix, … }], dropped }`                |
 | `draw(flow, appendPdfs?)`                  | PDF bytes of a [flow](https://github.com/tonysantana1492/pressjet/blob/main/spec/flow.schema.json), followed by the pages of `appendPdfs` |
 | `merge(pdfs)`                              | One PDF with the pages of every input, in order                                                                                           |
 | `rasterize(bytes, rasterOptions?)`         | `{ totalPages, pages }` as in `preview`                                                                                                   |
@@ -138,7 +139,25 @@ const { pages } = await pressjet.preview(documentNode, { scale: 1 });
 const urls = pages.map((page) => URL.createObjectURL(new Blob([page.png], { type: "image/png" })));
 ```
 
-A request from an origin the key does not list is refused with `origin_not_allowed`. Browsers do
+A request from an origin the key does not list is refused with `origin_not_allowed`.
+
+## Checking a layout
+
+`check` reports what is wrong with a document without rendering it: characters no font can draw,
+content past the page edge, overlapping lines, words broken by a narrow column and more, each with
+a JSON Pointer and a fix ([the codes](https://github.com/tonysantana1492/pressjet/blob/main/docs/layout-report.md)).
+A document that cannot be rendered is a report with `ok: false`, not an error, so it can be any
+JSON value, such as one a model wrote.
+
+````ts
+import { DiagnosticCode } from "pressjet";
+
+const report = await pressjet.check(documentNode);
+for (const problem of report.diagnostics) {
+  console.log(`${problem.severity} ${problem.code} at ${problem.pointer}: ${problem.fix}`);
+}
+const boxes = report.diagnostics.filter((problem) => problem.code === DiagnosticCode.MissingGlyph);
+``` Browsers do
 not let scripts set `User-Agent`, so the SDK only sends it outside browsers.
 
 ## Errors
@@ -160,7 +179,7 @@ try {
     // The server could not be reached; error.cause holds the underlying failure.
   }
 }
-```
+````
 
 - `PressjetError` covers every non-2xx answer. Its message reads
   `"<title>: <detail> (<code>, request <requestId>)"`. `ErrorCode` lists every code the server

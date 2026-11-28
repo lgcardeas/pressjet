@@ -12,7 +12,7 @@ Properties left unset are omitted from the node, never sent as ``null``.
 import base64
 import math
 from collections.abc import Iterator, Sequence
-from typing import Optional, Union, cast
+from typing import TypeAlias, cast
 
 from ._types import (
     BlockNode,
@@ -32,16 +32,18 @@ from ._types import (
     ViewProperties,
 )
 
-BinaryData = Union[bytes, bytearray, memoryview]
+BinaryData: TypeAlias = bytes | bytearray | memoryview
 """Raw bytes; the SDK encodes them as standard padded base64."""
 
-PageChild = Union[PageNode, None, bool, Sequence["PageChild"]]
+PageChild: TypeAlias = PageNode | bool | Sequence["PageChild"] | None
 """A page, a skipped value (``None``/``False``), or a nested sequence of them."""
 
-BlockChild = Union[BlockNode, None, bool, Sequence["BlockChild"]]
+BlockChild: TypeAlias = BlockNode | bool | Sequence["BlockChild"] | None
 """A view, text or image, a skipped value (``None``/``False``), or a nested sequence of them."""
 
-TextChild = Union[str, int, float, TextNode, ImageNode, None, bool, Sequence["TextChild"]]
+TextChild: TypeAlias = (
+    str | int | float | TextNode | ImageNode | bool | Sequence["TextChild"] | None
+)
 """A string, a number (made a string), a text span, an inline image, a skipped value, or a
 nested sequence of them."""
 
@@ -53,8 +55,8 @@ _TEXT_NODE_TYPES = frozenset({"text", "image"})
 
 def document(
     *pages: PageChild,
-    title: Optional[str] = None,
-    author: Optional[str] = None,
+    title: str | None = None,
+    author: str | None = None,
 ) -> DocumentNode:
     """The root node. Holds one or more pages; each page may flow onto several."""
     properties: DocumentProperties = {}
@@ -68,8 +70,8 @@ def document(
 
 def page(
     *children: BlockChild,
-    size: Optional[PageSize] = None,
-    style: Optional[Style] = None,
+    size: PageSize | None = None,
+    style: Style | None = None,
 ) -> PageNode:
     """A page template. Content that does not fit continues on new pages of the same size."""
     properties: PageProperties = {}
@@ -82,10 +84,10 @@ def page(
 
 def view(
     *children: BlockChild,
-    style: Optional[Style] = None,
-    fixed: Optional[bool] = None,
-    wrap: Optional[bool] = None,
-    break_: Optional[bool] = None,
+    style: Style | None = None,
+    fixed: bool | None = None,
+    wrap: bool | None = None,
+    break_: bool | None = None,
 ) -> ViewNode:
     """A flexbox container, like a ``div``.
 
@@ -99,10 +101,10 @@ def view(
 
 def text(
     *children: TextChild,
-    style: Optional[Style] = None,
-    fixed: Optional[bool] = None,
-    wrap: Optional[bool] = None,
-    break_: Optional[bool] = None,
+    style: Style | None = None,
+    fixed: bool | None = None,
+    wrap: bool | None = None,
+    break_: bool | None = None,
 ) -> TextNode:
     """A paragraph. Strings are its text; nested text nodes are spans with their own style."""
     properties: TextProperties = {}
@@ -111,12 +113,12 @@ def text(
 
 
 def image(
-    src: Union[BinaryData, str],
+    src: BinaryData | str,
     *,
-    style: Optional[Style] = None,
-    fixed: Optional[bool] = None,
-    wrap: Optional[bool] = None,
-    break_: Optional[bool] = None,
+    style: Style | None = None,
+    fixed: bool | None = None,
+    wrap: bool | None = None,
+    break_: bool | None = None,
 ) -> ImageNode:
     """A PNG or JPEG image, never split across pages.
 
@@ -131,7 +133,7 @@ def image(
 def page_number(
     template: str = DEFAULT_PAGE_NUMBER_TEMPLATE,
     *,
-    style: Optional[Style] = None,
+    style: Style | None = None,
     fixed: bool = True,
 ) -> TextNode:
     """A text node showing the page number; ``{pageNumber}`` and ``{totalPages}`` are filled in.
@@ -144,7 +146,7 @@ def page_number(
     return {"type": "text", "properties": properties, "children": []}
 
 
-def encode_binary(data: Union[BinaryData, str]) -> str:
+def encode_binary(data: BinaryData | str) -> str:
     """Standard padded base64 for bytes; a string is returned unchanged."""
     if isinstance(data, str):
         return data
@@ -155,10 +157,10 @@ def encode_binary(data: Union[BinaryData, str]) -> str:
 
 def _set_block_properties(
     properties: BlockProperties,
-    style: Optional[Style],
-    fixed: Optional[bool],
-    wrap: Optional[bool],
-    break_: Optional[bool],
+    style: Style | None,
+    fixed: bool | None,
+    wrap: bool | None,
+    break_: bool | None,
 ) -> None:
     if fixed is not None:
         properties["fixed"] = fixed
@@ -208,7 +210,7 @@ def _flatten(children: Sequence[object]) -> Iterator[object]:
             yield child
 
 
-def _number_text(value: Union[int, float]) -> str:
+def _number_text(value: int | float) -> str:
     integral = isinstance(value, float) and math.isfinite(value) and value.is_integer()
     if integral and abs(value) < 1e21:
         return str(int(value))

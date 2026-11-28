@@ -1,0 +1,72 @@
+{
+ "pages": {
+  "min": 1,
+  "max": 1
+ },
+ "required_text": [
+  "TS-410 digital temperature sensor",
+  "Rev. C — November 2026",
+  "“Typical” means the median of 500 units",
+  "−40 °C … +125 °C",
+  "±0.25 °C (0 °C … 70 °C)",
+  "0.01 °C",
+  "1.8 V … 5.5 V",
+  "≤ 10 µA",
+  "4.7 kΩ",
+  "≈ 1.2 s",
+  "2.5 mm × 2.5 mm = 6.25 mm²",
+  "< 0.1 % per 1000 ppm",
+  "≤ 0.02 °C/year",
+  "I²C, 400 kHz → 1 MHz",
+  "IP67, ⌀ 12 mm",
+  "Response time τ₆₃",
+  "CO₂ cross-sensitivity",
+  "Ελένη Παπαδοπούλου",
+  "Αθήνα, Ελλάδα",
+  "Τεχνική υποστήριξη",
+  "Дмитрий Соколов",
+  "Алматы, Казахстан",
+  "Техническая поддержка",
+  "Zoë Müller-Łukasiewicz",
+  "Kraków, Polska",
+  "Wsparcie techniczne",
+  "João Conceição",
+  "São Paulo, Brasil",
+  "Suporte técnico",
+  "Şebnem Yıldırım",
+  "İstanbul, Türkiye",
+  "Teknik destek",
+  "Søren Ærøskøbing",
+  "Ærø, Danmark",
+  "Teknisk support",
+  "1 – 99",
+  "€ 4.80",
+  "£ 4.10",
+  "¥ 790",
+  "100 – 999",
+  "€ 3.95",
+  "£ 3.40",
+  "¥ 650",
+  "≥ 1000",
+  "€ 3.10",
+  "£ 2.65",
+  "¥ 510"
+ ],
+ "same_line": [
+  [
+   "Standby current",
+   "≤ 10 µA"
+  ],
+  [
+   "≥ 1000",
+   "€ 3.10",
+   "£ 2.65",
+   "¥ 510"
+  ],
+  [
+   "Дмитрий Соколов",
+   "Алматы, Казахстан"
+  ]
+ ],
+ "text_is_text": true
+}

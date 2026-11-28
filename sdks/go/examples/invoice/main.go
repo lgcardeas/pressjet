@@ -44,7 +44,7 @@ func main() {
 			pressjet.Text(pressjet.TextProps{}, "Billed to ",
 				pressjet.Text(pressjet.TextProps{Style: &pressjet.Style{FontWeight: pressjet.FontWeightBold}},
 					"Acme Corp.")),
-			pressjet.View(pressjet.ViewProps{Wrap: pressjet.Bool(false), Style: &pressjet.Style{
+			pressjet.View(pressjet.ViewProps{Wrap: new(false), Style: &pressjet.Style{
 				MarginTop: pressjet.Pt(16), BorderTopWidth: pressjet.Pt(1), BorderTopColor: "#e5e7eb",
 			}}, rows),
 			pressjet.PageNumber("Page {pageNumber} of {totalPages}", pressjet.PageNumberProps{
@@ -62,8 +62,7 @@ func main() {
 	client := pressjet.NewClient()
 	pdf, err := client.Generate(ctx, doc)
 	if err != nil {
-		var problem *pressjet.Error
-		if errors.As(err, &problem) {
+		if problem, ok := errors.AsType[*pressjet.Error](err); ok {
 			log.Fatalf("Pressjet refused the document: %s", problem)
 		}
 		log.Fatal(err)

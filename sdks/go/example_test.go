@@ -41,7 +41,7 @@ func ExampleText() {
 
 func ExampleView() {
 	row := pressjet.View(pressjet.ViewProps{
-		Wrap:  pressjet.Bool(false),
+		Wrap:  new(false),
 		Style: &pressjet.Style{FlexDirection: pressjet.FlexDirectionRow, Width: pressjet.Pct(50)},
 	})
 	data, _ := json.Marshal(row)

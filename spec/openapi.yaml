@@ -98,6 +98,38 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Preview" }
         default: { $ref: "#/components/responses/Problem" }
+  /v1/check:
+    post:
+      operationId: check
+      summary: Report what is wrong with a document's layout, without rendering it
+      description: |
+        Validates and lays out the document exactly as `/v1/generate` does, then measures the
+        pages: characters no embedded font can draw, nodes that reach past the page or past the
+        view that holds them, words broken by a narrow column, a nearly empty last page, a
+        heading left at the foot of a page, enlarged images. A document that cannot be rendered
+        answers 200 with a report whose `ok` is false and that lists everything refused, each
+        with its fix. See `docs/layout-report.md`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version, layout]
+              properties:
+                version: { $ref: "#/components/schemas/Version" }
+                layout:
+                  description: The document, as for /v1/generate. It is not required to follow the schema; what does not is reported.
+      responses:
+        "200":
+          description: The layout report.
+          headers:
+            x-request-id: { $ref: "#/components/headers/RequestId" }
+          content:
+            application/json:
+              schema: { $ref: "./check.schema.json" }
+        default: { $ref: "#/components/responses/Problem" }
   /v1/draw:
     post:
       operationId: draw

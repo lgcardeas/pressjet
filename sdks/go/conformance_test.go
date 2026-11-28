@@ -25,7 +25,7 @@ func invoiceDocument(t testing.TB) *pressjet.Node {
 			Padding: pressjet.Pt(40), FontFamily: pressjet.FontHelvetica,
 			FontSize: pressjet.Pt(10), Color: "#111827",
 		}},
-			pressjet.View(pressjet.ViewProps{Fixed: pressjet.Bool(true), Style: &pressjet.Style{
+			pressjet.View(pressjet.ViewProps{Fixed: new(true), Style: &pressjet.Style{
 				FlexDirection:  pressjet.FlexDirectionRow,
 				JustifyContent: pressjet.JustifySpaceBetween,
 				MarginBottom:   pressjet.Pt(24),
@@ -41,7 +41,7 @@ func invoiceDocument(t testing.TB) *pressjet.Node {
 				pressjet.Text(pressjet.TextProps{Style: &pressjet.Style{
 					FontWeight: pressjet.FontWeightBold,
 				}}, "Acme Corp.")),
-			pressjet.View(pressjet.ViewProps{Wrap: pressjet.Bool(false), Style: &pressjet.Style{
+			pressjet.View(pressjet.ViewProps{Wrap: new(false), Style: &pressjet.Style{
 				BorderTopWidth: pressjet.Pt(1), BorderTopColor: "#e5e7eb",
 				PaddingTop: pressjet.Pt(8), MarginTop: pressjet.Pt(16),
 			}},
@@ -55,7 +55,7 @@ func invoiceDocument(t testing.TB) *pressjet.Node {
 					}}, "$1,200.00"),
 				),
 			),
-			pressjet.Text(pressjet.TextProps{Break: pressjet.Bool(true)}, "Terms and conditions"),
+			pressjet.Text(pressjet.TextProps{Break: new(true)}, "Terms and conditions"),
 			pressjet.PageNumber("Page {pageNumber} of {totalPages}", pressjet.PageNumberProps{
 				Style: &pressjet.Style{
 					Position: pressjet.PositionAbsolute, Bottom: pressjet.Pt(20),

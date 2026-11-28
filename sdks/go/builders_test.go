@@ -25,7 +25,7 @@ func TestUnsetPropertiesAreOmittedAndFalseIsSent(t *testing.T) {
 	assertJSONString(t, pressjet.View(pressjet.ViewProps{}),
 		`{"type":"view","properties":{},"children":[]}`)
 	assertJSONString(t, pressjet.View(pressjet.ViewProps{
-		Wrap: pressjet.Bool(false), Fixed: pressjet.Bool(false), Break: pressjet.Bool(false),
+		Wrap: new(false), Fixed: new(false), Break: new(false),
 	}), `{"type":"view","properties":{"wrap":false,"fixed":false,"break":false},"children":[]}`)
 	assertJSONString(t, pressjet.Page(pressjet.PageProps{}),
 		`{"type":"page","properties":{},"children":[]}`)
@@ -49,7 +49,7 @@ func TestImageSourceAndPageNumberDefaults(t *testing.T) {
 	assertJSONString(t, pressjet.PageNumber("", pressjet.PageNumberProps{}),
 		`{"type":"text","properties":{"fixed":true,"pageNumberText":"{pageNumber} / {totalPages}"},"children":[]}`)
 	assertJSONString(t, pressjet.PageNumber("{pageNumber}",
-		pressjet.PageNumberProps{Fixed: pressjet.Bool(false)}),
+		pressjet.PageNumberProps{Fixed: new(false)}),
 		`{"type":"text","properties":{"fixed":false,"pageNumberText":"{pageNumber}"},"children":[]}`)
 }
 
@@ -65,7 +65,7 @@ func TestImageRejectsOtherSources(t *testing.T) {
 func TestFlowCommandsAndCreationDate(t *testing.T) {
 	flow := pressjet.Flow{
 		Page:         pressjet.FlowPage{Width: 100, Height: 100, Margin: 10},
-		Defaults:     pressjet.FlowDefaults{Size: 10, Gap: 2, KeepTogether: pressjet.Bool(false)},
+		Defaults:     pressjet.FlowDefaults{Size: 10, Gap: 2, KeepTogether: new(false)},
 		CreationDate: time.Date(2026, 1, 2, 3, 4, 5, 0, time.FixedZone("x", 3600)),
 		Commands: []pressjet.FlowCommand{
 			{Type: pressjet.FlowReserve, Amount: 0},

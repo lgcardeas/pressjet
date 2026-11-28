@@ -1,0 +1,58 @@
+{
+ "agent": "codex",
+ "arm": "pressjet",
+ "task": "datasheet",
+ "repetition": 1,
+ "seconds": 42.9,
+ "timedOut": false,
+ "model": null,
+ "agentVersion": null,
+ "skills": [],
+ "failed": false,
+ "inputTokens": 214793,
+ "cachedInputTokens": 200960,
+ "outputTokens": 1384,
+ "costUsd": null,
+ "turns": null,
+ "toolCalls": 6,
+ "usedPressjet": true,
+ "usedSkill": true,
+ "verify": {
+  "ok": true,
+  "passed": 6,
+  "total": 6,
+  "pages": 1,
+  "checks": [
+   {
+    "check": "readable",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "pages",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "required_text",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "same_line",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "inside_page",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "no_overlap",
+    "pass": true,
+    "detail": ""
+   }
+  ]
+ }
+}

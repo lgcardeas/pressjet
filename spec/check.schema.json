@@ -1,0 +1,190 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/tonysantana1492/pressjet/blob/main/spec/check.schema.json",
+  "title": "Layout report",
+  "description": "What is wrong with a document, as data. Every diagnostic names its place as a JSON Pointer into the layout and states a fix. A report never repeats document text: it carries key names the caller wrote (shortened), code points and measurements in points.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "ok",
+    "pageCount",
+    "pages",
+    "diagnostics"
+  ],
+  "properties": {
+    "ok": {
+      "type": "boolean",
+      "description": "True when no diagnostic has severity error. Warnings do not change it."
+    },
+    "pageCount": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "The pages the document renders to; 0 when it cannot be rendered."
+    },
+    "pages": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/page"
+      }
+    },
+    "diagnostics": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "$ref": "#/$defs/diagnostic"
+      }
+    },
+    "dropped": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Diagnostics found beyond the 50 listed."
+    }
+  },
+  "$defs": {
+    "page": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "number",
+        "width",
+        "height",
+        "filled"
+      ],
+      "properties": {
+        "number": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "width": {
+          "type": "number",
+          "description": "Points."
+        },
+        "height": {
+          "type": "number",
+          "description": "Points."
+        },
+        "filled": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "The share of the page's content height that its flowing content reaches. Repeated (fixed) and absolutely positioned nodes do not count."
+        }
+      }
+    },
+    "overflow": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "description": "How far the node reaches past each edge it passes, in points.",
+      "properties": {
+        "top": {
+          "type": "number"
+        },
+        "right": {
+          "type": "number"
+        },
+        "bottom": {
+          "type": "number"
+        },
+        "left": {
+          "type": "number"
+        }
+      }
+    },
+    "diagnostic": {
+      "type": "object",
+      "required": [
+        "code",
+        "severity",
+        "pointer",
+        "message",
+        "fix"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "enum": [
+            "invalid_document",
+            "limit_exceeded",
+            "ignored_value",
+            "missing_glyph",
+            "unsupported_script",
+            "outside_page",
+            "overflows_parent",
+            "cramped_lines",
+            "word_broken",
+            "sparse_last_page",
+            "stranded_heading",
+            "low_resolution_image"
+          ]
+        },
+        "severity": {
+          "enum": [
+            "error",
+            "warning"
+          ],
+          "description": "error: content is missing or unreadable, or the document cannot be rendered. warning: the content is complete but the page looks wrong."
+        },
+        "pointer": {
+          "type": "string",
+          "description": "RFC 6901 JSON Pointer into the layout; empty for the document itself."
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The first page the problem appears on. Absent for problems found before layout."
+        },
+        "message": {
+          "type": "string",
+          "description": "What is wrong, for a person or a model."
+        },
+        "fix": {
+          "type": "string",
+          "description": "What to change."
+        },
+        "characters": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "string",
+            "pattern": "^U\\+[0-9A-F]{4,6}$"
+          },
+          "description": "missing_glyph: the first distinct code points without a glyph."
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "missing_glyph, unsupported_script: how many characters."
+        },
+        "overflow": {
+          "$ref": "#/$defs/overflow"
+        },
+        "lines": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "word_broken: lines that end inside a word."
+        },
+        "width": {
+          "type": "number",
+          "description": "word_broken: the width of the text, in points."
+        },
+        "filled": {
+          "type": "number",
+          "description": "sparse_last_page: the share of the page used."
+        },
+        "dpi": {
+          "type": "number",
+          "description": "low_resolution_image: pixels per inch as drawn."
+        },
+        "lineHeight": {
+          "type": "number",
+          "description": "cramped_lines: the distance between lines, in points."
+        },
+        "fontSize": {
+          "type": "number",
+          "description": "cramped_lines: the size of the text, in points."
+        }
+      }
+    }
+  }
+}

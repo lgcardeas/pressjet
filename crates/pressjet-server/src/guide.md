@@ -1,0 +1,153 @@
+# Making PDFs with Pressjet
+
+Describe the document as a JSON tree, render it with one command, and read the report it prints.
+No browser, no network, no PDF library.
+
+```bash
+pressjet render doc.json -o out.pdf        # writes the PDF, prints the layout report
+pressjet render doc.json -o out.pdf --png page --scale 0.6 --pages 1,3   # also page-1.png, page-3.png
+pressjet check doc.json                    # the report only; exit 1 when it has errors
+```
+
+The report is one line when all is well (`out.pdf: 4 pages, no layout problems`). Otherwise each
+problem names its place as a JSON Pointer into the document and states the fix:
+
+```text
+error missing_glyph at /children/0/children/2 (page 4): 1 character(s) have no glyph ...: U+4E2D
+  fix: Replace them with characters the fonts cover ...
+```
+
+Fix every `error`; a `warning` means the content is complete but the page looks wrong. Render
+again until the report is clean. Look at a PNG only for what a report cannot judge (balance,
+spacing, emphasis); one page at `--scale 0.6` is enough.
+
+## The document
+
+Every node is `{ "type", "properties", "children" }`. All three keys are required, even when
+empty. Unknown keys are refused, never ignored.
+
+```json
+{ "type": "document", "properties": { "title": "Report" }, "children": [
+  { "type": "page", "properties": { "size": "A4", "style": { "padding": 40, "fontSize": 10 } }, "children": [
+    { "type": "text", "properties": { "style": { "fontSize": 20, "fontWeight": "bold" } }, "children": ["Report"] },
+    { "type": "view", "properties": { "style": { "flexDirection": "row", "gap": 12 } }, "children": [
+      { "type": "text", "properties": { "style": { "flex": 1 } }, "children": ["Left column"] },
+      { "type": "text", "properties": { "style": { "flex": 1 } }, "children": ["Right, with a ", { "type": "text", "properties": { "style": { "fontWeight": "bold" } }, "children": ["bold"] }, " word."] } ] } ] } ] }
+```
+
+| Node | Properties | Children |
+| --- | --- | --- |
+| `document` | `title`, `author` | `page` |
+| `page` | `size` (`LETTER` default, `A4`, `LEGAL`, `A5`; portrait only), `style` | `view`, `text`, `image` |
+| `view` | `style`, `fixed`, `wrap`, `break` | `view`, `text`, `image` |
+| `text` | `style`, `fixed`, `wrap`, `break`, `pageNumberText` | strings and nested `text` (spans) |
+| `image` | `src` (a PNG or JPEG file path, or base64), `style`, `fixed`, `break` | none |
+
+A `page` is a template: content that does not fit flows onto more pages of the same size and
+padding. Use the page's `padding` as the margins.
+
+## Rules that prevent most mistakes
+
+- **Set `fontSize` on the page** (10 or 11). The default is 18. Text inherits `fontSize`,
+  `fontFamily`, `fontWeight`, `color`, `lineHeight`, `textAlign` from its ancestors.
+- `lineHeight` is a multiple of the font size (`1.4`) and is inherited as a multiple, so one
+  value on the page suits headings and body text alike.
+- A `view` is a flex container, **column by default**. Use `flexDirection: "row"` for columns
+  side by side.
+- In a row, give each child a `width` or `flex: 1`. Without them a short label beside a long
+  text is squeezed until its words break between letters.
+- Strings go only inside `text`. Use `"\n"` for a line break.
+- Numbers are points (72 per inch). Strings may use `mm`, `cm`, `in`, `%`.
+- Colors are CSS colors: `"#1a1a1a"`, `"rgb(0,0,0)"`, names.
+- Fonts: `Helvetica` (default), `Times-Roman`, `Courier`, `Archivo`. Regular and bold only
+  (`fontWeight: "bold"`); no italic, underline, links or vector drawing. Latin, Greek,
+  Cyrillic, arrows, math and technical symbols and check marks are covered; emoji, CJK, Arabic
+  and Hebrew are not.
+- Draw a rule as a view: `{ "height": 1, "backgroundColor": "#cccccc" }`.
+
+## Pagination
+
+- `"break": true` starts the node on a new page.
+- `"wrap": false` keeps a node whole: it moves to the next page instead of splitting. Put a
+  heading and the block it introduces in one `view` with `wrap: false`.
+- `"fixed": true` repeats a node on every page its parent spans. A fixed first row of a table is
+  a header that repeats. A fixed node with `position: "absolute"` is a page header or footer.
+- `"pageNumberText": "Page {pageNumber} of {totalPages}"` on a `text` node prints page numbers.
+
+Footer on every page (leave room for it with the page's `paddingBottom`):
+
+```json
+{ "type": "text", "properties": { "fixed": true, "pageNumberText": "Page {pageNumber} of {totalPages}",
+  "style": { "position": "absolute", "bottom": 20, "left": 40, "right": 40, "textAlign": "center", "fontSize": 8, "color": "#777777" } }, "children": [] }
+```
+
+## Styles
+
+```text
+Layout   flexDirection flexWrap justifyContent alignItems alignSelf flex gap
+Box      width height minWidth minHeight maxWidth maxHeight
+         padding paddingTop paddingRight paddingBottom paddingLeft paddingVertical paddingHorizontal
+         margin marginTop marginRight marginBottom marginLeft        (margin: "8 16" is vertical, horizontal)
+         position (relative, absolute) top right bottom left
+Border   borderWidth ("1 solid #dddddd") borderColor borderStyle (solid, dashed, dotted)
+         borderTopWidth borderTopColor borderBottomWidth borderBottomColor borderRadius
+Paint    backgroundColor opacity
+Text     fontFamily fontSize fontWeight color letterSpacing lineHeight textAlign (left, right, center, justify)
+Image    objectFit (fill, contain, cover, none, scale-down) objectPosition
+```
+
+`justifyContent`: flex-start, flex-end, center, space-between, space-around, space-evenly.
+`alignItems`: flex-start, flex-end, center, stretch, baseline. There are no left or right borders,
+no `marginVertical`, no `flexGrow`; the report names the replacement when you use one.
+
+## Documents built from data
+
+Do not write hundreds of nodes by hand. Write a short script that builds the tree from the data
+and prints JSON, in any language. In Python:
+
+```python
+import json
+
+def node(type, style=None, *children, **properties):
+    if style:
+        properties["style"] = style
+    return {"type": type, "properties": properties, "children": list(children)}
+
+COLUMNS = [("Item", None, "left"), ("Qty", 40, "right"), ("Price", 70, "right")]  # None = flex: 1
+
+def cell(value, width, align, **style):
+    size = {"width": width} if width else {"flex": 1}
+    return node("text", {"textAlign": align, **size, **style}, str(value))
+
+def row(values, **properties):
+    line = {"flexDirection": "row", "gap": 8, "paddingVertical": 4,
+            "borderBottomWidth": 0.5, "borderBottomColor": "#dddddd"}
+    cells = [cell(value, width, align) for value, (_, width, align) in zip(values, COLUMNS)]
+    return node("view", line, *cells, **properties)
+
+header = node("view", {"flexDirection": "row", "gap": 8, "paddingVertical": 5, "backgroundColor": "#f2f2f2"},
+              *[cell(name, width, align, fontWeight="bold") for name, width, align in COLUMNS], fixed=True)
+table = node("view", None, header, *[row(values, wrap=False) for values in rows])
+page = node("page", {"padding": 40, "paddingBottom": 50, "fontSize": 10}, table, size="A4")
+
+json.dump(node("document", None, page, title="Invoice"), open("doc.json", "w"))
+```
+
+Then `pressjet render doc.json -o out.pdf`. Rows with `wrap: False` are never split across pages,
+and the `fixed` header repeats on each page the table reaches.
+
+## What the report can say
+
+| Code | Meaning |
+| --- | --- |
+| `invalid_document` | A key, type or value the format does not have. All are listed at once. |
+| `missing_glyph` | Characters no embedded font can draw; they would print as boxes. |
+| `unsupported_script` | Right-to-left text, which is not supported yet. |
+| `outside_page` | A node reaches past the page edge and is cut off. |
+| `overflows_parent` | A node is larger than the view that holds it and may cover what follows. |
+| `cramped_lines` | Lines are closer together than the text is tall and overlap. |
+| `word_broken` | A column is so narrow that words are split between letters. |
+| `sparse_last_page` | The last page is nearly empty. |
+| `stranded_heading` | A heading sits at the bottom of a page, apart from its content. |
+| `low_resolution_image` | An image is drawn larger than its pixels allow. |
+| `ignored_value` | A style value that is not one of the allowed keywords or a color. |

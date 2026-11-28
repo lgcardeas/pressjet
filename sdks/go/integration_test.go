@@ -3,8 +3,10 @@ package pressjet_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -53,6 +55,24 @@ func TestIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertPDF(t, invoice)
+
+	t.Run("check", func(t *testing.T) {
+		sound, err := client.Check(ctx, invoiceDocument(t))
+		if err != nil || !sound.OK {
+			t.Fatalf("invoice check %+v, %v", sound, err)
+		}
+		report, err := client.Check(ctx, json.RawMessage(readFixture(t, "defects.document.json")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var want pressjet.CheckResult
+		if err := json.Unmarshal(readFixture(t, "defects.report.json"), &want); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(*report, want) {
+			t.Fatalf("report\n%+v\nwant\n%+v", *report, want)
+		}
+	})
 
 	t.Run("preview", func(t *testing.T) {
 		preview, err := client.Preview(ctx, invoiceDocument(t), &pressjet.RasterOptions{Scale: 0.5})

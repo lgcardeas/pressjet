@@ -11,11 +11,11 @@ import urllib.request
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from email.message import Message
 from http import HTTPStatus
 from http.client import HTTPException, HTTPResponse
-from typing import Any, Optional, Union
+from typing import Any
 
 from ._deadline import DeadlineHTTPHandler, DeadlineHTTPSHandler, response_deadline
 from ._errors import (
@@ -56,7 +56,7 @@ class Response:
 
 @dataclass(frozen=True)
 class Settings:
-    api_key: Optional[str] = field(repr=False)
+    api_key: str | None = field(repr=False)
     base_url: str
     timeout: float
     max_retries: int
@@ -90,10 +90,10 @@ class Transport:
         self,
         method: str,
         path: str,
-        body: Optional[Mapping[str, Any]] = None,
+        body: Mapping[str, Any] | None = None,
         *,
-        timeout: Optional[float] = None,
-        headers: Optional[Mapping[str, str]] = None,
+        timeout: float | None = None,
+        headers: Mapping[str, str] | None = None,
     ) -> Response:
         settings = self.settings
         budget = settings.timeout if timeout is None else timeout
@@ -132,7 +132,7 @@ class Transport:
                     continue
             raise error
 
-    def _headers(self, has_body: bool, extra: Optional[Mapping[str, str]]) -> dict[str, str]:
+    def _headers(self, has_body: bool, extra: Mapping[str, str] | None) -> dict[str, str]:
         merged: dict[str, tuple[str, str]] = {}
 
         def put(name: str, value: str) -> None:
@@ -156,7 +156,7 @@ class Transport:
         remaining = max(deadline - _monotonic(), 0.001)
         token = response_deadline.set(deadline)
         try:
-            raw: Union[HTTPResponse, urllib.error.HTTPError]
+            raw: HTTPResponse | urllib.error.HTTPError
             try:
                 raw = self._opener.open(request, timeout=remaining)
             except urllib.error.HTTPError as error:
@@ -167,7 +167,7 @@ class Transport:
                 return Response(status=status, headers=raw.headers, body=body)
         except (ResponseTooLargeError, PressjetTimeoutError):
             raise
-        except (socket.timeout, TimeoutError) as error:
+        except TimeoutError as error:
             raise PressjetTimeoutError(f"{request.method} {request.full_url} timed out") from error
         except urllib.error.URLError as error:
             if isinstance(error.reason, (socket.timeout, TimeoutError)):
@@ -185,7 +185,7 @@ class Transport:
         finally:
             response_deadline.reset(token)
 
-    def _read(self, raw: Union[HTTPResponse, urllib.error.HTTPError], deadline: float) -> bytes:
+    def _read(self, raw: HTTPResponse | urllib.error.HTTPError, deadline: float) -> bytes:
         limit = self.settings.max_response_bytes
         length = raw.headers.get("Content-Length")
         if length is not None and length.strip().isdigit() and int(length) > limit:
@@ -227,7 +227,7 @@ def _backoff(attempt: int) -> float:
     return min(base * jitter, _BACKOFF_CAP)
 
 
-def parse_retry_after(value: Optional[str]) -> Optional[float]:
+def parse_retry_after(value: str | None) -> float | None:
     """Seconds from a ``Retry-After`` header: delta-seconds or an HTTP date."""
     if value is None:
         return None
@@ -240,8 +240,8 @@ def parse_retry_after(value: Optional[str]) -> Optional[float]:
         except (TypeError, ValueError):
             return None
         if when.tzinfo is None:
-            when = when.replace(tzinfo=timezone.utc)
-        seconds = (when - datetime.now(timezone.utc)).total_seconds()
+            when = when.replace(tzinfo=UTC)
+        seconds = (when - datetime.now(UTC)).total_seconds()
     return max(seconds, 0.0) if math.isfinite(seconds) else None
 
 

@@ -1,11 +1,11 @@
-FROM rust:1.92-slim-bookworm AS native
+FROM rust:1.100-slim-trixie AS native
 WORKDIR /native
 ENV PYO3_NO_PYTHON=1
 COPY services/html/native/Cargo.toml services/html/native/Cargo.lock ./
 COPY services/html/native/src src
 RUN cargo build --release --locked
 
-FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+FROM python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e
 RUN apt-get update && apt-get install -y --no-install-recommends libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-liberation && rm -rf /var/lib/apt/lists/*
 COPY services/html/requirements.txt /opt/html/requirements.txt
 RUN pip install --only-binary=:all: --require-hashes --no-cache-dir -r /opt/html/requirements.txt && install -d -o 65532 -g 65532 -m 700 /run/pressjet-html

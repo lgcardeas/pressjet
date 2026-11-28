@@ -77,7 +77,8 @@ overrides it).
 `borderTopColor`, `borderBottomColor`; `borderRadius`; `backgroundColor`; `opacity` (0–1).
 
 **Text.** `fontFamily`, `fontSize`, `fontWeight` (100–900 or `normal`, `bold`, `semibold` …),
-`color`, `letterSpacing`, `lineHeight` (a bare number multiplies the font size), `textAlign`
+`color`, `letterSpacing`, `lineHeight` (a bare number or a percentage is a multiple of the font
+size and is inherited as a multiple, as in CSS; a length such as `14pt` is absolute), `textAlign`
 (`left`, `right`, `center`, `justify`).
 
 **Images.** `objectFit` (`fill`, `contain`, `cover`, `none`, `scale-down`), `objectPosition`
@@ -99,8 +100,10 @@ overrides it).
 
 The Liberation faces have the metrics of the PDF standard fonts and are embedded in every PDF, so
 documents look the same in every reader. `fontWeight` 600 and above selects the bold face. Text
-covers Latin, Greek and Cyrillic; characters a face lacks fall back to Liberation Sans. Custom
-fonts, right-to-left scripts and emoji are on the [roadmap](roadmap.md).
+covers Latin, Greek and Cyrillic; characters a face lacks fall back to Liberation Sans, and then
+to DejaVu Sans for arrows, mathematical and technical symbols, check marks and box drawing.
+Characters no embedded face has are reported by the [layout report](layout-report.md). Custom
+fonts, CJK, right-to-left scripts and emoji are on the [roadmap](roadmap.md).
 
 ## Text layout
 

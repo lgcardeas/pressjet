@@ -63,4 +63,5 @@ export {
 } from "./errors.js";
 export type { FetchLike, RequestOptions } from "./http.js";
 export type * from "./types.js";
+export { DiagnosticCode } from "./types.js";
 export { VERSION } from "./version.js";

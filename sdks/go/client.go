@@ -181,6 +181,105 @@ type PreviewResult struct {
 	Pages      []PageImage
 }
 
+// Diagnostic codes a layout report may carry (spec/check.schema.json). [Diagnostic].Code is a
+// plain string, so a code added by a newer server still reads.
+const (
+	// DiagnosticInvalidDocument is a key, type or value the format does not have.
+	DiagnosticInvalidDocument = "invalid_document"
+	// DiagnosticLimitExceeded is a document past a budget: pages, nodes or image pixels.
+	DiagnosticLimitExceeded = "limit_exceeded"
+	// DiagnosticIgnoredValue is a keyword style or color the format does not have.
+	DiagnosticIgnoredValue = "ignored_value"
+	// DiagnosticMissingGlyph is characters no embedded font can draw.
+	DiagnosticMissingGlyph = "missing_glyph"
+	// DiagnosticUnsupportedScript is right-to-left text, not supported yet.
+	DiagnosticUnsupportedScript = "unsupported_script"
+	// DiagnosticOutsidePage is a node cut off at the page edge.
+	DiagnosticOutsidePage = "outside_page"
+	// DiagnosticOverflowsParent is a node larger than the view that holds it.
+	DiagnosticOverflowsParent = "overflows_parent"
+	// DiagnosticCrampedLines is lines closer together than the text is tall.
+	DiagnosticCrampedLines = "cramped_lines"
+	// DiagnosticWordBroken is words split between letters by a narrow column.
+	DiagnosticWordBroken = "word_broken"
+	// DiagnosticSparseLastPage is a nearly empty last page.
+	DiagnosticSparseLastPage = "sparse_last_page"
+	// DiagnosticStrandedHeading is a heading at the foot of a page, apart from its content.
+	DiagnosticStrandedHeading = "stranded_heading"
+	// DiagnosticLowResolutionImage is an image drawn larger than its pixels allow.
+	DiagnosticLowResolutionImage = "low_resolution_image"
+)
+
+// Severities of a [Diagnostic].
+const (
+	// SeverityError means content is missing or unreadable, or the document cannot be rendered.
+	SeverityError = "error"
+	// SeverityWarning means the content is complete but the page looks wrong.
+	SeverityWarning = "warning"
+)
+
+// Diagnostic is one problem in a layout report, with its place and its fix. Fields that do not
+// apply to its code are zero.
+type Diagnostic struct {
+	Code     string `json:"code"`
+	Severity string `json:"severity"`
+	// Pointer is a JSON Pointer into the document; empty for the document itself.
+	Pointer string `json:"pointer"`
+	// Page is the first page the problem appears on; 0 for problems found before layout.
+	Page    int    `json:"page,omitempty"`
+	Message string `json:"message"`
+	Fix     string `json:"fix"`
+	// Characters are, for missing_glyph, the first distinct code points without a glyph (U+XXXX).
+	Characters []string `json:"characters,omitempty"`
+	// Count is, for missing_glyph and unsupported_script, how many characters.
+	Count int `json:"count,omitempty"`
+	// Overflow is, for outside_page and overflows_parent, the points past each edge by side.
+	Overflow map[string]float64 `json:"overflow,omitempty"`
+	// Lines is, for word_broken, the lines that end inside a word.
+	Lines int `json:"lines,omitempty"`
+	// Width is, for word_broken, the width of the text in points.
+	Width float64 `json:"width,omitempty"`
+	// Filled is, for sparse_last_page, the share of the page used.
+	Filled float64 `json:"filled,omitempty"`
+	// DPI is, for low_resolution_image, the pixels per inch as drawn.
+	DPI float64 `json:"dpi,omitempty"`
+	// LineHeight and FontSize are, for cramped_lines, the line distance and text size in points.
+	LineHeight float64 `json:"lineHeight,omitempty"`
+	FontSize   float64 `json:"fontSize,omitempty"`
+}
+
+// CheckedPage is one page of a checked document.
+type CheckedPage struct {
+	Number int     `json:"number"`
+	Width  float64 `json:"width"`
+	Height float64 `json:"height"`
+	// Filled is the share of the page's content height its flowing content reaches, 0 to 1.
+	Filled float64 `json:"filled"`
+}
+
+// CheckResult is the answer of [Client.Check]: what is wrong with a document's layout.
+type CheckResult struct {
+	// OK is true when no diagnostic is an error.
+	OK bool `json:"ok"`
+	// PageCount is the pages the document renders to; 0 when it cannot be rendered.
+	PageCount   int           `json:"pageCount"`
+	Pages       []CheckedPage `json:"pages"`
+	Diagnostics []Diagnostic  `json:"diagnostics"`
+	// Dropped counts the problems found beyond the 50 listed.
+	Dropped int `json:"dropped,omitempty"`
+}
+
+// Errors returns the diagnostics whose severity is error.
+func (r *CheckResult) Errors() []Diagnostic {
+	var found []Diagnostic
+	for _, diagnostic := range r.Diagnostics {
+		if diagnostic.Severity == SeverityError {
+			found = append(found, diagnostic)
+		}
+	}
+	return found
+}
+
 // SignatureDetails describe a signature. A zero SigningTime means now.
 type SignatureDetails struct {
 	Name        string
@@ -262,6 +361,31 @@ func (c *Client) Preview(ctx context.Context, doc *Node, opts *RasterOptions) (*
 		return nil, err
 	}
 	return &PreviewResult{PDF: pdf, TotalPages: answer.TotalPages, Pages: pages}, nil
+}
+
+// Check reports what is wrong with a document's layout without rendering it: every problem with
+// its place as a JSON Pointer and a stated fix. A document that cannot be rendered is a report
+// whose OK is false, not an error, so doc may be any JSON value: a [*Node], a map, or the
+// [json.RawMessage] a model wrote.
+func (c *Client) Check(ctx context.Context, doc any) (*CheckResult, error) {
+	var answer struct {
+		CheckResult
+		OK          *bool         `json:"ok"`
+		Pages       []CheckedPage `json:"pages"`
+		Diagnostics []Diagnostic  `json:"diagnostics"`
+	}
+	err := c.sendJSON(ctx, http.MethodPost, "/v1/check", map[string]any{
+		"version": protocolVersion, "layout": doc,
+	}, &answer)
+	if err != nil {
+		return nil, err
+	}
+	if answer.OK == nil || answer.Pages == nil || answer.Diagnostics == nil {
+		return nil, fmt.Errorf("pressjet: the answer of /v1/check is not a layout report")
+	}
+	result := answer.CheckResult
+	result.OK, result.Pages, result.Diagnostics = *answer.OK, answer.Pages, answer.Diagnostics
+	return &result, nil
 }
 
 // Draw draws a flow on fixed pages; the pages of appendPDFs follow, unchanged.
@@ -528,8 +652,7 @@ func contextError(ctx context.Context, err error) error {
 }
 
 func errorCause(err error) error {
-	var connection *ConnectionError
-	if errors.As(err, &connection) {
+	if connection, ok := errors.AsType[*ConnectionError](err); ok {
 		return connection.Err
 	}
 	return err

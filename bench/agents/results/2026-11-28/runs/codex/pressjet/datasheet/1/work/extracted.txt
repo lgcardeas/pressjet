@@ -1,0 +1,62 @@
+TS-410 digital temperature sensor
+Calibrated, low-power temperature sensing for cold-chain and industrial use
+Rev. C — November 2026
+
+
+
+Specifications
+ Parameter                                                       Value
+
+ Measuring range                                                 −40 °C … +125 °C
+
+ Accuracy                                                        ±0.25 °C (0 °C … 70 °C)
+
+ Resolution                                                      0.01 °C
+
+ Supply voltage                                                  1.8 V … 5.5 V
+
+ Standby current                                                 ≤ 10 µA
+
+ Pull-up resistor                                                4.7 kΩ
+
+ Response time τ₆₃                                               ≈ 1.2 s
+
+ Sensing area                                                    2.5 mm × 2.5 mm = 6.25 mm²
+
+ CO₂ cross-sensitivity                                           < 0.1 % per 1000 ppm
+
+ Thermal drift                                                   ≤ 0.02 °C/year
+
+ Interface                                                       I²C, 400 kHz → 1 MHz
+
+ Housing                                                         IP67, ⌀ 12 mm
+
+Technical contacts
+ Name                                             Location                                     Role
+
+ Ελένη Παπαδοπούλου                               Αθήνα, Ελλάδα                                Τεχνική υποστήριξη
+
+ Дмитрий Соколов                                  Алматы, Казахстан                            Техническая поддержка
+
+ Zoë Müller-Łukasiewicz                           Kraków, Polska                               Wsparcie techniczne
+
+ João Conceição                                   São Paulo, Brasil                            Suporte técnico
+
+ Şebnem Yıldırım                                  İstanbul, Türkiye                            Teknik destek
+
+ Søren Ærøskøbing                                 Ærø, Danmark                                 Teknisk support
+
+Price per unit
+ Quantity                                     EUR                              GBP                                JPY
+
+ 1 – 99                                       € 4.80                           £ 4.10                             ¥ 790
+
+ 100 – 999                                    € 3.95                           £ 3.40                             ¥ 650
+
+ ≥ 1000                                       € 3.10                           £ 2.65                             ¥ 510
+
+
+
+
+Values at 25 °C ± 2 °C unless noted. Accuracy is 3σ. “Typical” means the median of 500 units — not a guarantee.
+

@@ -116,8 +116,7 @@ var ErrResponseTooLarge = errors.New("pressjet: response larger than the maximum
 // IsRetryable reports whether err is a refusal with status 429, 502, 503 or 504, or a
 // connection failure: the cases the client already retries.
 func IsRetryable(err error) bool {
-	var problem *Error
-	if errors.As(err, &problem) {
+	if problem, ok := errors.AsType[*Error](err); ok {
 		return problem.Retryable()
 	}
 	var connection *ConnectionError

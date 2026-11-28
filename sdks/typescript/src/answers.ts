@@ -6,7 +6,11 @@
 
 import { decodeBase64 } from "./base64.js";
 import type {
+  CheckedPage,
+  CheckResult,
+  Diagnostic,
   HealthResult,
+  Overflow,
   PageImage,
   PreviewResult,
   RasterResult,
@@ -85,6 +89,74 @@ export function readPreview(value: unknown, requestId: string): PreviewResult {
     throw unexpected("not an object", requestId);
   }
   return { pdf: decodeBase64(stringField(value, "pdfBase64", requestId)), ...raster };
+}
+
+function readOverflow(value: unknown): Overflow | undefined {
+  if (!isRecord(value)) {
+    return undefined;
+  }
+  const overflow: Overflow = {};
+  for (const side of ["top", "right", "bottom", "left"] as const) {
+    const amount = optionalNumber(value[side]);
+    if (amount !== undefined) overflow[side] = amount;
+  }
+  return overflow;
+}
+
+function readDiagnostic(value: unknown, requestId: string): Diagnostic {
+  if (!isRecord(value)) {
+    throw unexpected("a diagnostic is not an object", requestId);
+  }
+  const severity = stringField(value, "severity", requestId);
+  if (severity !== "error" && severity !== "warning") {
+    throw unexpected(`unknown severity "${severity}"`, requestId);
+  }
+  const diagnostic: Diagnostic = {
+    code: stringField(value, "code", requestId),
+    severity,
+    pointer: stringField(value, "pointer", requestId),
+    message: stringField(value, "message", requestId),
+    fix: stringField(value, "fix", requestId),
+  };
+  const page = optionalNumber(value.page);
+  const characters = optionalStrings(value.characters);
+  const overflow = readOverflow(value.overflow);
+  if (page !== undefined) diagnostic.page = page;
+  if (characters !== undefined) diagnostic.characters = characters;
+  if (overflow !== undefined) diagnostic.overflow = overflow;
+  for (const key of ["count", "lines", "width", "filled", "dpi", "lineHeight", "fontSize"] as const) {
+    const number = optionalNumber(value[key]);
+    if (number !== undefined) diagnostic[key] = number;
+  }
+  return diagnostic;
+}
+
+/** Reads a layout report. */
+export function readCheck(value: unknown, requestId: string): CheckResult {
+  if (!isRecord(value) || !Array.isArray(value.pages) || !Array.isArray(value.diagnostics)) {
+    throw unexpected("not a layout report", requestId);
+  }
+  if (typeof value.ok !== "boolean") {
+    throw unexpected(`"ok" is not a boolean`, requestId);
+  }
+  const pages: CheckedPage[] = value.pages.map((item: unknown) => {
+    if (!isRecord(item)) {
+      throw unexpected("a page is not an object", requestId);
+    }
+    return {
+      number: numberField(item, "number", requestId),
+      width: numberField(item, "width", requestId),
+      height: numberField(item, "height", requestId),
+      filled: numberField(item, "filled", requestId),
+    };
+  });
+  return {
+    ok: value.ok,
+    pageCount: numberField(value, "pageCount", requestId),
+    pages,
+    diagnostics: value.diagnostics.map((item: unknown) => readDiagnostic(item, requestId)),
+    dropped: optionalNumber(value.dropped) ?? 0,
+  };
 }
 
 function readLimits(value: unknown): ServerLimits | undefined {

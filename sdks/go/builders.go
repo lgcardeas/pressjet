@@ -181,7 +181,7 @@ func PageNumber(template string, props PageNumberProps) *Node {
 	}
 	fixed := props.Fixed
 	if fixed == nil {
-		fixed = Bool(true)
+		fixed = new(true)
 	}
 	return &Node{
 		Type:       NodeText,

@@ -8,7 +8,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 import pytest
 
@@ -103,9 +103,9 @@ def problem(
     status: int,
     code: str,
     title: str,
-    detail: Optional[str] = None,
+    detail: str | None = None,
     request_id: str = "req-1",
-    headers: Optional[dict[str, str]] = None,
+    headers: dict[str, str] | None = None,
 ) -> Reply:
     document: dict[str, Any] = {
         "type": f"https://pressjet.dev/errors/{code}",

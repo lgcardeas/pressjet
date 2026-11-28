@@ -5,11 +5,10 @@ members = ["crates/pressjet-engine", "crates/pressjet-server"]
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.92"
+rust-version = "1.100"
 license-file = "LICENSE.md"
 publish = false
 repository = "https://github.com/tonysantana1492/pressjet"
-homepage = "https://github.com/tonysantana1492/pressjet"
 authors = ["Tony Santana"]
 keywords = ["pdf", "layout", "flexbox", "render", "document"]
 categories = ["rendering", "text-processing"]

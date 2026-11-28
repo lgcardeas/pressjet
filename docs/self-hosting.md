@@ -54,7 +54,7 @@ Each command prints the key once and the entry to add to the file:
 | `id` | Name in logs, metrics and rate limits: letters, digits, `-`, `_`, `.`; at most 64. |
 | `hash` | `sha256:` and the hex SHA-256 of the key, as `keys new` prints it. |
 | `kind` | `secret` (default) or `publishable`. |
-| `operations` | Allowed operations; default all for secret keys, `generate` and `preview` for publishable ones. A publishable key can never `sign`. |
+| `operations` | Allowed operations; default all for secret keys, `generate`, `preview` and `check` for publishable ones. A publishable key can never `sign`. |
 | `allowedOrigins` | Exact browser origins. Required for publishable keys; on a secret key it enables CORS answers for those origins. |
 | `rateLimit` | `perMinute` and optional `burst` (default a sixth of `perMinute`). Omit for no limit. |
 | `maxConcurrent` | Requests this key may have in progress at once (1–8192); default `PRESSJET_MAX_CONCURRENT_PER_KEY`. |
@@ -171,7 +171,7 @@ A certificate that cannot be read stops the start. Without one, `/v1/sign` answe
 
 ## Without Docker
 
-Release binaries are static Linux executables. Build one yourself with Rust 1.92+:
+Release binaries are static Linux executables. Build one yourself with Rust 1.100+:
 
 ```bash
 cargo build --release -p pressjet-server

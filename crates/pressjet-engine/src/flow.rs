@@ -236,6 +236,10 @@ fn validate(value: Option<&Value>, limits: &Limits) -> Result<Flow, String> {
             .and_then(Value::as_str)
             .filter(|text| utf16_length(text) <= MAXIMUM_SHORT_TEXT)?;
 
+        if !only_keys(footer, &["text", "x", "y", "size", "color"]) {
+            return None;
+        }
+
         Some(Footer {
             text: text.to_owned(),
             x: offset(footer.get("x"))?,
@@ -243,7 +247,6 @@ fn validate(value: Option<&Value>, limits: &Limits) -> Result<Flow, String> {
             size: positive(footer.get("size"), MAXIMUM_FONT_SIZE)?,
             color: color(footer.get("color"))?,
         })
-        .filter(|_| only_keys(footer, &["text", "x", "y", "size", "color"]))
     })
     .map_err(|()| "Invalid document footer")?;
 

@@ -1,0 +1,83 @@
+{
+ "agent": "codex",
+ "arm": "baseline",
+ "task": "contract",
+ "repetition": 1,
+ "seconds": 36.0,
+ "timedOut": false,
+ "model": null,
+ "agentVersion": null,
+ "skills": [],
+ "failed": false,
+ "inputTokens": 107317,
+ "cachedInputTokens": 94848,
+ "outputTokens": 1279,
+ "costUsd": null,
+ "turns": null,
+ "toolCalls": 4,
+ "usedPressjet": false,
+ "usedSkill": true,
+ "verify": {
+  "ok": true,
+  "passed": 11,
+  "total": 11,
+  "pages": 4,
+  "checks": [
+   {
+    "check": "readable",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "pages",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "required_text",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "ordered",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "each_page_text",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "page_numbers",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "same_page",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "same_line",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "not_last_on_page",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "inside_page",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "no_overlap",
+    "pass": true,
+    "detail": ""
+   }
+  ]
+ }
+}

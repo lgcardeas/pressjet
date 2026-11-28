@@ -15,7 +15,9 @@
   starts no threads. `pressjet_engine::run(operation, body, limits, signer)` takes a request body
   and returns bytes or a refusal with a kind (request, document, limit). Fonts are compiled in.
 - **`pressjet-server`** builds the `pressjet` binary: the HTTP server, the worker pool, keys, rate
-  limits, metrics and the command line.
+  limits, metrics and the command line. `pressjet render` and `pressjet check` call the engine
+  in the same process, with no server, and print the layout report as text; `pressjet guide`
+  prints the format guide that the [Agent Skill](../skills/README.md) carries.
 
 ## The server
 
@@ -73,6 +75,12 @@ line), at about 2 ms of CPU time per page on the [invoice benchmark](../README.m
 
 **Painting** (`layout/paint.rs`) writes the PDF with [Krilla](https://github.com/LaurenzV/krilla),
 embedding font subsets. No creation date is written, so output is deterministic.
+
+**Layout report** (`layout/check.rs`) answers `check`. It first reads the raw tree for every key
+and keyword the format does not have, so one answer lists them all with their replacements. A
+document that passes is validated and laid out by the same code that renders it, and the laid-out
+pages are measured instead of painted. Each finding carries the JSON Pointer of its node, recorded
+while the tree is built. See [layout-report.md](layout-report.md).
 
 **Other operations.** `flow.rs` draws text and images top to bottom on fixed pages. `raster.rs`
 renders pages to PNG with [hayro](https://github.com/LaurenzV/hayro). `merge.rs` copies pages with

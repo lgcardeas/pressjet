@@ -4,7 +4,7 @@ The official Python SDK for [Pressjet](https://github.com/tonysantana1492/pressj
 rendering service. Build a document tree with plain functions and render it to PDF, preview it as
 images, draw flows, merge, rasterize and sign PDFs.
 
-- Python 3.9+, fully typed (`py.typed`), no dependencies beyond the standard library.
+- Python 3.11+, fully typed (`py.typed`), no dependencies beyond the standard library.
 - A synchronous `Client` and an `asyncio` `AsyncClient` with the same methods.
 - Retries, timeouts and typed errors as described in the
   [SDK design](https://github.com/tonysantana1492/pressjet/blob/main/docs/sdk-design.md).
@@ -83,12 +83,26 @@ from pressjet import document, page, view, text, image, page_number
 | --- | --- |
 | `generate(document)` | PDF `bytes` |
 | `preview(document, options=None)` | `Preview(pdf, total_pages, pages)` |
+| `check(document)` | `Check(ok, page_count, pages, diagnostics, dropped)`, the layout report |
 | `draw(flow, append_pdfs=None)` | PDF `bytes` |
 | `merge(pdfs)` | PDF `bytes` |
 | `rasterize(data, options=None)` | `Raster(total_pages, pages)` |
 | `sign(pdf, *, name, reason, signing_time)` | PDF `bytes` |
 | `info()` | the server's capabilities as a `dict` |
 | `health()` | `{"status": "ok", "version": ...}` |
+
+`check` reports what is wrong with a document without rendering it, each problem with a JSON
+Pointer and a fix ([the codes](https://github.com/tonysantana1492/pressjet/blob/main/docs/layout-report.md)).
+A document that cannot be rendered is a report with `ok` false, not an exception, so it may be any
+JSON value, such as one a model wrote:
+
+```python
+report = client.check(json.loads(model_output))
+for problem in report.errors:
+    print(problem.code, problem.pointer, problem.fix)
+if any(problem.code == DiagnosticCode.MISSING_GLYPH for problem in report.diagnostics):
+    ...
+```
 
 - `pages` is a list of `PageImage(page_number, width, height, png)`, where `png` holds the decoded
   PNG bytes.

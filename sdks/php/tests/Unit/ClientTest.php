@@ -6,7 +6,9 @@ namespace Pressjet\Tests\Unit;
 
 use PHPUnit\Framework\TestCase;
 use Pressjet\Base64;
+use Pressjet\CheckedPage;
 use Pressjet\Client;
+use Pressjet\DiagnosticCode;
 use Pressjet\ErrorCode;
 use Pressjet\Exception\ApiException;
 use Pressjet\Exception\ConnectionException;
@@ -326,6 +328,49 @@ final class ClientTest extends TestCase
         self::client($transport)->preview(Fixtures::invoice());
 
         self::assertStringContainsString('"options":{}', (string) $transport->requests[0]->body);
+    }
+
+    public function testCheckReadsALayoutReportAndSendsTheDocumentAsItIs(): void
+    {
+        $transport = new FakeTransport(self::json([
+            'ok' => false,
+            'pageCount' => 1,
+            'pages' => [['number' => 1, 'width' => 595.3, 'height' => 841.9, 'filled' => 0.4]],
+            'diagnostics' => [
+                ['code' => 'missing_glyph', 'severity' => 'error', 'pointer' => '/children/0', 'page' => 1,
+                    'message' => 'no glyph', 'fix' => 'Replace them.', 'characters' => ['U+4E2D'], 'count' => 1],
+                ['code' => 'word_broken', 'severity' => 'warning', 'pointer' => '/children/1', 'page' => 1,
+                    'message' => 'broken', 'fix' => 'Widen it.', 'lines' => 2, 'width' => 30],
+                ['code' => 'outside_page', 'severity' => 'error', 'pointer' => '/children/2', 'page' => 1,
+                    'message' => 'cut off', 'fix' => 'Make it fit.', 'overflow' => ['right' => 12.5]],
+            ],
+            'dropped' => 4,
+        ]));
+        $loose = ['type' => 'document', 'children' => []];
+
+        $report = self::client($transport)->check($loose);
+
+        self::assertSame('/v1/check', parse_url($transport->requests[0]->url, PHP_URL_PATH));
+        self::assertSame(['version' => 1, 'layout' => $loose], $transport->body());
+        self::assertFalse($report->ok);
+        self::assertSame([1, 4], [$report->pageCount, $report->dropped]);
+        self::assertEquals([new CheckedPage(1, 595.3, 841.9, 0.4)], $report->pages);
+        [$glyph, $broken, $outside] = $report->diagnostics;
+        self::assertTrue($glyph->is(DiagnosticCode::MissingGlyph));
+        self::assertSame(['U+4E2D'], $glyph->characters);
+        self::assertSame(1, $glyph->count);
+        self::assertSame([2, 30.0], [$broken->lines, $broken->width]);
+        self::assertSame(['right' => 12.5], $outside->overflow);
+        self::assertCount(2, $report->errors());
+    }
+
+    public function testCheckRefusesAnAnswerThatIsNotALayoutReport(): void
+    {
+        $transport = new FakeTransport(self::json(['pageCount' => 0, 'pages' => [], 'diagnostics' => []]));
+
+        $this->expectException(UnexpectedResponseException::class);
+
+        self::client($transport)->check(Fixtures::invoice());
     }
 
     public function testMalformedAnswerThrows(): void

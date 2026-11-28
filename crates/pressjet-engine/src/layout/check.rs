@@ -1,0 +1,1332 @@
+//! The layout report: what is wrong with a document, as data a program can act on.
+//!
+//! A report is made in three steps. A first reading of the raw tree collects every key and value
+//! the format does not have, each with the supported way to get the same effect, so one answer
+//! lists them all. A document that passes is validated and laid out exactly as it is rendered.
+//! The laid-out pages are then measured: characters no embedded font can draw, boxes that reach
+//! past the page or past the view that holds them, lines set closer than the text is tall, words
+//! broken by a narrow column, a last page
+//! that is nearly empty, a heading left alone at the bottom of a page, and images drawn larger
+//! than their pixels allow.
+//!
+//! Every diagnostic names its place as a JSON Pointer into the layout and states a fix. None
+//! repeats document text: they carry key names the caller wrote, shortened, code points and
+//! measurements.
+
+use std::collections::HashSet;
+
+use serde_json::{json, Map, Value};
+
+use crate::fonts::fonts;
+use crate::layout::style::{Color, Direction, BOTTOM, LEFT, RIGHT, TOP};
+use crate::layout::tree::{self, Kind, Node, STYLE_KEYS};
+use crate::layout::{lay_out, Laid};
+use crate::limits::Limits;
+
+/// A box may pass an edge by this much before it is reported, so rounding is never a finding.
+const TOLERANCE: f32 = 0.5;
+const MAXIMUM_DIAGNOSTICS: usize = 50;
+/// A last page with less of its content area used than this is reported.
+const SPARSE_PAGE: f32 = 0.15;
+/// An image drawn with fewer pixels per inch than this looks soft in print.
+const MINIMUM_IMAGE_DPI: f32 = 100.0;
+const LISTED_CHARACTERS: usize = 8;
+/// Lines closer together than this share of the font size are reported as overlapping.
+const CRAMPED_LINES: f32 = 0.85;
+/// How deep the first reading follows children; validation refuses trees deeper than 32.
+const MAXIMUM_LINT_DEPTH: usize = 40;
+const SIDES: [(usize, &str); 4] =
+    [(TOP, "top"), (RIGHT, "right"), (BOTTOM, "bottom"), (LEFT, "left")];
+const NODE_KEYS: [&str; 3] = ["type", "properties", "children"];
+const NODE_KINDS: [&str; 5] = ["document", "page", "view", "text", "image"];
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Severity {
+    /// Content is missing, unreadable or the document cannot be rendered.
+    Error,
+    /// The content is all there but the page will look wrong.
+    Warning,
+}
+
+#[derive(Default)]
+struct Report {
+    diagnostics: Vec<Value>,
+    seen: HashSet<(&'static str, String)>,
+    errors: usize,
+    dropped: usize,
+}
+
+struct Finding<'a> {
+    code: &'static str,
+    severity: Severity,
+    pointer: &'a str,
+    page: Option<usize>,
+    message: String,
+    fix: String,
+    details: Vec<(&'static str, Value)>,
+}
+
+impl Report {
+    /// Records a finding once per code and place: a node repeated on every page reports once.
+    fn add(&mut self, finding: Finding) {
+        if !self.seen.insert((finding.code, finding.pointer.to_owned())) {
+            return;
+        }
+
+        if finding.severity == Severity::Error {
+            self.errors += 1;
+        }
+
+        if self.diagnostics.len() >= MAXIMUM_DIAGNOSTICS {
+            self.dropped += 1;
+
+            return;
+        }
+
+        let mut entry = Map::new();
+        let severity = if finding.severity == Severity::Error { "error" } else { "warning" };
+
+        entry.insert("code".into(), json!(finding.code));
+        entry.insert("severity".into(), json!(severity));
+        entry.insert("pointer".into(), json!(finding.pointer));
+
+        if let Some(page) = finding.page {
+            entry.insert("page".into(), json!(page));
+        }
+
+        entry.insert("message".into(), json!(finding.message));
+        entry.insert("fix".into(), json!(finding.fix));
+
+        for (name, value) in finding.details {
+            entry.insert(name.into(), value);
+        }
+
+        self.diagnostics.push(Value::Object(entry));
+    }
+
+    fn refuse(&mut self, pointer: &str, message: impl Into<String>, fix: impl Into<String>) {
+        self.add(Finding {
+            code: "invalid_document",
+            severity: Severity::Error,
+            pointer,
+            page: None,
+            message: message.into(),
+            fix: fix.into(),
+            details: Vec::new(),
+        });
+    }
+
+    fn finish(self, pages: Vec<Value>) -> Vec<u8> {
+        let mut report = Map::new();
+
+        report.insert("ok".into(), json!(self.errors == 0));
+        report.insert("pageCount".into(), json!(pages.len()));
+        report.insert("pages".into(), Value::Array(pages));
+        report.insert("diagnostics".into(), Value::Array(self.diagnostics));
+
+        if self.dropped > 0 {
+            report.insert("dropped".into(), json!(self.dropped));
+        }
+
+        Value::Object(report).to_string().into_bytes()
+    }
+}
+
+/// A measurement in points, to one decimal.
+fn points(value: f32) -> Value {
+    json!((f64::from(value) * 10.0).round() / 10.0)
+}
+
+/// A key the caller wrote, made safe to repeat: shortened and without control characters.
+fn shown(key: &str) -> String {
+    key.chars().filter(|character| !character.is_control()).take(40).collect()
+}
+
+fn pointer_segment(key: &str) -> String {
+    shown(key).replace('~', "~0").replace('/', "~1")
+}
+
+/// The number of single-character edits between two short keys.
+fn distance(left: &str, right: &str) -> usize {
+    let right: Vec<char> = right.chars().collect();
+    let mut row: Vec<usize> = (0..=right.len()).collect();
+
+    for (index, character) in left.chars().enumerate() {
+        let mut previous = row[0];
+
+        row[0] = index + 1;
+
+        for (column, other) in right.iter().enumerate() {
+            let substitution = previous + usize::from(character != *other);
+
+            previous = row[column + 1];
+            row[column + 1] = substitution.min(previous + 1).min(row[column] + 1);
+        }
+    }
+
+    row[right.len()]
+}
+
+/// The candidate closest to `key`, when it is close enough to be a slip of the same word.
+fn nearest<'a>(key: &str, candidates: &[&'a str]) -> Option<&'a str> {
+    let lowered = key.to_lowercase();
+
+    candidates
+        .iter()
+        .map(|candidate| (distance(&lowered, &candidate.to_lowercase()), *candidate))
+        .filter(|(edits, candidate)| *edits <= 2 && *edits * 3 <= candidate.len())
+        .min_by_key(|(edits, _)| *edits)
+        .map(|(_, candidate)| candidate)
+}
+
+/// What to write instead of a style key the format does not have.
+fn style_advice(key: &str) -> String {
+    let known = match key {
+        "marginVertical" | "marginHorizontal" => {
+            "Use margin: \"vertical horizontal\", or marginTop, marginBottom, marginLeft and marginRight."
+        }
+        "border" => "Use borderWidth: \"1 solid #dddddd\".",
+        "borderTop" | "borderTopStyle" => "Use borderTopWidth and borderTopColor.",
+        "borderBottom" | "borderBottomStyle" => "Use borderBottomWidth and borderBottomColor.",
+        "borderLeft" | "borderRight" | "borderLeftWidth" | "borderRightWidth"
+        | "borderLeftColor" | "borderRightColor" => {
+            "Only the top and bottom borders can differ from borderWidth. Draw a side rule as a view with width: 1 and a backgroundColor."
+        }
+        "borderTopLeftRadius" | "borderTopRightRadius" | "borderBottomLeftRadius"
+        | "borderBottomRightRadius" => "Use borderRadius; the four corners share it.",
+        "flexGrow" | "flexShrink" | "flexBasis" => {
+            "Use flex: \"grow shrink basis\"; flex: 1 grows and shrinks from a basis of 0."
+        }
+        "rowGap" | "columnGap" => "Use gap: \"row column\".",
+        "background" | "backgroundColour" | "bgColor" => "Use backgroundColor.",
+        "fontStyle" => "Italic faces are not embedded. Use fontWeight or color for emphasis.",
+        "textDecoration" | "textDecorationLine" => {
+            "Underlines are not drawn. Wrap the text in a view with borderBottomWidth."
+        }
+        "textTransform" => "Write the text in the case you need.",
+        "display" => "Every view is a flex container. Remove display; to hide a node, leave it out.",
+        "overflow" | "textOverflow" => "Nothing is clipped. Size the content so it fits.",
+        "zIndex" => "Nodes are painted in the order written; write the one on top last.",
+        "verticalAlign" | "textAlignVertical" => "Use justifyContent or alignItems on the parent view.",
+        "alignContent" => "Use alignItems on the view, or alignSelf on a child.",
+        "whiteSpace" | "wordBreak" | "wordWrap" | "hyphens" => {
+            "Line breaking is not configurable. Use \"\\n\" in a string for a forced break."
+        }
+        "boxShadow" | "transform" | "aspectRatio" | "filter" | "backgroundImage" => {
+            "The format has no such style. Remove it."
+        }
+        "fixed" | "wrap" | "break" | "pageNumberText" | "src" => {
+            "It is a property, not a style: move it out of \"style\", beside it in \"properties\"."
+        }
+        "size" | "orientation" => "Page size is the page's \"size\" property: LETTER, A4, LEGAL or A5.",
+        _ => "",
+    };
+
+    if !known.is_empty() {
+        return known.to_owned();
+    }
+
+    match nearest(key, &STYLE_KEYS) {
+        Some(candidate) => format!("Did you mean \"{candidate}\"?"),
+        None => "Remove it. The supported style keys are listed by `pressjet guide`.".to_owned(),
+    }
+}
+
+/// What to write instead of a node type the format does not have.
+fn kind_advice(kind: &str) -> String {
+    let known = match kind.to_lowercase().as_str() {
+        "table" | "tr" | "td" | "th" | "row" | "cell" | "column" | "grid" => {
+            "Build tables from views: each row is a view with flexDirection: \"row\", each cell a view or text with a width or flex."
+        }
+        "div" | "section" | "box" | "container" | "block" | "group" | "stack" | "header"
+        | "footer" => "Use \"view\".",
+        "span" | "p" | "paragraph" | "heading" | "title" | "label" | "h1" | "h2" | "h3" | "h4"
+        | "strong" | "b" | "em" => "Use \"text\"; nested text nodes are spans with their own style.",
+        "img" | "picture" | "logo" => "Use \"image\" with a base64 \"src\".",
+        "link" | "a" => "Links are not supported yet. Write the address as text.",
+        "svg" | "canvas" | "line" | "rect" | "path" | "hr" | "divider" | "chart" => {
+            "Vector drawing is not supported. Draw a rule as a view with a height and a backgroundColor, and charts as a PNG image."
+        }
+        "br" | "spacer" => "Use \"\\n\" inside a string, or a view with a height.",
+        "pagenumber" => "Use a text node with the pageNumberText property.",
+        _ => "",
+    };
+
+    if !known.is_empty() {
+        return known.to_owned();
+    }
+
+    match nearest(kind, &NODE_KINDS) {
+        Some(candidate) => format!("Did you mean \"{candidate}\"?"),
+        None => "Use one of document, page, view, text, image.".to_owned(),
+    }
+}
+
+/// What to do with a key written beside `type`, `properties` and `children`.
+fn node_key_advice(key: &str) -> String {
+    let known = match key {
+        "style" | "fixed" | "wrap" | "break" | "src" | "size" | "title" | "author"
+        | "pageNumberText" => "Move it inside \"properties\".",
+        "props" | "attributes" | "attrs" | "property" => "Rename it to \"properties\".",
+        "content" | "text" | "value" | "child" | "items" => "Put it in the \"children\" array.",
+        "kind" | "name" | "tag" | "node" => "Rename it to \"type\".",
+        _ => "",
+    };
+
+    if !known.is_empty() {
+        return known.to_owned();
+    }
+
+    match nearest(key, &NODE_KEYS) {
+        Some(candidate) => format!("Did you mean \"{candidate}\"?"),
+        None => "Remove it. A node has only \"type\", \"properties\" and \"children\".".to_owned(),
+    }
+}
+
+/// What to do with a property the node kind does not have.
+fn property_advice(key: &str, kind: &str, allowed: &[&str]) -> String {
+    if STYLE_KEYS.contains(&key) {
+        return "It is a style: move it inside \"properties\".\"style\".".to_owned();
+    }
+
+    let known = match key {
+        "source" | "href" | "url" | "uri" | "data" if kind == "image" => "Rename it to \"src\".",
+        "orientation" | "landscape" => {
+            "Pages are portrait. Choose a size: LETTER, A4, LEGAL or A5."
+        }
+        "minPresenceAhead" | "orphans" | "widows" => {
+            "Use wrap: false on a view around the nodes that must stay together."
+        }
+        "render" => "Dynamic content is not available. Page numbers use pageNumberText.",
+        "debug" | "id" | "key" | "className" | "bookmark" | "dpi" | "cache" => "Remove it.",
+        _ => "",
+    };
+
+    if !known.is_empty() {
+        return known.to_owned();
+    }
+
+    match nearest(key, allowed) {
+        Some(candidate) => format!("Did you mean \"{candidate}\"?"),
+        None if allowed.contains(&key) => String::new(),
+        None => format!("A {kind} has only: {}.", allowed.join(", ")),
+    }
+}
+
+/// The values a keyword style accepts; any other is ignored when rendering.
+fn keywords(key: &str) -> Option<&'static [&'static str]> {
+    Some(match key {
+        "flexDirection" => &["column", "row", "column-reverse", "row-reverse"],
+        "flexWrap" => &["nowrap", "wrap", "wrap-reverse"],
+        "justifyContent" => {
+            &["flex-start", "flex-end", "center", "space-between", "space-around", "space-evenly"]
+        }
+        "alignItems" | "alignSelf" => &["flex-start", "flex-end", "center", "stretch", "baseline"],
+        "textAlign" => &["left", "right", "center", "justify"],
+        "position" => &["relative", "absolute"],
+        "borderStyle" => &["solid", "dashed", "dotted"],
+        "objectFit" => &["fill", "contain", "cover", "none", "scale-down"],
+        _ => return None,
+    })
+}
+
+/// The first reading: everything the format does not have, found without stopping at the first.
+struct Lint<'a> {
+    report: &'a mut Report,
+    path: Vec<String>,
+}
+
+impl Lint<'_> {
+    fn at(&self, suffix: &str) -> String {
+        let pointer: String = self.path.iter().map(|segment| format!("/{segment}")).collect();
+
+        format!("{pointer}{suffix}")
+    }
+
+    fn style(&mut self, style: &Map<String, Value>) {
+        for (key, value) in style {
+            let place = self.at(&format!("/properties/style/{}", pointer_segment(key)));
+
+            if !STYLE_KEYS.contains(&key.as_str()) {
+                let message = format!("unknown style property \"{}\"", shown(key));
+
+                self.report.refuse(&place, message, style_advice(key));
+
+                continue;
+            }
+
+            let Some(text) = value.as_str().map(str::trim) else { continue };
+
+            let ignored = match keywords(key) {
+                Some(allowed) if !allowed.contains(&text) => {
+                    Some(format!("Use one of: {}.", allowed.join(", ")))
+                }
+                None if key.ends_with("olor") && key != "borderColor" => Color::parse(text)
+                    .is_none()
+                    .then(|| "Use a CSS color: #rrggbb, a color name, rgb() or hsl().".to_owned()),
+                _ => None,
+            };
+
+            if let Some(fix) = ignored {
+                self.report.add(Finding {
+                    code: "ignored_value",
+                    severity: Severity::Warning,
+                    pointer: &place,
+                    page: None,
+                    message: format!(
+                        "the value of \"{key}\" is not one the format has, so it is ignored"
+                    ),
+                    fix,
+                    details: Vec::new(),
+                });
+            }
+        }
+    }
+
+    fn node(&mut self, value: &Value, parent: Option<&str>, depth: usize) {
+        let Some(node) = value.as_object() else {
+            self.report.refuse(
+                &self.at(""),
+                "expected a node object",
+                "A node is { \"type\", \"properties\", \"children\" }.",
+            );
+
+            return;
+        };
+
+        for key in node.keys().filter(|key| !NODE_KEYS.contains(&key.as_str())) {
+            let message = format!("unknown node key \"{}\"", shown(key));
+
+            self.report.refuse(&self.at(""), message, node_key_advice(key));
+        }
+
+        let kind = node.get("type").and_then(Value::as_str);
+        let allowed = kind.and_then(tree::properties_of);
+
+        match (kind, allowed) {
+            (None, _) => self.report.refuse(
+                &self.at("/type"),
+                "missing node type",
+                "Add \"type\": document, page, view, text or image.",
+            ),
+            (Some(kind), None) => {
+                let message = format!("unknown node type \"{}\"", shown(kind));
+
+                self.report.refuse(&self.at("/type"), message, kind_advice(kind));
+            }
+            _ => {}
+        }
+
+        match node.get("properties").map(Value::as_object) {
+            Some(Some(properties)) => {
+                if let (Some(kind), Some(allowed)) = (kind, allowed) {
+                    for key in properties.keys().filter(|key| !allowed.contains(&key.as_str())) {
+                        let message = format!("unknown property \"{}\"", shown(key));
+                        let fix = property_advice(key, kind, allowed);
+
+                        self.report.refuse(&self.at("/properties"), message, fix);
+                    }
+                }
+
+                if let Some(style) = properties.get("style").and_then(Value::as_object) {
+                    self.style(style);
+                }
+            }
+            _ => self.report.refuse(
+                &self.at("/properties"),
+                "missing properties object",
+                "Add \"properties\": {} (it is required even when empty).",
+            ),
+        }
+
+        let Some(children) = node.get("children").and_then(Value::as_array) else {
+            self.report.refuse(
+                &self.at("/children"),
+                "missing children array",
+                "Add \"children\": [] (it is required even when empty).",
+            );
+
+            return;
+        };
+
+        if depth >= MAXIMUM_LINT_DEPTH {
+            return;
+        }
+
+        for (index, child) in children.iter().enumerate() {
+            self.path.push(format!("children/{index}"));
+
+            match (child.is_string(), kind) {
+                (true, Some("text")) => {}
+                (true, _) => self.report.refuse(
+                    &self.at(""),
+                    "text must be inside a text node",
+                    "Wrap the string: { \"type\": \"text\", \"properties\": {}, \"children\": [\"...\"] }.",
+                ),
+                (false, _) => self.node(child, kind.or(parent), depth + 1),
+            }
+
+            self.path.pop();
+        }
+    }
+}
+
+/// The fix for a refusal the validator or the layout made.
+fn refusal_fix(reason: &str) -> &'static str {
+    const FIXES: [(&str, &str); 14] = [
+        ("unknown font family", "Use Helvetica, Times-Roman, Courier or Archivo."),
+        ("Unsupported font weight", "Use 100 to 900, or normal, bold, semibold."),
+        (
+            "invalid style value",
+            "Style values are numbers (points) or strings of at most 160 characters, within ±100000.",
+        ),
+        ("unknown page size", "Use LETTER, A4, LEGAL or A5."),
+        ("the root node must be a document", "Wrap the pages in { \"type\": \"document\" }."),
+        ("a document contains only pages", "Put the node inside a page."),
+        ("pages belong directly to the document", "Move the page up to the document's children."),
+        ("an image needs a src", "Give the image a base64 \"src\" and an empty \"children\"."),
+        (
+            "text contains only strings",
+            "A text node holds strings and nested text. Close it before the view or image.",
+        ),
+        ("expected a boolean", "Use true or false, without quotes."),
+        ("expected a string", "Use a string."),
+        ("nesting is too deep", "Flatten the tree: at most 32 levels."),
+        ("budget exceeded", "Split the document, or raise the limit on your server."),
+        ("needs at least one page", "Add a page node to the document's children."),
+    ];
+
+    FIXES
+        .iter()
+        .find(|(needle, _)| reason.contains(needle))
+        .map_or("See the format guide: `pressjet guide`.", |(_, fix)| fix)
+}
+
+/// Turns a refusal such as `Invalid visual layout: reason at /pointer` into a finding.
+fn refuse(report: &mut Report, refusal: &str) {
+    let text = refusal.strip_prefix("Invalid visual layout: ").unwrap_or(refusal);
+    let (reason, pointer) = match text.rfind(" at /") {
+        Some(index) => (&text[..index], &text[index + 4..]),
+        None => (text.strip_suffix(" at ").unwrap_or(text), ""),
+    };
+    let limit = reason.contains("budget exceeded");
+
+    report.add(Finding {
+        code: if limit { "limit_exceeded" } else { "invalid_document" },
+        severity: Severity::Error,
+        pointer,
+        page: None,
+        message: reason.to_owned(),
+        fix: refusal_fix(reason).to_owned(),
+        details: Vec::new(),
+    });
+}
+
+#[derive(Clone, Copy)]
+struct Rect {
+    left: f32,
+    top: f32,
+    right: f32,
+    bottom: f32,
+}
+
+impl Rect {
+    /// How far each side reaches past `outer`, in the order of [`SIDES`]; zero or less is inside.
+    fn beyond(&self, outer: &Rect) -> [f32; 4] {
+        let mut over = [0.0; 4];
+
+        over[TOP] = outer.top - self.top;
+        over[RIGHT] = self.right - outer.right;
+        over[BOTTOM] = self.bottom - outer.bottom;
+        over[LEFT] = outer.left - self.left;
+
+        over
+    }
+}
+
+/// The box of a node on its page, and for text the reach of its lines when they pass that box.
+fn ink(node: &Node, x: f32, y: f32) -> Rect {
+    let frame = &node.frame;
+    let mut rect = Rect { left: x, top: y, right: x + frame.width, bottom: y + frame.height };
+
+    if node.kind == Kind::Text {
+        let origin_x = x + frame.padding[LEFT] + frame.border[LEFT];
+        let origin_y = y + frame.padding[TOP] + frame.border[TOP];
+
+        for line in &node.lines {
+            rect.right = rect.right.max(origin_x + line.x + line.width);
+            rect.bottom = rect.bottom.max(origin_y + line.y + line.height);
+        }
+    }
+
+    rect
+}
+
+fn kind_name(node: &Node) -> &'static str {
+    match node.kind {
+        Kind::Page => "page",
+        Kind::View => "view",
+        Kind::Text => "text",
+        Kind::Image => "image",
+    }
+}
+
+/// The sides that pass an edge, as a phrase and as the details of a finding.
+fn describe(over: [f32; 4], reported: [bool; 4]) -> (String, Value) {
+    let mut phrases = Vec::new();
+    let mut details = Map::new();
+
+    for (side, name) in SIDES {
+        if reported[side] {
+            phrases.push(format!("{:.1} pt past the {name} edge", over[side]));
+            details.insert(name.into(), points(over[side]));
+        }
+    }
+
+    (phrases.join(" and "), Value::Object(details))
+}
+
+/// Characters that take no glyph: they shape or join their neighbours, or are not drawn.
+fn invisible(character: char) -> bool {
+    character.is_control()
+        || character.is_whitespace()
+        || matches!(
+            character as u32,
+            0x00AD | 0x200B..=0x200F | 0x2028..=0x202F | 0x2060..=0x206F | 0xFE00..=0xFE0F | 0xFEFF
+        )
+}
+
+/// Scripts written right to left, which the engine would draw left to right.
+fn right_to_left(character: char) -> bool {
+    matches!(character as u32, 0x0590..=0x08FF | 0xFB1D..=0xFDFF | 0xFE70..=0xFEFC)
+}
+
+struct Inspector<'a> {
+    report: &'a mut Report,
+    pointers: &'a [String],
+    /// Text nodes already checked for glyphs: a paragraph split across pages is read once.
+    read: HashSet<u32>,
+    page: usize,
+    sheet: Rect,
+}
+
+impl Inspector<'_> {
+    fn pointer(&self, node: &Node) -> &str {
+        self.pointers.get(node.id as usize).map_or("", String::as_str)
+    }
+
+    fn find(
+        &mut self,
+        code: &'static str,
+        severity: Severity,
+        node: &Node,
+        message: String,
+        fix: &str,
+        details: Vec<(&'static str, Value)>,
+    ) {
+        let pointer = self.pointer(node).to_owned();
+
+        self.report.add(Finding {
+            code,
+            severity,
+            pointer: &pointer,
+            page: Some(self.page),
+            message,
+            fix: fix.to_owned(),
+            details,
+        });
+    }
+
+    fn glyphs(&mut self, node: &Node) {
+        let Some(text) = node.text.as_ref() else { return };
+
+        if !self.read.insert(node.id) {
+            return;
+        }
+
+        let fonts = fonts();
+        let mut missing: Vec<char> = Vec::new();
+        let mut missing_count = 0usize;
+        let mut reversed = 0usize;
+
+        for span in &text.spans {
+            for character in span.text.chars().filter(|character| !invisible(*character)) {
+                if right_to_left(character) {
+                    reversed += 1;
+                } else if fonts.face_for(span.face, character).is_none() {
+                    missing_count += 1;
+
+                    if !missing.contains(&character) && missing.len() < LISTED_CHARACTERS {
+                        missing.push(character);
+                    }
+                }
+            }
+        }
+
+        if missing_count > 0 {
+            let listed: Vec<String> =
+                missing.iter().map(|character| format!("U+{:04X}", *character as u32)).collect();
+
+            self.find(
+                "missing_glyph",
+                Severity::Error,
+                node,
+                format!(
+                    "{missing_count} character(s) have no glyph in the embedded fonts and print as empty boxes: {}",
+                    listed.join(" ")
+                ),
+                "Replace them with characters the fonts cover (Latin, Greek, Cyrillic, punctuation, currency, arrows, mathematical and technical symbols), or draw them as an image.",
+                vec![("characters", json!(listed)), ("count", json!(missing_count))],
+            );
+        }
+
+        if reversed > 0 {
+            self.find(
+                "unsupported_script",
+                Severity::Error,
+                node,
+                format!("{reversed} character(s) belong to a right-to-left script, which is drawn left to right and unjoined"),
+                "Right-to-left text is not supported yet. Render that text as an image.",
+                vec![("count", json!(reversed))],
+            );
+        }
+    }
+
+    /// Lines set closer together than the text is tall print over one another.
+    fn cramped_lines(&mut self, node: &Node) {
+        let Some(text) = node.text.as_ref() else { return };
+        let cramped = text
+            .spans
+            .iter()
+            .filter_map(|span| span.line_height.map(|height| (height, span.size)))
+            .find(|(height, size)| *height < size * CRAMPED_LINES);
+
+        if let Some((height, size)) = cramped.filter(|_| node.lines.len() > 1) {
+            self.find(
+                "cramped_lines",
+                Severity::Error,
+                node,
+                format!("lines are {height:.1} pt apart but the text is {size:.1} pt tall, so they print over one another"),
+                "Remove the lineHeight in points that this text sets or inherits, or give a multiple such as 1.3.",
+                vec![("lineHeight", points(height)), ("fontSize", points(size))],
+            );
+        }
+    }
+
+    fn broken_words(&mut self, node: &Node) {
+        let broken = node.lines.iter().filter(|line| line.broken_word).count();
+
+        if broken == 0 {
+            return;
+        }
+
+        let frame = &node.frame;
+        let width = frame.width
+            - frame.padding[LEFT]
+            - frame.padding[RIGHT]
+            - frame.border[LEFT]
+            - frame.border[RIGHT];
+
+        self.find(
+            "word_broken",
+            Severity::Warning,
+            node,
+            format!("{broken} line(s) end in the middle of a word because the text is only {width:.1} pt wide"),
+            "Give the text more width (a larger width or flex on its column, fewer columns) or a smaller fontSize.",
+            vec![("lines", json!(broken)), ("width", points(width))],
+        );
+    }
+
+    fn resolution(&mut self, node: &Node) {
+        let Some(picture) = node.picture.as_ref() else { return };
+        let frame = &node.frame;
+        let width = frame.width - frame.padding[LEFT] - frame.padding[RIGHT];
+        let height = frame.height - frame.padding[TOP] - frame.padding[BOTTOM];
+
+        if width <= 0.0 || height <= 0.0 || picture.width <= 0.0 || picture.height <= 0.0 {
+            return;
+        }
+
+        // The smaller of the two scales is the least the picture can be enlarged in this box.
+        let scale = (width / picture.width).min(height / picture.height);
+        let dpi = 72.0 / scale;
+
+        if dpi < MINIMUM_IMAGE_DPI {
+            self.find(
+                "low_resolution_image",
+                Severity::Warning,
+                node,
+                format!("the image is drawn at {dpi:.0} pixels per inch and will look soft"),
+                "Use an image with more pixels, or draw it smaller.",
+                vec![("dpi", json!(dpi.round()))],
+            );
+        }
+    }
+
+    /// Checks one node at its place on the page, then its children. `inherited` marks the page
+    /// edges an ancestor already passes, so one oversized box reports once and not per child.
+    /// `whole` is set inside a block that may not be split across pages.
+    fn visit(
+        &mut self,
+        node: &Node,
+        origin: (f32, f32),
+        parent: Option<(&Node, Rect)>,
+        inherited: [bool; 4],
+        whole: bool,
+    ) {
+        let x = origin.0 + node.frame.left;
+        let y = origin.1 + node.frame.top;
+        let rect = ink(node, x, y);
+        let mut outside = inherited;
+        let whole = whole || (node.kind != Kind::Page && !node.wrap);
+
+        if node.kind != Kind::Page {
+            let over = rect.beyond(&self.sheet);
+            let passes = over.map(|amount| amount > TOLERANCE);
+            let reported: [bool; 4] = std::array::from_fn(|side| passes[side] && !inherited[side]);
+
+            outside = std::array::from_fn(|side| passes[side] || inherited[side]);
+
+            if reported.contains(&true) {
+                let (phrase, details) = describe(over, reported);
+                let fix = if whole && (reported[TOP] || reported[BOTTOM]) {
+                    "It is part of a block taller than the page that cannot be split (wrap: false, or an image). Remove wrap: false, or make the block shorter."
+                } else if reported[LEFT] || reported[RIGHT] {
+                    "Make it fit the width: remove the fixed width, or give the part that should shrink flex: 1 so its text can wrap."
+                } else {
+                    "Make it fit the height: remove the fixed height or the absolute position so it can flow onto the next page."
+                };
+
+                self.find(
+                    "outside_page",
+                    Severity::Error,
+                    node,
+                    format!("the {} reaches {phrase} of the page and is cut off", kind_name(node)),
+                    fix,
+                    vec![("overflow", details)],
+                );
+            } else if let Some((holder, holder_rect)) =
+                parent.filter(|(holder, _)| holder.kind == Kind::View && !node.style.absolute)
+            {
+                let over = rect.beyond(&holder_rect);
+                let passes = over.map(|amount| amount > TOLERANCE);
+
+                if passes.contains(&true) {
+                    let (phrase, details) = describe(over, passes);
+
+                    self.find(
+                        "overflows_parent",
+                        Severity::Warning,
+                        node,
+                        format!(
+                            "the {} reaches {phrase} of the {} that holds it and may cover what follows",
+                            kind_name(node),
+                            kind_name(holder)
+                        ),
+                        "A fixed size on a view neither clips nor shrinks its content. Remove the fixed size on the parent, or make this node smaller.",
+                        vec![("overflow", details)],
+                    );
+                }
+            }
+        }
+
+        match node.kind {
+            Kind::Text => {
+                self.glyphs(node);
+                self.broken_words(node);
+                self.cramped_lines(node);
+            }
+            Kind::Image => self.resolution(node),
+            Kind::Page | Kind::View => {}
+        }
+
+        let frame = &node.frame;
+        let own = Rect { left: x, top: y, right: x + frame.width, bottom: y + frame.height };
+
+        for child in &node.children {
+            self.visit(child, (x, y), Some((node, own)), outside, whole);
+        }
+    }
+}
+
+/// Whether a child takes part in the flow of its column: not repeated and not placed by hand.
+fn in_flow(node: &&Node) -> bool {
+    !node.is_fixed() && !node.style.absolute
+}
+
+/// The text a page's flow ends with, when the path to it runs down columns only.
+fn closing_text(node: &Node) -> Option<&Node> {
+    match node.kind {
+        Kind::Text => Some(node),
+        Kind::Image => None,
+        Kind::Page | Kind::View => {
+            if matches!(node.style.direction, Direction::Row | Direction::RowReverse) {
+                return None;
+            }
+
+            closing_text(node.children.iter().rev().find(in_flow)?)
+        }
+    }
+}
+
+/// The text a page's flow begins with.
+fn opening_text(node: &Node) -> Option<&Node> {
+    match node.kind {
+        Kind::Text => Some(node),
+        Kind::Image => None,
+        Kind::Page | Kind::View => opening_text(node.children.iter().find(in_flow)?),
+    }
+}
+
+/// The size and weight a text node starts with.
+fn appearance(node: &Node) -> Option<(f32, f32)> {
+    let span = node.text.as_ref()?.spans.first()?;
+
+    Some((span.size, fonts().weight(span.face)))
+}
+
+/// Whether `last`, closing one page, reads as the heading of `next`, which opens the following.
+fn is_stranded_heading(last: &Node, next: &Node) -> bool {
+    if last.lines_kept || last.lines.is_empty() || last.lines.len() > 2 {
+        return false;
+    }
+
+    let (Some((size, weight)), Some((next_size, next_weight))) =
+        (appearance(last), appearance(next))
+    else {
+        return false;
+    };
+
+    size >= next_size + 1.0 || (size >= next_size && weight >= 600.0 && next_weight < 600.0)
+}
+
+/// How much of the page's content area its flowing content uses, from 0 to 1.
+fn filled(page: &Node, height: f32) -> f32 {
+    let top = page.frame.padding[TOP];
+    let area = height - top - page.frame.padding[BOTTOM];
+    let bottom = page
+        .children
+        .iter()
+        .filter(in_flow)
+        .map(|child| child.frame.top + child.frame.height)
+        .fold(top, f32::max);
+
+    if area <= 0.0 {
+        return 1.0;
+    }
+
+    ((bottom - top) / area).clamp(0.0, 1.0)
+}
+
+/// Measures the laid-out pages and returns the summary of each.
+fn inspect(laid: &Laid, pointers: &[String], report: &mut Report) -> Vec<Value> {
+    let mut inspector = Inspector {
+        report,
+        pointers,
+        read: HashSet::new(),
+        page: 0,
+        sheet: Rect { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 },
+    };
+    let mut summaries = Vec::new();
+
+    for (index, page) in laid.pages.iter().enumerate() {
+        let number = index + 1;
+        let used = filled(&page.node, page.height);
+        let source = laid.sources[index];
+        let continues = laid.sources.get(index + 1) == Some(&source);
+        let continued = index > 0 && laid.sources[index - 1] == source;
+
+        inspector.page = number;
+        inspector.sheet = Rect { left: 0.0, top: 0.0, right: page.width, bottom: page.height };
+        inspector.visit(&page.node, (0.0, 0.0), None, [false; 4], false);
+
+        if continued && !continues && used < SPARSE_PAGE {
+            inspector.find(
+                "sparse_last_page",
+                Severity::Warning,
+                &page.node,
+                format!("the last page uses {:.0}% of its height", used * 100.0),
+                "Tighten spacing or font size a little so the content ends on the page before, or move a whole block onto this page with break: true.",
+                vec![("filled", json!((f64::from(used) * 100.0).round() / 100.0))],
+            );
+        }
+
+        if continues {
+            let heading = closing_text(&page.node);
+            let body = opening_text(&laid.pages[index + 1].node);
+
+            if let (Some(heading), Some(body)) = (heading, body) {
+                if is_stranded_heading(heading, body) {
+                    inspector.find(
+                        "stranded_heading",
+                        Severity::Warning,
+                        heading,
+                        "a heading is the last thing on the page and what it introduces starts on the next".to_owned(),
+                        "Set break: true on the heading, or wrap the heading and the block after it in a view with wrap: false.",
+                        Vec::new(),
+                    );
+                }
+            }
+        }
+
+        summaries.push(json!({
+            "number": number,
+            "width": points(page.width),
+            "height": points(page.height),
+            "filled": (f64::from(used) * 100.0).round() / 100.0,
+        }));
+    }
+
+    summaries
+}
+
+/// Reports what is wrong with the layout tree of a request, as JSON. A document that cannot be
+/// rendered is a report with errors, not a failure.
+pub fn check(layout: Option<&Value>, limits: &Limits) -> Vec<u8> {
+    let mut report = Report::default();
+
+    let Some(root) = layout else {
+        report.refuse("", "the request has no layout", "Send the document as \"layout\".");
+
+        return report.finish(Vec::new());
+    };
+
+    Lint { report: &mut report, path: Vec::new() }.node(root, None, 0);
+
+    if report.errors > 0 {
+        return report.finish(Vec::new());
+    }
+
+    let laid = tree::build_with_pointers(layout, limits)
+        .and_then(|(document, pointers)| Ok((lay_out(document.pages, limits)?, pointers)));
+
+    match laid {
+        Ok((laid, pointers)) => {
+            let pages = inspect(&laid, &pointers, &mut report);
+
+            report.finish(pages)
+        }
+        Err(refusal) => {
+            refuse(&mut report, &refusal);
+
+            report.finish(Vec::new())
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{json, Value};
+
+    use super::check;
+    use crate::limits::Limits;
+
+    const LIMITS: Limits = Limits {
+        maximum_pages: 20,
+        maximum_pixels: 2_000_000,
+        maximum_nodes: 2_000,
+        maximum_response_bytes: 1 << 24,
+    };
+
+    fn node(kind: &str, properties: Value, children: Vec<Value>) -> Value {
+        json!({ "type": kind, "properties": properties, "children": children })
+    }
+
+    fn text(style: Value, content: &str) -> Value {
+        node("text", json!({ "style": style }), vec![json!(content)])
+    }
+
+    fn document(children: Vec<Value>) -> Value {
+        let page = node(
+            "page",
+            json!({ "size": "LETTER", "style": { "padding": 36, "fontSize": 10 } }),
+            children,
+        );
+
+        node("document", json!({}), vec![page])
+    }
+
+    fn report(layout: &Value) -> Value {
+        serde_json::from_slice(&check(Some(layout), &LIMITS)).expect("a JSON report")
+    }
+
+    /// The `(code, pointer)` of every diagnostic, in order.
+    fn findings(report: &Value) -> Vec<(String, String)> {
+        report["diagnostics"]
+            .as_array()
+            .expect("diagnostics")
+            .iter()
+            .map(|entry| {
+                let field = |name: &str| entry[name].as_str().expect(name).to_owned();
+
+                (field("code"), field("pointer"))
+            })
+            .collect()
+    }
+
+    fn codes(report: &Value) -> Vec<String> {
+        findings(report).into_iter().map(|(code, _)| code).collect()
+    }
+
+    #[test]
+    fn a_sound_document_reports_its_pages_and_nothing_else() {
+        let report = report(&document(vec![text(json!({}), "Readable envío 123 € ✓ ⌀ → Ω")]));
+
+        assert_eq!(report["ok"], json!(true));
+        assert_eq!(report["pageCount"], json!(1));
+        assert_eq!(report["pages"][0]["width"], json!(612.0));
+        assert_eq!(report["diagnostics"], json!([]));
+    }
+
+    #[test]
+    fn every_unknown_key_is_reported_at_once_with_its_replacement() {
+        let mut layout = document(vec![
+            node(
+                "view",
+                json!({ "style": { "marginVertical": 4, "flexDirecton": "row" } }),
+                vec![],
+            ),
+            node("table", json!({}), vec![]),
+            json!({ "type": "text", "style": {}, "children": ["x"] }),
+        ]);
+
+        layout["children"][0]["properties"]["orientation"] = json!("landscape");
+
+        let report = report(&layout);
+        let fixes: Vec<&str> = report["diagnostics"]
+            .as_array()
+            .expect("diagnostics")
+            .iter()
+            .map(|entry| entry["fix"].as_str().expect("a fix"))
+            .collect();
+
+        assert_eq!(report["ok"], json!(false));
+        assert_eq!(report["pageCount"], json!(0));
+        assert_eq!(
+            findings(&report),
+            [
+                ("invalid_document", "/children/0/properties"),
+                ("invalid_document", "/children/0/children/0/properties/style/marginVertical"),
+                ("invalid_document", "/children/0/children/0/properties/style/flexDirecton"),
+                ("invalid_document", "/children/0/children/1/type"),
+                ("invalid_document", "/children/0/children/2"),
+                ("invalid_document", "/children/0/children/2/properties"),
+            ]
+            .map(|(code, pointer)| (code.to_owned(), pointer.to_owned()))
+        );
+        assert!(fixes[0].contains("portrait"));
+        assert!(fixes[1].contains("margin:"));
+        assert!(fixes[2].contains("\"flexDirection\""));
+        assert!(fixes[3].contains("Build tables from views"));
+        assert!(fixes[4].contains("inside \"properties\""));
+    }
+
+    #[test]
+    fn a_property_written_as_a_style_is_sent_back_to_the_properties() {
+        let report =
+            report(&document(vec![node("view", json!({ "style": { "fixed": true } }), vec![])]));
+        let fix = report["diagnostics"][0]["fix"].as_str().expect("a fix");
+
+        assert!(fix.contains("move it out of \"style\""));
+    }
+
+    #[test]
+    fn a_keyword_the_format_lacks_is_reported_as_ignored() {
+        let report = report(&document(vec![node(
+            "view",
+            json!({ "style": { "flexDirection": "horizontal", "backgroundColor": "notacolor" } }),
+            vec![],
+        )]));
+
+        assert_eq!(report["ok"], json!(true));
+        assert_eq!(codes(&report), ["ignored_value", "ignored_value"]);
+    }
+
+    #[test]
+    fn a_line_height_is_inherited_as_a_multiple_and_cramped_lines_are_reported() {
+        let page = |heading_style: Value| {
+            let page = node(
+                "page",
+                json!({ "style": { "padding": 36, "fontSize": 10, "lineHeight": 1.3 } }),
+                vec![text(heading_style, "A heading\nof two lines")],
+            );
+
+            node("document", json!({}), vec![page])
+        };
+        let inherited = report(&page(json!({ "fontSize": 22 })));
+        let cramped = report(&page(json!({ "fontSize": 22, "lineHeight": "13pt" })));
+
+        assert_eq!(inherited["diagnostics"], json!([]));
+        assert_eq!(
+            findings(&cramped),
+            [("cramped_lines".to_owned(), "/children/0/children/0".to_owned())]
+        );
+        assert_eq!(cramped["ok"], json!(false));
+    }
+
+    #[test]
+    fn a_refusal_of_the_validator_keeps_its_place_and_gains_a_fix() {
+        let report = report(&document(vec![text(json!({ "fontFamily": "Comic Sans" }), "x")]));
+        let entry = &report["diagnostics"][0];
+
+        assert_eq!(entry["code"], json!("invalid_document"));
+        assert_eq!(entry["pointer"], json!("/children/0/children/0/properties/style/fontFamily"));
+        assert_eq!(entry["message"], json!("unknown font family"));
+        assert!(entry["fix"].as_str().expect("a fix").contains("Helvetica"));
+    }
+
+    #[test]
+    fn characters_without_a_glyph_are_listed_by_code_point_and_never_quoted() {
+        let report = report(&document(vec![text(json!({}), "Done ✓ 中文 ok \u{1F642}")]));
+        let entry = &report["diagnostics"][0];
+
+        assert_eq!(report["ok"], json!(false));
+        assert_eq!(entry["code"], json!("missing_glyph"));
+        assert_eq!(entry["pointer"], json!("/children/0/children/0"));
+        assert_eq!(entry["characters"], json!(["U+4E2D", "U+6587", "U+1F642"]));
+        assert!(!entry.to_string().contains('中'));
+    }
+
+    #[test]
+    fn right_to_left_text_is_reported_as_unsupported() {
+        let report = report(&document(vec![text(json!({}), "שלום")]));
+
+        assert_eq!(codes(&report), ["unsupported_script"]);
+    }
+
+    #[test]
+    fn a_box_wider_than_the_page_is_reported_once_and_not_for_its_children() {
+        let report = report(&document(vec![node(
+            "view",
+            json!({ "style": { "width": 700, "flexDirection": "row" } }),
+            vec![text(json!({ "width": 690 }), "wide")],
+        )]));
+        let entry = &report["diagnostics"][0];
+
+        assert_eq!(
+            findings(&report),
+            [("outside_page".to_owned(), "/children/0/children/0".to_owned())]
+        );
+        assert_eq!(entry["page"], json!(1));
+        assert_eq!(entry["overflow"], json!({ "right": 124.0 }));
+    }
+
+    #[test]
+    fn a_block_that_cannot_split_and_is_taller_than_the_page_is_cut_off() {
+        let lines = vec!["line"; 90].join("\n");
+        let report = report(&document(vec![node(
+            "view",
+            json!({ "wrap": false }),
+            vec![text(json!({}), &lines)],
+        )]));
+
+        assert_eq!(report["pageCount"], json!(1));
+        assert_eq!(codes(&report), ["outside_page"]);
+        assert!(report["diagnostics"][0]["fix"].as_str().expect("a fix").contains("wrap: false"));
+    }
+
+    #[test]
+    fn content_taller_than_its_fixed_parent_is_reported() {
+        let report = report(&document(vec![node(
+            "view",
+            json!({ "style": { "height": 20 } }),
+            vec![text(json!({}), "one\ntwo\nthree\nfour")],
+        )]));
+
+        assert_eq!(
+            findings(&report),
+            [("overflows_parent".to_owned(), "/children/0/children/0/children/0".to_owned())]
+        );
+    }
+
+    #[test]
+    fn a_word_broken_by_a_narrow_column_is_reported() {
+        let report = report(&document(vec![text(json!({ "width": 30 }), "Uncharacteristically")]));
+
+        assert_eq!(codes(&report), ["word_broken"]);
+        assert_eq!(report["diagnostics"][0]["width"], json!(30.0));
+    }
+
+    #[test]
+    fn a_nearly_empty_last_page_is_reported() {
+        let block = |height: u32| {
+            node("view", json!({ "wrap": false, "style": { "height": height } }), vec![])
+        };
+        let report = report(&document(vec![block(700), block(40)]));
+
+        assert_eq!(report["pageCount"], json!(2));
+        assert_eq!(codes(&report), ["sparse_last_page"]);
+        assert_eq!(report["diagnostics"][0]["page"], json!(2));
+    }
+
+    #[test]
+    fn a_heading_left_at_the_foot_of_a_page_is_reported() {
+        let filler = node("view", json!({ "style": { "height": 690 } }), vec![]);
+        let heading = text(json!({ "fontSize": 16, "fontWeight": "bold" }), "Section two");
+        let body = node(
+            "view",
+            json!({ "wrap": false, "style": { "height": 300 } }),
+            vec![text(json!({}), "Body")],
+        );
+        let report = report(&document(vec![filler, heading, body]));
+
+        assert_eq!(report["pageCount"], json!(2));
+        assert_eq!(
+            findings(&report),
+            [("stranded_heading".to_owned(), "/children/0/children/1".to_owned())]
+        );
+    }
+
+    #[test]
+    fn an_enlarged_image_is_reported_with_its_resolution() {
+        let mut bytes = Vec::new();
+
+        image::RgbImage::from_pixel(40, 20, image::Rgb([30, 120, 200]))
+            .write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png)
+            .expect("a PNG");
+
+        let png = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &bytes);
+        let report = report(&document(vec![node(
+            "image",
+            json!({ "src": png, "style": { "width": 288, "height": 144 } }),
+            vec![],
+        )]));
+
+        assert_eq!(codes(&report), ["low_resolution_image"]);
+        assert_eq!(report["diagnostics"][0]["dpi"], json!(10.0));
+    }
+
+    #[test]
+    fn a_repeated_node_reports_once() {
+        let footer = node(
+            "text",
+            json!({ "fixed": true, "style": { "position": "absolute", "bottom": 10, "left": 36 } }),
+            vec![json!("中")],
+        );
+        let block = node("view", json!({ "wrap": false, "style": { "height": 500 } }), vec![]);
+        let report = report(&document(vec![block.clone(), block.clone(), block, footer]));
+
+        assert_eq!(report["pageCount"], json!(3));
+        assert_eq!(codes(&report), ["missing_glyph"]);
+    }
+
+    /// The fixture every implementation of the report must reproduce.
+    #[test]
+    fn the_conformance_document_gives_the_conformance_report() {
+        let fixture = |name: &str| -> Value {
+            let path = format!("{}/../../spec/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
+
+            serde_json::from_str(&std::fs::read_to_string(path).expect("a fixture")).expect("JSON")
+        };
+
+        assert_eq!(report(&fixture("defects.document.json")), fixture("defects.report.json"));
+    }
+
+    #[test]
+    fn a_request_without_a_layout_is_a_report() {
+        let report: Value = serde_json::from_slice(&check(None, &LIMITS)).expect("a JSON report");
+
+        assert_eq!(report["ok"], json!(false));
+        assert_eq!(codes(&report), ["invalid_document"]);
+    }
+}

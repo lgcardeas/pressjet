@@ -3,7 +3,7 @@
 The official PHP SDK for [Pressjet](https://github.com/tonysantana1492/pressjet), the open PDF
 rendering service. It gives you builders for document trees and a client for the Pressjet HTTP API.
 
-- PHP 8.1 or newer, with `ext-curl` and `ext-json`. No other runtime dependencies.
+- PHP 8.3 or newer, with `ext-curl` and `ext-json`. No other runtime dependencies.
 - Typed for PHPStan and editors: style keys and values are documented array shapes.
 - Retries, timeouts and response size limits built in; every server refusal becomes a typed exception.
 
@@ -118,6 +118,13 @@ $preview = $pressjet->preview($document, ['scale' => 1.5]);  // Pressjet\Preview
 $preview->pdf;                                               // PDF bytes
 $preview->totalPages;
 $preview->pages[0]->png;                                     // PNG bytes, plus pageNumber, width, height
+
+$report = $pressjet->check($document);                       // Pressjet\Check, the layout report
+$report->ok;                                                 // false when a diagnostic is an error
+foreach ($report->diagnostics as $problem) {                 // Pressjet\Diagnostic
+    echo "{$problem->code} at {$problem->pointer}: {$problem->fix}\n";
+}
+$report = $pressjet->check(json_decode($modelOutput));       // JSON decoded to objects, not arrays
 
 $pdf = $pressjet->draw($flow, appendPdfs: [$otherPdf]);       // Pressjet\Flow or an array
 $pdf = $pressjet->merge([$first, $second]);

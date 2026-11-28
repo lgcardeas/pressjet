@@ -1,5 +1,6 @@
 //! Document generation from a layout tree: validate, lay out, paginate, paint.
 
+mod check;
 mod engine;
 mod paginate;
 mod paint;
@@ -9,22 +10,39 @@ mod tree;
 
 use serde_json::Value;
 
+use crate::layout::paginate::LaidPage;
+use crate::layout::tree::PageSource;
 use crate::limits::Limits;
+
+pub use check::check;
+
+/// The laid-out pages of a document and, for each, which page node of the request it came from.
+struct Laid {
+    pages: Vec<LaidPage>,
+    sources: Vec<usize>,
+}
+
+/// Lays out and paginates every page node, then fills in the page numbers.
+fn lay_out(sources: Vec<PageSource>, limits: &Limits) -> Result<Laid, String> {
+    let mut laid = Laid { pages: Vec::new(), sources: Vec::new() };
+
+    for (index, source) in sources.into_iter().enumerate() {
+        let remaining = limits.maximum_pages.saturating_sub(laid.pages.len());
+        let pages = paginate::paginate(source, laid.pages.len() + 1, remaining)?;
+
+        laid.sources.extend(std::iter::repeat_n(index, pages.len()));
+        laid.pages.extend(pages);
+    }
+
+    paginate::number_pages(&mut laid.pages)?;
+
+    Ok(laid)
+}
 
 /// Renders the layout tree of a request into a PDF.
 pub fn generate(layout: Option<&Value>, limits: &Limits) -> Result<Vec<u8>, String> {
     let document = tree::build(layout, limits)?;
-    let mut pages = Vec::new();
-
-    for source in document.pages {
-        let remaining = limits.maximum_pages.saturating_sub(pages.len());
-        let laid = paginate::paginate(source, pages.len() + 1, remaining)?;
-
-        pages.extend(laid);
-    }
-
-    paginate::number_pages(&mut pages)?;
-
+    let pages = lay_out(document.pages, limits)?.pages;
     let pdf = paint::write(document.title, document.author, &pages)?;
 
     if pdf.len() > limits.maximum_response_bytes {

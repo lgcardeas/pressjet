@@ -19,6 +19,9 @@ Compare Pressjet’s native JSON and public HTML endpoints with Gotenberg, Brows
   restart.
 - **Everything PDFs need.** Generate, preview as PNG, draw long flowing text, merge, rasterize and
   sign (PAdES).
+- **Made for AI agents too.** `pressjet render` says what is wrong with the page as data, each
+  problem with its place and its fix, so an agent corrects a document without looking at it.
+  [What that costs, measured](#agents)
 - **SDKs everywhere.** TypeScript (with JSX, no React needed), Go, PHP and Python, all built from
   one specification.
 
@@ -136,6 +139,72 @@ rotate without a restart. Secret keys (`pj_sk_`) are for servers; publishable ke
 only from the browser origins they list. Everything is in [docs/self-hosting.md](docs/self-hosting.md),
 including rate limits, signing certificates, metrics, scaling and the security model. A Compose
 file and a Kubernetes manifest are in [deploy/](deploy).
+
+## Agents
+
+An AI agent that can run a command can make a PDF with Pressjet. It writes the document as JSON,
+runs one command and reads a report:
+
+```text
+$ pressjet render doc.json -o out.pdf
+out.pdf: 4 pages, 1 error
+error missing_glyph at /children/0/children/2 (page 4): 1 character(s) have no glyph in the embedded fonts and print as empty boxes: U+4E2D
+  fix: Replace them with characters the fonts cover (Latin, Greek, Cyrillic, punctuation, currency, arrows, mathematical and technical symbols), or draw them as an image.
+```
+
+The report covers what a model cannot see without rendering and looking: characters with no
+glyph, content past the page edge or larger than its box, overlapping lines, words broken by a
+narrow column, a nearly empty last page, a heading left at the foot of a page, and every unknown
+key at once with its replacement. It is specified in [docs/layout-report.md](docs/layout-report.md)
+and served at `POST /v1/check`. The [Agent Skill](skills/README.md) teaches an agent the format;
+`pressjet guide` prints the same guide. More in [docs/agents](docs/agents/README.md).
+
+### Measured: agents making PDFs with and without Pressjet
+
+Claude Code and Codex were each given four documents to produce (a 140-line invoice, a report
+with a table, a data sheet full of symbols and non-Latin names, a contract), once as they come and
+once with the Pressjet skill and binary available. Same model, same prompt, same machine, same
+PDF libraries installed; the prompt never mentions Pressjet. Each PDF was judged by 6 to 11 checks
+that read it with poppler, not with Pressjet.
+
+Run of 2026-11-28, one run per cell, averages over the four tasks:
+
+| Agent | Arm | Correct PDFs | Checks passed | Output tokens | Input tokens | Time | Cost |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Claude Code (`claude-sonnet-5-5`) | alone | 4 of 4 | 37 of 37 | 3,167 | 140k | 27 s | $0.098 |
+| Claude Code (`claude-sonnet-5-5`) | with Pressjet | 4 of 4 | 37 of 37 | 2,251 | 135k | 20 s | $0.094 |
+| Codex (`gpt-6.1-terra`) | alone | 4 of 4 | 37 of 37 | 2,025 | 174k | 49 s | not reported |
+| Codex (`gpt-6.1-terra`) | with Pressjet | 4 of 4 | 37 of 37 | 1,465 | 203k | 42 s | not reported |
+
+What this run shows, and what it does not:
+
+- **Both ways produced a correct PDF every time.** On these tasks and these models Pressjet did
+  not make the difference between a right and a wrong document. The agents alone wrote ReportLab
+  programs and checked them with `pdftotext`.
+- **With Pressjet the agents wrote less and finished sooner**: 29% fewer output tokens and 26%
+  less time for Claude Code, 28% and 14% for Codex. Claude Code's cost fell 4%.
+- **Codex read more with Pressjet**: 17% more input tokens. Codex on this machine already had a
+  third-party `pdf` skill; with Pressjet it read both.
+- **The agent chose Pressjet in 8 of 8 runs** where it was available, without being told to.
+- **One run per cell is not enough to trust a difference on a single task.** In two of the eight
+  pairs the Pressjet run used more input tokens or more tool calls. More repetitions are the next
+  step; until then, read the averages as an indication.
+- **The checks do not judge looks.** All sixteen PDFs are in the repository to compare:
+  [first pages side by side](bench/agents/results/2026-11-28/first-pages.png).
+- **Known gap:** no task uses CJK, Arabic, Hebrew or emoji. Pressjet cannot draw them yet and
+  would fail such a task; the report says so when a document contains them.
+
+A pilot run before these exposed an engine defect (a heading printed over the next line); it was
+fixed before the runs above, and is described with them. Per-task numbers, every transcript,
+every file the agents wrote and the method are in
+[bench/agents](bench/agents/README.md) and
+[bench/agents/results/2026-11-28](bench/agents/results/2026-11-28/README.md). To repeat it:
+
+```bash
+scripts/build-binary.sh
+python3 bench/agents/run.py --name my-run --agents codex claude --repetitions 3
+python3 bench/agents/report.py my-run
+```
 
 ## Benchmarks
 

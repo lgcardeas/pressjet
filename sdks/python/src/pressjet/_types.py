@@ -4,15 +4,15 @@ Every node is a plain ``dict`` of the shape ``{"type", "properties", "children"}
 ``json.dumps`` serializes to the schema without further work. Keys keep the schema's camelCase.
 """
 
-from typing import Literal, TypedDict, Union
+from typing import Literal, TypeAlias, TypedDict
 
-Length = Union[float, str]
+Length: TypeAlias = float | str
 """Points as a number, or a string such as ``"12pt"``, ``"1in"``, ``"50%"`` or ``"auto"``."""
 
 Color = str
 """A CSS color: name, ``#rgb``, ``#rrggbb``, ``#rrggbbaa``, ``rgb()``, ``rgba()``, ``hsl()``."""
 
-Spacing = Union[float, str]
+Spacing: TypeAlias = float | str
 """A number of points, or one to four lengths separated by spaces in CSS order."""
 
 FontFamily = Literal["Helvetica", "Times-Roman", "Courier", "Archivo"]
@@ -38,7 +38,7 @@ PageSize = Literal["LETTER", "A4", "LEGAL", "A5"]
 class Style(TypedDict, total=False):
     """Every style property of ``spec/document.schema.json`` with its allowed values."""
 
-    flex: Union[float, str]
+    flex: float | str
     flexDirection: Literal["column", "row", "column-reverse", "row-reverse"]
     flexWrap: Literal["nowrap", "wrap", "wrap-reverse"]
     alignSelf: Literal["auto", "flex-start", "flex-end", "center", "stretch", "baseline"]
@@ -46,7 +46,7 @@ class Style(TypedDict, total=False):
     justifyContent: Literal[
         "flex-start", "flex-end", "center", "space-between", "space-around", "space-evenly"
     ]
-    gap: Union[float, str]
+    gap: float | str
     width: Length
     height: Length
     maxWidth: Length
@@ -71,15 +71,15 @@ class Style(TypedDict, total=False):
     marginRight: Length
     fontFamily: FontFamily
     fontSize: Length
-    fontWeight: Union[float, FontWeightName]
+    fontWeight: float | FontWeightName
     letterSpacing: Length
-    lineHeight: Union[float, str]
+    lineHeight: float | str
     textAlign: Literal["left", "right", "center", "justify"]
     color: Color
     backgroundColor: Color
     position: Literal["relative", "absolute"]
     borderRadius: Length
-    borderWidth: Union[float, str]
+    borderWidth: float | str
     borderColor: Color
     borderStyle: Literal["solid", "dashed", "dotted"]
     borderTopWidth: Length
@@ -138,7 +138,7 @@ class TextNode(TypedDict):
     children: list["TextContent"]
 
 
-TextContent = Union[str, TextNode, ImageNode]
+TextContent: TypeAlias = str | TextNode | ImageNode
 """What a text node holds: strings, nested text spans and inline images."""
 
 
@@ -148,7 +148,7 @@ class ViewNode(TypedDict):
     children: list["BlockNode"]
 
 
-BlockNode = Union[ViewNode, TextNode, ImageNode]
+BlockNode: TypeAlias = ViewNode | TextNode | ImageNode
 """What a page or a view holds."""
 
 

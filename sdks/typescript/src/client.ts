@@ -4,13 +4,14 @@
  * @module
  */
 
-import { readHealth, readInfo, parseJson, readPreview, readRaster } from "./answers.js";
+import { readCheck, readHealth, readInfo, parseJson, readPreview, readRaster } from "./answers.js";
 import { toBase64Input } from "./base64.js";
 import type { PressjetElement } from "./components.js";
 import { type FetchLike, type HttpRequest, type RequestOptions, send, type TransportConfig } from "./http.js";
 import { isBrowser, readEnvironment } from "./runtime.js";
 import type {
   BinaryInput,
+  CheckResult,
   DocumentNode,
   Flow,
   HealthResult,
@@ -155,6 +156,25 @@ export class Pressjet {
       options,
     );
     return readPreview(value, requestId);
+  }
+
+  /**
+   * Reports what is wrong with a document's layout, without rendering it (`POST /v1/check`):
+   * every problem with its place as a JSON Pointer and a stated fix. A document that cannot be
+   * rendered is a report whose `ok` is false, not an error, so the document may be any JSON value,
+   * such as one written by a model.
+   */
+  async check(document: DocumentInput | unknown, options?: RequestOptions): Promise<CheckResult> {
+    const { value, requestId } = await this.#json(
+      {
+        method: "POST",
+        path: "/v1/check",
+        accept: JSON_TYPE,
+        body: { version: PROTOCOL_VERSION, layout: document },
+      },
+      options,
+    );
+    return readCheck(value, requestId);
   }
 
   /** Draws a flow on fixed pages, optionally followed by the pages of other PDFs (`POST /v1/draw`). */

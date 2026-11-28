@@ -2,7 +2,7 @@
 
 The official Go client for [Pressjet](https://github.com/tonysantana1492/pressjet), an open PDF
 rendering service. Build a document tree with typed builders, send it to a Pressjet server, and get
-PDF bytes back. Standard library only; Go 1.22 or newer.
+PDF bytes back. Standard library only; Go 1.26 or newer.
 
 ## Install
 
@@ -44,6 +44,7 @@ Every method takes a `context.Context` first.
 | --- | --- |
 | `Generate(ctx, doc)` | PDF bytes |
 | `Preview(ctx, doc, *RasterOptions)` | `*PreviewResult{PDF, TotalPages, Pages}` with decoded PNG bytes per page |
+| `Check(ctx, doc)` | `*CheckResult{OK, PageCount, Pages, Diagnostics, Dropped}`, the layout report; `doc` may be a `*Node` or any JSON value such as a `json.RawMessage` |
 | `Draw(ctx, flow, appendPDFs...)` | PDF bytes |
 | `Merge(ctx, pdfs...)` | PDF bytes |
 | `Rasterize(ctx, data, *RasterOptions)` | `*RasterResult{TotalPages, Pages}` |

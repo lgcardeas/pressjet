@@ -5,7 +5,7 @@ import base64
 import json
 import socket
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 from conftest import FakeServer, Reply, problem
@@ -14,7 +14,10 @@ import pressjet
 from pressjet import (
     APIError,
     AsyncClient,
+    CheckedPage,
     Client,
+    Diagnostic,
+    DiagnosticCode,
     ErrorCode,
     PressjetConnectionError,
     PressjetError,
@@ -100,6 +103,73 @@ def test_preview_decodes_pdf_and_page_images(server: FakeServer) -> None:
         20,
     )
     assert server.received[0].json()["options"] == {"scale": 2}
+
+
+def test_check_reads_a_layout_report_and_sends_the_document_as_it_is(server: FakeServer) -> None:
+    answer = {
+        "ok": False,
+        "pageCount": 1,
+        "pages": [{"number": 1, "width": 595.3, "height": 841.9, "filled": 0.4}],
+        "diagnostics": [
+            {
+                "code": "missing_glyph",
+                "severity": "error",
+                "pointer": "/children/0/children/2",
+                "page": 1,
+                "message": "1 character(s) have no glyph",
+                "fix": "Replace them.",
+                "characters": ["U+4E2D"],
+                "count": 1,
+            },
+            {
+                "code": "outside_page",
+                "severity": "error",
+                "pointer": "/children/0/children/3",
+                "page": 1,
+                "message": "past the right edge",
+                "fix": "Make it fit.",
+                "overflow": {"right": 12.5},
+            },
+            {
+                "code": "cramped_lines",
+                "severity": "error",
+                "pointer": "/children/0/children/4",
+                "message": "lines overlap",
+                "fix": "Remove it.",
+                "lineHeight": 13,
+                "fontSize": 22,
+            },
+        ],
+        "dropped": 3,
+    }
+    server.reply(Reply(200, json.dumps(answer).encode()))
+    loose = {"type": "document", "children": []}
+    report = client_for(server).check(loose)
+    assert server.received[0].path == "/v1/check"
+    assert server.received[0].json() == {"version": 1, "layout": loose}
+    assert (report.ok, report.page_count, report.dropped) == (False, 1, 3)
+    assert report.pages == [CheckedPage(number=1, width=595.3, height=841.9, filled=0.4)]
+    glyph, outside, cramped = report.diagnostics
+    assert glyph == Diagnostic(
+        code="missing_glyph",
+        severity="error",
+        pointer="/children/0/children/2",
+        message="1 character(s) have no glyph",
+        fix="Replace them.",
+        page=1,
+        characters=["U+4E2D"],
+        count=1,
+    )
+    assert glyph.code == DiagnosticCode.MISSING_GLYPH
+    assert outside.overflow == {"right": 12.5}
+    assert (cramped.page, cramped.line_height, cramped.font_size) == (None, 13.0, 22.0)
+    assert len(report.errors) == 3
+
+
+def test_check_refuses_an_answer_that_is_not_a_layout_report(server: FakeServer) -> None:
+    server.reply(Reply(200, b'{"ok":"yes","pageCount":0,"pages":[],"diagnostics":[]}'))
+    with pytest.raises(PressjetError, match="not a layout report"):
+        client_for(server).check(HELLO)
 
 
 def test_preview_options_default_to_an_empty_object(server: FakeServer) -> None:
@@ -229,7 +299,7 @@ def test_retry_after_past_the_timeout_fails_at_once(
 def test_http_date_retry_after(server: FakeServer, sleeps: list[float]) -> None:
     from email.utils import format_datetime
 
-    later = format_datetime(datetime.now(timezone.utc) + timedelta(seconds=30), usegmt=True)
+    later = format_datetime(datetime.now(UTC) + timedelta(seconds=30), usegmt=True)
     server.reply(
         problem(503, "server_busy", "Busy", headers={"Retry-After": later}), Reply(200, PDF)
     )

@@ -139,7 +139,7 @@ func TestRetryAfterPastTheTimeoutFailsAtOnce(t *testing.T) {
 
 func TestBackoffIsJitteredAndCapped(t *testing.T) {
 	client := NewClient()
-	for attempt := 0; attempt < 8; attempt++ {
+	for attempt := range 8 {
 		delay := client.backoff(attempt)
 		nominal := float64(baseRetryDelay) * float64(int(1)<<attempt)
 		low, high := time.Duration(nominal*0.75), time.Duration(nominal*1.25)
@@ -272,6 +272,56 @@ func TestConnectionFailuresAreRetriedAndWrapped(t *testing.T) {
 	}
 	if accepted.Load() != 3 {
 		t.Fatalf("%d connections, want 3", accepted.Load())
+	}
+}
+
+func TestCheckReadsALayoutReport(t *testing.T) {
+	var path string
+	var body map[string]any
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		path = r.URL.Path
+		data, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(data, &body)
+		_, _ = w.Write([]byte(`{"ok":false,"pageCount":1,
+			"pages":[{"number":1,"width":595.3,"height":841.9,"filled":0.4}],
+			"diagnostics":[
+			 {"code":"missing_glyph","severity":"error","pointer":"/children/0","page":1,
+			  "message":"no glyph","fix":"Replace them.","characters":["U+4E2D"],"count":1},
+			 {"code":"word_broken","severity":"warning","pointer":"/children/1","page":1,
+			  "message":"broken","fix":"Widen it.","lines":2,"width":30},
+			 {"code":"outside_page","severity":"error","pointer":"/children/2","page":1,
+			  "message":"cut off","fix":"Make it fit.","overflow":{"right":12.5}}],
+			"dropped":4}`))
+	})
+	loose := json.RawMessage(`{"type":"document","children":[]}`)
+	report, err := client.Check(context.Background(), loose)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if path != "/v1/check" || body["version"] != float64(1) || body["layout"].(map[string]any)["type"] != "document" {
+		t.Fatalf("sent %s %v", path, body)
+	}
+	if report.OK || report.PageCount != 1 || report.Dropped != 4 || len(report.Pages) != 1 ||
+		report.Pages[0].Filled != 0.4 || len(report.Diagnostics) != 3 {
+		t.Fatalf("unexpected report %+v", report)
+	}
+	glyph, broken, outside := report.Diagnostics[0], report.Diagnostics[1], report.Diagnostics[2]
+	if glyph.Code != DiagnosticMissingGlyph || glyph.Characters[0] != "U+4E2D" || glyph.Count != 1 ||
+		broken.Lines != 2 || broken.Width != 30 || outside.Overflow["right"] != 12.5 {
+		t.Fatalf("unexpected diagnostics %+v", report.Diagnostics)
+	}
+	if found := report.Errors(); len(found) != 2 {
+		t.Fatalf("%d errors, want 2", len(found))
+	}
+}
+
+func TestCheckRefusesAnAnswerThatIsNotALayoutReport(t *testing.T) {
+	client := testClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"pageCount":0}`))
+	})
+	_, err := client.Check(context.Background(), Document(DocumentProps{}))
+	if err == nil || !strings.Contains(err.Error(), "not a layout report") {
+		t.Fatalf("err = %v", err)
 	}
 }
 

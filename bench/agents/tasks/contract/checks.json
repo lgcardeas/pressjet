@@ -1,0 +1,69 @@
+{
+ "pages": {
+  "min": 2,
+  "max": 9
+ },
+ "required_text": [
+  "Master Services Agreement",
+  "Northline Freight Systems, Inc.",
+  "Castellano & Reyes Logistics LLC",
+  "within seventy-two (72) hours, of a personal data breach",
+  "eight percent (8%) per year",
+  "strikes other than of its own staff",
+  "the courts of that State have exclusive jurisdiction",
+  "14.1 The parties shall review the operation of this clause",
+  "Rodrigo Castellano Ibáñez",
+  "Margaret O’Donnell"
+ ],
+ "ordered": [
+  "1. Definitions",
+  "2. Term",
+  "3. Services",
+  "4. Fees and payment",
+  "5. Changes",
+  "6. Confidentiality",
+  "7. Data protection",
+  "8. Intellectual property",
+  "9. Warranties",
+  "10. Limitation of liability",
+  "11. Termination",
+  "12. Force majeure",
+  "13. Notices",
+  "14. General"
+ ],
+ "not_last_on_page": [
+  "1. Definitions",
+  "2. Term",
+  "3. Services",
+  "4. Fees and payment",
+  "5. Changes",
+  "6. Confidentiality",
+  "7. Data protection",
+  "8. Intellectual property",
+  "9. Warranties",
+  "10. Limitation of liability",
+  "11. Termination",
+  "12. Force majeure",
+  "13. Notices",
+  "14. General"
+ ],
+ "each_page_text": [
+  "Master Services Agreement — Confidential"
+ ],
+ "page_numbers": "Page {page} of {total}",
+ "same_page": [
+  [
+   "IN WITNESS WHEREOF",
+   "Margaret O’Donnell",
+   "Rodrigo Castellano Ibáñez",
+   "Chief Operating Officer",
+   "Managing Member"
+  ]
+ ],
+ "same_line": [
+  [
+   "Margaret O’Donnell",
+   "Rodrigo Castellano Ibáñez"
+  ]
+ ]
+}

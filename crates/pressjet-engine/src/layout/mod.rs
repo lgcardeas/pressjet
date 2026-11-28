@@ -49,9 +49,11 @@ pub fn generate(
 }
 
 fn generate_with_fonts(layout: Option<&Value>, limits: &Limits) -> Result<Vec<u8>, String> {
-    let document = tree::build(layout, limits)?;
-    let pages = lay_out(document.pages, limits)?.pages;
-    let pdf = paint::write(document.title, document.author, &pages)?;
+    let tree::Document { title, author, lang, created, conformance, pages, structure } =
+        tree::build(layout, limits)?;
+    let pages = lay_out(pages, limits)?.pages;
+    let info = paint::Info { title, author, lang, created, conformance };
+    let pdf = paint::write(info, &structure, &pages)?;
 
     if pdf.len() > limits.maximum_response_bytes {
         return Err("PDF byte budget exceeded".into());
@@ -277,6 +279,51 @@ mod tests {
         assert!(quarter_turn);
         assert!(generate(Some(&document(vec![stamp("spin(3)")])), None, &LIMITS).is_err());
         assert!(generate(Some(&document(vec![stamp("rotate(10px)")])), None, &LIMITS).is_err());
+    }
+
+    #[test]
+    fn conformance_writes_archival_and_tagged_pdfs_and_says_what_is_missing() {
+        let heading = node("text", json!({ "role": "heading", "level": 1 }), vec![json!("Lease")]);
+        let body = node("text", json!({}), vec![json!("The Tenant shall pay the Rent.")]);
+        let footer = node(
+            "text",
+            json!({ "fixed": true, "pageNumberText": "Page {pageNumber}", "style": { "position": "absolute", "bottom": 10 } }),
+            vec![],
+        );
+        let mut layout = document(vec![footer, heading, body]);
+
+        layout["properties"] = json!({ "title": "Lease", "lang": "en", "created": "2026-11-01", "conformance": ["pdf-a-2b", "pdf-ua-1"] });
+
+        let pdf = generate(Some(&layout), None, &LIMITS).expect("a PDF");
+        let has = |needle: &[u8]| pdf.windows(needle.len()).any(|window| window == needle);
+
+        assert!(has(b"StructTreeRoot") && has(b"Outlines") && has(b"pdfaid") && has(b"pdfuaid"));
+
+        layout["properties"]["title"] = json!(null);
+        layout["properties"].as_object_mut().expect("properties").remove("title");
+        let refusal = generate(Some(&layout), None, &LIMITS).expect_err("no title");
+
+        assert!(refusal.contains("conformance"), "{refusal}");
+
+        layout["properties"] = json!({ "conformance": "pdf-a-2b" });
+        assert!(generate(Some(&layout), None, &LIMITS).expect_err("no date").contains("created"));
+        layout["properties"] = json!({ "conformance": "pdf-x" });
+        assert!(generate(Some(&layout), None, &LIMITS).is_err());
+    }
+
+    #[test]
+    fn headings_become_bookmarks_without_tagging() {
+        let heading = |level: u8, text: &str| {
+            node("text", json!({ "role": "heading", "level": level }), vec![json!(text)])
+        };
+        let layout =
+            document(vec![heading(1, "Lease"), heading(2, "1. Parties"), heading(2, "2. Rent")]);
+        let pdf = generate(Some(&layout), None, &LIMITS).expect("a PDF");
+        let doc = lopdf::Document::load_mem(&pdf).expect("a readable PDF");
+        let catalog = doc.catalog().expect("a catalog");
+
+        assert!(catalog.get(b"Outlines").is_ok());
+        assert!(catalog.get(b"StructTreeRoot").is_err());
     }
 
     #[test]

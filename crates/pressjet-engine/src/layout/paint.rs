@@ -3,14 +3,26 @@
 //! Clip the background to the rounded box, paint each border, then paint the node's content
 //! and its children. Each paint uses its own opacity.
 
+use std::collections::{HashMap, HashSet};
+use std::num::NonZeroU16;
+
 use krilla::Document as PdfDocument;
+use krilla::SerializeSettings;
 use krilla::color::rgb;
+use krilla::configure::{Accessibility, Archival, Configuration, ConfigurationBuilder};
+use krilla::destination::XyzDestination;
+use krilla::error::KrillaError;
 use krilla::geom::{Path, PathBuilder, Point, Transform};
-use krilla::metadata::Metadata;
+use krilla::metadata::{DateTime, Metadata};
 use krilla::num::NormalizedF32;
+use krilla::outline::{Outline, OutlineNode};
 use krilla::page::PageSettings;
 use krilla::paint::{Fill, FillRule, LineCap, LineJoin, Stroke, StrokeDash};
 use krilla::surface::Surface;
+use krilla::tagging::{
+    Artifact, ArtifactType, ContentTag, Identifier, ListNumbering, Node as TagNode, SpanTag,
+    TableHeaderScope, Tag, TagGroup, TagKind, TagTree,
+};
 use krilla::text::{GlyphId, KrillaGlyph};
 
 use crate::fonts::fonts;
@@ -19,7 +31,7 @@ use crate::layout::style::{
     BOTTOM, BOTTOM_LEFT, BOTTOM_RIGHT, BorderStyle, Color, LEFT, Length, ObjectFit, RIGHT, Style,
     TOP, TOP_LEFT, TOP_RIGHT, TransformStep,
 };
-use crate::layout::tree::{Kind, Node};
+use crate::layout::tree::{Conformance, Kind, Node, Role, Structure};
 
 /// The control point distance that makes a cubic curve a quarter circle.
 /// The slant of synthesized italics: tan(14°), the oblique angle CSS uses by default.
@@ -435,7 +447,7 @@ fn paint_borders(surface: &mut Surface, node: &Node, bounds: Bounds) {
     }
 }
 
-fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds) {
+fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, mut tags: Option<&mut Tags>) {
     let Some(text) = node.text.as_ref() else { return };
 
     if node.lines.is_empty() {
@@ -453,6 +465,8 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds) {
     for line in &node.lines {
         let baseline = origin_y + line.y + line.ascent;
         let mut pen = origin_x + line.x;
+        let marked =
+            tags.is_some().then(|| surface.start_tagged(ContentTag::Span(SpanTag::empty())));
 
         for run in &shaped.runs {
             let start = run.glyphs.start.max(line.glyphs.start);
@@ -555,6 +569,14 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds) {
                     surface.set_fill(Some(ink.clone()));
                     surface.draw_path(&path);
                 }
+            }
+        }
+
+        if let Some(identifier) = marked {
+            surface.end_tagged();
+
+            if let Some(tags) = tags.as_deref_mut() {
+                tags.add(node.id, identifier);
             }
         }
     }
@@ -732,27 +754,135 @@ fn transform_matrix(style: &Style, bounds: Bounds) -> Option<Transform> {
     Some(Transform::from_row(a, b, c, d, e, f))
 }
 
-fn paint_node(surface: &mut Surface, node: &Node, parent_x: f32, parent_y: f32) {
+/// The marked content of a tagged document, by node id, and what the painting has met so far.
+/// Headings are collected for the bookmarks whether or not the document is tagged.
+pub struct Tags {
+    content: HashMap<u32, Vec<Identifier>>,
+    /// Repeated nodes already painted once: their later copies are pagination artifacts.
+    seen: HashSet<u32>,
+    /// Where each heading first appears, by node id: its level, text, page index and top.
+    headings: HashMap<u32, Heading>,
+    page_index: usize,
+    page_height: f32,
+}
+
+type Heading = (u8, String, usize, f32);
+
+impl Tags {
+    fn add(&mut self, id: u32, identifier: Identifier) {
+        self.content.entry(id).or_default().push(identifier);
+    }
+
+    fn heading(&mut self, node: &Node, top: f32) {
+        let Some(Role::Heading(level)) = node.role else { return };
+
+        if self.headings.contains_key(&node.id) {
+            return;
+        }
+
+        let text: String = node.text.as_ref().map_or_else(String::new, |text| {
+            text.spans.iter().map(|span| span.text.as_str()).collect::<String>()
+        });
+        let words: Vec<&str> = text.split_whitespace().collect();
+        let text: String = words.join(" ").chars().take(200).collect();
+
+        self.headings.insert(node.id, (level, text, self.page_index, top));
+    }
+}
+
+/// What kind of artifact a node is in a tagged document, or `None` when it is content.
+fn artifact_kind(node: &Node, tags: &mut Tags, bounds: Bounds) -> Option<ArtifactType> {
+    if node.role == Some(Role::Artifact) {
+        return Some(ArtifactType::Other);
+    }
+
+    if !node.is_fixed() {
+        return None;
+    }
+
+    if node.page_number_text.is_some() {
+        return Some(ArtifactType::PageNumber);
+    }
+
+    if node.style.absolute {
+        // A repeated overlay is page furniture: a header, a footer or a watermark.
+        return Some(
+            if !node.style.transform.is_empty()
+                || node.style.opacity.is_some_and(|opacity| opacity < 1.0)
+            {
+                ArtifactType::Watermark
+            } else if bounds.y + bounds.height / 2.0 < tags.page_height / 2.0 {
+                ArtifactType::Header
+            } else {
+                ArtifactType::Footer
+            },
+        );
+    }
+
+    // A repeated row, such as a table header, is content where it first appears.
+    (!tags.seen.insert(node.id)).then_some(ArtifactType::PaginationOther)
+}
+
+fn paint_node(
+    surface: &mut Surface,
+    node: &Node,
+    parent_x: f32,
+    parent_y: f32,
+    tags: &mut Tags,
+    marking: bool,
+) {
     let bounds = Bounds {
         x: parent_x + node.frame.left,
         y: parent_y + node.frame.top,
         width: node.frame.width,
         height: node.frame.height,
     };
+
+    if marking && let Some(kind) = artifact_kind(node, tags, bounds) {
+        // Everything the node paints is one artifact, outside the structure.
+        surface.start_tagged(ContentTag::Artifact(Artifact::with_kind(kind)));
+        paint_node(surface, node, parent_x, parent_y, tags, false);
+        surface.end_tagged();
+
+        return;
+    }
+
+    tags.heading(node, bounds.y);
+
     let transform = transform_matrix(&node.style, bounds);
 
     if let Some(transform) = &transform {
         surface.push_transform(transform);
     }
 
-    if bounds.width > 0.0 && bounds.height > 0.0 {
+    let decorated =
+        node.style.background.is_some() || node.frame.border.iter().any(|width| *width > 0.0);
+
+    if bounds.width > 0.0 && bounds.height > 0.0 && decorated {
+        if marking {
+            surface.start_tagged(ContentTag::Artifact(Artifact::with_kind(ArtifactType::Layout)));
+        }
+
         paint_background(surface, node, bounds);
         paint_borders(surface, node, bounds);
+
+        if marking {
+            surface.end_tagged();
+        }
     }
 
     match node.kind {
-        Kind::Text => paint_text(surface, node, bounds),
-        Kind::Image => paint_image(surface, node, bounds),
+        Kind::Text => paint_text(surface, node, bounds, marking.then_some(tags)),
+        Kind::Image => {
+            let marked = marking.then(|| surface.start_tagged(ContentTag::Other));
+
+            paint_image(surface, node, bounds);
+
+            if let Some(identifier) = marked {
+                surface.end_tagged();
+                tags.add(node.id, identifier);
+            }
+        }
         Kind::Page | Kind::View => {
             let mut children: Vec<&Node> = node.children.iter().collect();
 
@@ -760,7 +890,7 @@ fn paint_node(surface: &mut Surface, node: &Node, parent_x: f32, parent_y: f32) 
             children.sort_by_key(|child| child.paint_index);
 
             for child in children {
-                paint_node(surface, child, bounds.x, bounds.y);
+                paint_node(surface, child, bounds.x, bounds.y, tags, marking);
             }
         }
     }
@@ -770,34 +900,225 @@ fn paint_node(surface: &mut Surface, node: &Node, parent_x: f32, parent_y: f32) 
     }
 }
 
-/// Writes the pages as one PDF document.
+/// The tag groups a node contributes to its parent's: its own group, or, for a view without a
+/// role, its children's groups in its place.
+fn tag_nodes(id: u32, structure: &[Option<Structure>], tags: &mut Tags) -> Vec<TagNode> {
+    let Some(Some(entry)) = structure.get(id as usize) else { return Vec::new() };
+
+    if entry.role == Some(Role::Artifact) {
+        return Vec::new();
+    }
+
+    let mut children: Vec<TagNode> =
+        tags.content.remove(&id).unwrap_or_default().into_iter().map(TagNode::from).collect();
+
+    for child in &entry.children {
+        children.extend(tag_nodes(*child, structure, tags));
+    }
+
+    if children.is_empty() {
+        return Vec::new();
+    }
+
+    let alt = || entry.alt.clone().or_else(|| (entry.kind == Kind::Image).then(String::new));
+    let kind: TagKind = match (entry.role, entry.kind) {
+        (Some(Role::Heading(level)), _) => {
+            let title = tags.headings.get(&id).map(|heading| heading.1.clone());
+
+            Tag::Hn(NonZeroU16::new(u16::from(level.max(1))).unwrap_or(NonZeroU16::MIN), title)
+                .into()
+        }
+        (Some(Role::Figure), _) | (None, Kind::Image) => Tag::Figure(alt()).into(),
+        (Some(Role::Paragraph), _) | (None, Kind::Text) => Tag::P.into(),
+        (Some(Role::List), _) => Tag::L(ListNumbering::None).into(),
+        (Some(Role::ListItem), _) => Tag::LI.into(),
+        (Some(Role::Label), _) => Tag::Lbl.into(),
+        (Some(Role::ListBody), _) => Tag::LBody.into(),
+        (Some(Role::Table), _) => Tag::Table.into(),
+        (Some(Role::TableHead), _) => Tag::THead.into(),
+        (Some(Role::TableBody), _) => Tag::TBody.into(),
+        (Some(Role::Row), _) => Tag::TR.into(),
+        (Some(Role::HeaderCell), _) => Tag::TH(TableHeaderScope::Column).into(),
+        (Some(Role::Cell), _) => Tag::TD.into(),
+        (Some(Role::Caption), _) => Tag::Caption.into(),
+        (Some(Role::Section), _) => Tag::Section.into(),
+        (Some(Role::Quote), _) => Tag::BlockQuote.into(),
+        (None, _) | (Some(Role::Artifact), _) => return children,
+    };
+
+    vec![TagNode::Group(TagGroup::with_children(kind, children))]
+}
+
+/// Bookmarks from the headings, nested by level, in the order they appear.
+fn outline(headings: &HashMap<u32, Heading>) -> Outline {
+    let mut ordered: Vec<&Heading> = headings.values().collect();
+
+    ordered.sort_by(|a, b| a.2.cmp(&b.2).then(a.3.total_cmp(&b.3)));
+
+    // The open bookmarks with their levels; a heading closes those at its level or deeper.
+    let mut open: Vec<(u8, OutlineNode)> = Vec::new();
+    let mut outline = Outline::new();
+    let close = |open: &mut Vec<(u8, OutlineNode)>, outline: &mut Outline| {
+        if let Some((_, node)) = open.pop() {
+            match open.last_mut() {
+                Some((_, parent)) => parent.push_child(node),
+                None => outline.push_child(node),
+            }
+        }
+    };
+
+    for (level, text, page, top) in ordered {
+        while open.last().is_some_and(|(open_level, _)| open_level >= level) {
+            close(&mut open, &mut outline);
+        }
+
+        let destination = XyzDestination::new(*page, Point::from_xy(0.0, *top));
+
+        open.push((*level, OutlineNode::new(text.clone(), destination)));
+    }
+
+    while !open.is_empty() {
+        close(&mut open, &mut outline);
+    }
+
+    outline
+}
+
+/// What the PDF says about the document as a whole.
+pub struct Info {
+    pub title: Option<String>,
+    pub author: Option<String>,
+    pub lang: Option<String>,
+    pub created: Option<time::OffsetDateTime>,
+    pub conformance: Conformance,
+}
+
+fn configuration(conformance: Conformance) -> Result<Configuration, String> {
+    let mut builder = ConfigurationBuilder::new();
+
+    if conformance.archival {
+        builder = builder.with_archival_validator(Archival::A2_B);
+    }
+
+    if conformance.accessible {
+        builder = builder.with_accessibility_validator(Accessibility::UA1);
+    }
+
+    builder.finish().map_err(|_| "These conformance levels cannot be combined".to_string())
+}
+
+/// Why krilla refused to write a document to the standards it asked for, in the caller's terms.
+fn refusal(error: KrillaError) -> String {
+    let KrillaError::Validation(problems) = error else {
+        return "The PDF could not be written".to_string();
+    };
+    let mut reasons: Vec<String> = problems
+        .iter()
+        .map(|(problem, _)| {
+            let name = format!("{problem:?}");
+            let name = name.split(['(', ' ', '{']).next().unwrap_or_default().to_owned();
+
+            match name.as_str() {
+                "MissingDocumentTitle" | "NoDocumentTitle" => {
+                    "a title (the document's title property)".to_owned()
+                }
+                "NoDocumentLanguage" | "MissingDocumentLanguage" => {
+                    "a language (the document's lang property)".to_owned()
+                }
+                "MissingAltText" => "alternative text for every image and figure (alt)".to_owned(),
+                "ContainsNotDefGlyph" | "NoCodepointMapping" | "InvalidCodepointMapping" => {
+                    "a glyph for every character (see missing_glyph in the layout report)"
+                        .to_owned()
+                }
+                other => other.to_owned(),
+            }
+        })
+        .collect();
+
+    reasons.sort();
+    reasons.dedup();
+
+    format!("The document does not meet its conformance level: it needs {}", reasons.join(", "))
+}
+
 pub fn write(
-    title: Option<String>,
-    author: Option<String>,
+    info: Info,
+    structure: &[Option<Structure>],
     pages: &[LaidPage],
 ) -> Result<Vec<u8>, String> {
-    let mut document = PdfDocument::new();
+    let tagged = info.conformance.accessible;
+    let settings = SerializeSettings {
+        configuration: configuration(info.conformance)?,
+        enable_tagging: tagged,
+        ..SerializeSettings::default()
+    };
+    let mut document = PdfDocument::new_with(settings);
+    let mut tags = Tags {
+        content: HashMap::new(),
+        seen: HashSet::new(),
+        headings: HashMap::new(),
+        page_index: 0,
+        page_height: 0.0,
+    };
 
-    for page in pages {
+    for (index, page) in pages.iter().enumerate() {
         let settings = PageSettings::from_wh(page.width, page.height).ok_or("Invalid page size")?;
         let mut pdf_page = document.start_page_with(settings);
         let mut surface = pdf_page.surface();
 
-        paint_node(&mut surface, &page.node, 0.0, 0.0);
+        tags.page_index = index;
+        tags.page_height = page.height;
+        paint_node(&mut surface, &page.node, 0.0, 0.0, &mut tags, tagged);
         surface.finish();
         pdf_page.finish();
     }
 
+    if !tags.headings.is_empty() {
+        document.set_outline(outline(&tags.headings));
+    }
+
+    if tagged {
+        let mut tree = TagTree::new().with_lang(info.lang.clone());
+        let mut roots: Vec<u32> = pages.iter().map(|page| page.node.id).collect();
+
+        roots.dedup();
+
+        for root in roots {
+            for node in tag_nodes(root, structure, &mut tags) {
+                tree.push(node);
+            }
+        }
+
+        document.set_tag_tree(tree);
+    }
+
     let mut metadata = Metadata::new().producer(format!("Pressjet {}", env!("CARGO_PKG_VERSION")));
 
-    if let Some(title) = title {
+    if let Some(title) = info.title {
         metadata = metadata.title(title);
     }
 
-    if let Some(author) = author {
+    if let Some(author) = info.author {
         metadata = metadata.authors(vec![author]);
     }
 
+    if let Some(lang) = info.lang {
+        metadata = metadata.language(lang);
+    }
+
+    if let Some(moment) = info.created {
+        let date = DateTime::new(moment.year().clamp(0, 9999) as u16)
+            .month(u8::from(moment.month()))
+            .day(moment.day())
+            .hour(moment.hour())
+            .minute(moment.minute())
+            .second(moment.second())
+            .utc_offset_hour(0)
+            .utc_offset_minute(0);
+
+        metadata = metadata.creation_date(date);
+    }
+
     document.set_metadata(metadata);
-    document.finish().map_err(|_| "The PDF could not be written".to_string())
+    document.finish().map_err(refusal)
 }

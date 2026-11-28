@@ -9,8 +9,10 @@ For each document (notice, addendum, lease10, lease20, lease50) it writes:
 - `<name>.port.json`: PitaRent's own port to the native format for Pressjet 0.1.0-beta.1, node for
   node. It ties every heading to its whole first paragraph with `wrap: false`, the only tool that
   version had, and is kept to show what that costs.
-- `<name>.json`: the same lease written with the native format's pagination rules: headings kept
-  with the next lines, three-line orphans and widows, signature blocks kept together.
+- `<name>.json`: the same lease written with the native format's own rules: block flow with
+  collapsing margins, headings kept with the next lines, three-line orphans and widows, and the
+  logical structure (headings, lists, a table with header cells) as roles.
+- `<name>.standards.json`: the same, asking for PDF/A-2b and PDF/UA-1.
 """
 
 import html as markup
@@ -175,27 +177,41 @@ def port(d):
                keep(T(s["h2"], "Signatures"), sigs[0], sigs[1:]), dmg))
 
 
-def native(d):
-    """The lease with the format's own pagination rules, styled as PitaRent's CSS."""
+def native(d, standards=False):
+    """The lease with the format's own pagination rules and structure, styled as PitaRent's CSS.
+    With `standards`, the document also asks for PDF/A-2b and PDF/UA-1."""
     s = {**PORT, "page": {**PORT["page"], "display": "block", "orphans": 3, "widows": 3},
-         "table": {"marginVertical": 6}}
+         "table": {"marginVertical": 6}, "ul": {"marginBottom": 6}}
 
     def cell(c, bold):
-        return T({**s["td"], "fontWeight": 700} if bold else s["td"], c)
+        style = {**s["td"], "fontWeight": 700} if bold else s["td"]
+
+        return n("text", {"style": style, "role": "headerCell" if bold else "cell"}, c)
 
     def table(head, rows):
-        return V(s["table"], {}, V(s["tr"], {"fixed": True, "wrap": False}, [cell(c, True) for c in head]),
-                 [V(s["tr"], {"wrap": False}, [cell(c, False) for c in r]) for r in rows])
+        return V(s["table"], {"role": "table"},
+                 V(s["tr"], {"fixed": True, "wrap": False, "role": "row"}, [cell(c, True) for c in head]),
+                 [V(s["tr"], {"wrap": False, "role": "row"}, [cell(c, False) for c in r]) for r in rows])
 
     def sig(g, kind):
         role = [T({}, g["role"])] if kind == "sig" else []
         label = "Signature and date" if kind == "sig" else "Signature"
+        marker = n("text", {"style": s["mk"], "role": "artifact"}, f"[[{kind}:{g['key']}]]")
 
-        return V(s["sig"], {"wrap": False}, V(s["half"], {}, T({"fontWeight": 700}, g["name"]), role),
-                 V(s["half"], {}, V(s["line"], {}, T(s["mk"], f"[[{kind}:{g['key']}]]")), T({}, label)))
+        return V(s["sig"], {"wrap": False, "role": "section"},
+                 V(s["half"], {}, T({"fontWeight": 700}, g["name"]), role),
+                 V(s["half"], {}, V(s["line"], {}, marker), T({}, label)))
 
-    def heading(title):
-        return n("text", {"style": s["h2"], "keepWithNext": True}, title)
+    def heading(title, level=2, style=None):
+        return n("text", {"style": style or s["h2"], "keepWithNext": True, "role": "heading", "level": level}, title)
+
+    def bullets(items):
+        # CSS puts a list's marker outside a 40px (30 pt) indent.
+        item = lambda text: V({"flexDirection": "row"}, {"role": "listItem"},
+                              n("text", {"style": {"width": 30, "paddingRight": 8, "textAlign": "right"},
+                                         "role": "label"}, "•"),
+                              n("text", {"style": {"flex": 1}, "role": "listBody"}, text))
+        return V(s["ul"], {"role": "list"}, [item(x) for x in items])
 
     foot = port(d)["children"][0]["children"][:2]
     kt = V(s["kt"], {"wrap": False}, [T(s["ktc"], T({"fontWeight": 700}, a + ": "), b) for a, b in d["keyTerms"]])
@@ -204,7 +220,8 @@ def native(d):
     for c in d["clauses"]:
         body.append(heading(f"{c['n']}. {c['title']}"))
         body.extend(T(s["p"], p) for p in c["paras"])
-        body.extend(T(s["li"], f"• {x}") for x in c["list"] or [])
+        if c["list"]:
+            body.append(bullets(c["list"]))
 
     if d.get("schedule"):
         body += [heading("Rent schedule"), table(["Month", "Due", "Amount"], d["schedule"])]
@@ -212,13 +229,18 @@ def native(d):
     body += [heading("Signatures"), *[sig(g, "sig") for g in d["signers"]]]
 
     if d.get("damage"):
-        body.append(V({}, {"break": True}, T(s["h1"], "Attachment B · Move-in damage list"),
+        body.append(V({}, {"break": True}, heading("Attachment B · Move-in damage list", 1, s["h1"]),
                       T(s["sub"], f"KRS 383.580(2) · {d['property']}"),
                       table(["Item", "Estimated repair cost"], d["damage"]),
                       [sig(g, "dmg") for g in d["signers"][:3]]))
 
-    return n("document", {"title": d["title"]},
-             n("page", {"size": "LETTER", "style": s["page"]}, foot, T(s["h1"], d["title"]),
+    properties = {"title": d["title"], "lang": "en"}
+
+    if standards:
+        properties.update(conformance=["pdf-a-2b", "pdf-ua-1"], created="2026-11-01T09:00:00Z")
+
+    return n("document", properties,
+             n("page", {"size": "LETTER", "style": s["page"]}, foot, heading(d["title"], 1, s["h1"]),
                T(s["sub"], f"{d['id']} · version {d['version']}"), kt, body))
 
 
@@ -230,6 +252,8 @@ def main():
         (out / f"{name}.html").write_text(html(d), encoding="utf-8")
         (out / f"{name}.json").write_text(json.dumps({"version": 1, "layout": native(d)}, ensure_ascii=False),
                                           encoding="utf-8")
+        (out / f"{name}.standards.json").write_text(
+            json.dumps({"version": 1, "layout": native(d, True)}, ensure_ascii=False), encoding="utf-8")
         (out / f"{name}.port.json").write_text(json.dumps({"version": 1, "layout": port(d)}, ensure_ascii=False),
                                                encoding="utf-8")
 

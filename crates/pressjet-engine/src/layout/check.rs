@@ -335,6 +335,8 @@ fn keywords(key: &str) -> Option<&'static [&'static str]> {
 struct Lint<'a> {
     report: &'a mut Report,
     path: Vec<String>,
+    /// Whether the document asks for PDF/UA-1, whose requirements are checked as it is read.
+    accessible: bool,
 }
 
 impl Lint<'_> {
@@ -384,6 +386,44 @@ impl Lint<'_> {
         }
     }
 
+    /// What PDF/UA-1 needs from a node: a title and a language on the document, and alternative
+    /// text on every image and figure that is not decoration.
+    fn accessibility(&mut self, kind: Option<&str>, properties: Option<&Map<String, Value>>) {
+        let has = |key: &str| {
+            properties
+                .and_then(|properties| properties.get(key))
+                .and_then(Value::as_str)
+                .is_some_and(|text| !text.trim().is_empty())
+        };
+        let role = properties.and_then(|properties| properties.get("role")).and_then(Value::as_str);
+
+        match kind {
+            Some("document") => {
+                for (key, what) in [("title", "a title"), ("lang", "a language, such as \"en\"")] {
+                    if !has(key) {
+                        self.report.refuse(
+                            &self.at(&format!("/properties/{key}")),
+                            format!("pdf-ua-1 needs {what}"),
+                            format!("Set the document's {key}."),
+                        );
+                    }
+                }
+            }
+            Some("image" | "view" | "text")
+                if (kind == Some("image") || role == Some("figure"))
+                    && role != Some("artifact")
+                    && !has("alt") =>
+            {
+                self.report.refuse(
+                    &self.at("/properties/alt"),
+                    "pdf-ua-1 needs alternative text for every image and figure",
+                    "Describe it in alt, or give a purely decorative image role: \"artifact\".",
+                );
+            }
+            _ => {}
+        }
+    }
+
     fn node(&mut self, value: &Value, parent: Option<&str>, depth: usize) {
         let Some(node) = value.as_object() else {
             self.report.refuse(
@@ -416,6 +456,10 @@ impl Lint<'_> {
                 self.report.refuse(&self.at("/type"), message, kind_advice(kind));
             }
             _ => {}
+        }
+
+        if self.accessible {
+            self.accessibility(kind, node.get("properties").and_then(Value::as_object));
         }
 
         match node.get("properties").map(Value::as_object) {
@@ -1033,7 +1077,13 @@ fn check_with_fonts(layout: Option<&Value>, limits: &Limits) -> Vec<u8> {
         return report.finish(Vec::new());
     };
 
-    Lint { report: &mut report, path: Vec::new() }.node(root, None, 0);
+    let accessible = root.pointer("/properties/conformance").is_some_and(|value| match value {
+        Value::String(name) => name == "pdf-ua-1",
+        Value::Array(names) => names.iter().any(|name| name == "pdf-ua-1"),
+        _ => false,
+    });
+
+    Lint { report: &mut report, path: Vec::new(), accessible }.node(root, None, 0);
 
     if report.errors > 0 {
         return report.finish(Vec::new());
@@ -1157,6 +1207,26 @@ mod tests {
         assert!(fixes[2].contains("\"flexDirection\""));
         assert!(fixes[3].contains("Build tables from views"));
         assert!(fixes[4].contains("inside \"properties\""));
+    }
+
+    #[test]
+    fn pdf_ua_needs_a_title_a_language_and_alternative_text() {
+        let mut layout = document(vec![node("image", json!({ "src": "AAAA" }), vec![])]);
+
+        layout["properties"] = json!({ "conformance": "pdf-ua-1" });
+
+        let report = report(&layout);
+        let places: Vec<&str> = report["diagnostics"]
+            .as_array()
+            .expect("diagnostics")
+            .iter()
+            .map(|entry| entry["pointer"].as_str().expect("a pointer"))
+            .collect();
+
+        assert_eq!(
+            places,
+            ["/properties/title", "/properties/lang", "/children/0/children/0/properties/alt"]
+        );
     }
 
     #[test]

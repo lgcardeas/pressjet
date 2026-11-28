@@ -183,13 +183,120 @@ impl TextBlock {
 /// The properties a node of `kind` may carry, or `None` for a kind the format does not have.
 pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
     Some(match kind {
-        "document" => &["title", "author"],
+        "document" => &["title", "author", "lang", "created", "conformance"],
         "page" => &["size", "style"],
-        "view" => &["fixed", "wrap", "break", "style", "keepTogether", "keepWithNext"],
-        "text" => &["fixed", "wrap", "break", "style", "pageNumberText", "keepWithNext"],
-        "image" => &["fixed", "wrap", "break", "style", "src", "keepWithNext"],
+        "view" => &[
+            "fixed",
+            "wrap",
+            "break",
+            "style",
+            "keepTogether",
+            "keepWithNext",
+            "role",
+            "level",
+            "alt",
+        ],
+        "text" => &[
+            "fixed",
+            "wrap",
+            "break",
+            "style",
+            "pageNumberText",
+            "keepWithNext",
+            "role",
+            "level",
+            "alt",
+        ],
+        "image" => &["fixed", "wrap", "break", "style", "src", "keepWithNext", "role", "alt"],
         _ => return None,
     })
+}
+
+/// What a node is in the document's logical structure, for tagged PDF.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    Heading(u8),
+    Paragraph,
+    List,
+    ListItem,
+    Label,
+    ListBody,
+    Table,
+    TableHead,
+    TableBody,
+    Row,
+    HeaderCell,
+    Cell,
+    Figure,
+    Caption,
+    Section,
+    Quote,
+    /// Decoration with no meaning of its own: left out of the structure.
+    Artifact,
+}
+
+impl Role {
+    fn parse(name: &str, level: Option<u8>) -> Option<Role> {
+        Some(match name {
+            "heading" => Role::Heading(level.unwrap_or(1)),
+            "paragraph" => Role::Paragraph,
+            "list" => Role::List,
+            "listItem" => Role::ListItem,
+            "label" => Role::Label,
+            "listBody" => Role::ListBody,
+            "table" => Role::Table,
+            "tableHead" => Role::TableHead,
+            "tableBody" => Role::TableBody,
+            "row" => Role::Row,
+            "headerCell" => Role::HeaderCell,
+            "cell" => Role::Cell,
+            "figure" => Role::Figure,
+            "caption" => Role::Caption,
+            "section" => Role::Section,
+            "quote" => Role::Quote,
+            "artifact" => Role::Artifact,
+            _ => return None,
+        })
+    }
+}
+
+/// The roles a node may name.
+pub(crate) const ROLES: [&str; 17] = [
+    "heading",
+    "paragraph",
+    "list",
+    "listItem",
+    "label",
+    "listBody",
+    "table",
+    "tableHead",
+    "tableBody",
+    "row",
+    "headerCell",
+    "cell",
+    "figure",
+    "caption",
+    "section",
+    "quote",
+    "artifact",
+];
+
+/// One node of the logical structure, by node id: what the tag tree is built from after the
+/// pages are painted, since pagination divides nodes between pages.
+pub struct Structure {
+    pub kind: Kind,
+    pub role: Option<Role>,
+    pub alt: Option<String>,
+    pub children: Vec<u32>,
+}
+
+/// The standards a document is written to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Conformance {
+    /// PDF/A-2b: self-contained for archiving.
+    pub archival: bool,
+    /// PDF/UA-1: tagged for assistive technology.
+    pub accessible: bool,
 }
 
 #[derive(Clone)]
@@ -205,6 +312,8 @@ pub struct Node {
     pub keep_together: bool,
     /// No page break may fall between this node and the start of the next one in its column.
     pub keep_with_next: bool,
+    /// The node's place in the logical structure, when its request names one.
+    pub role: Option<Role>,
     pub page_break: bool,
     /// Set on a node that starts a page because of its `break`: its top margin is kept there, as
     /// CSS keeps the margins after a forced break and drops them after an unforced one.
@@ -284,7 +393,13 @@ impl Node {
 pub struct Document {
     pub title: Option<String>,
     pub author: Option<String>,
+    pub lang: Option<String>,
+    /// When the document was made, as the request states it; the engine reads no clock.
+    pub created: Option<time::OffsetDateTime>,
+    pub conformance: Conformance,
     pub pages: Vec<PageSource>,
+    /// The logical structure by node id, built only for a tagged document.
+    pub structure: Vec<Option<Structure>>,
 }
 
 pub struct PageSource {
@@ -320,6 +435,36 @@ fn style_problem(style: &Map<String, Value>) -> Option<(String, &'static str)> {
 
         (!valid).then(|| (key.clone(), "invalid style value"))
     })
+}
+
+fn record(structure: &mut Vec<Option<Structure>>, id: u32, entry: Structure) {
+    let index = id as usize;
+
+    if structure.len() <= index {
+        structure.resize_with(index + 1, || None);
+    }
+
+    structure[index] = Some(entry);
+}
+
+/// The standards a `conformance` value names: one name or a list of names.
+fn conformance(value: &Value) -> Option<Conformance> {
+    let names: Vec<&str> = match value {
+        Value::String(name) => vec![name.as_str()],
+        Value::Array(names) => names.iter().map(Value::as_str).collect::<Option<_>>()?,
+        _ => return None,
+    };
+    let mut result = Conformance::default();
+
+    for name in names {
+        match name {
+            "pdf-a-2b" => result.archival = true,
+            "pdf-ua-1" => result.accessible = true,
+            _ => return None,
+        }
+    }
+
+    Some(result)
 }
 
 /// A key the caller wrote, shortened so an error message stays small.
@@ -362,6 +507,8 @@ struct Builder<'a> {
     path: Vec<String>,
     /// The JSON Pointer of every node read so far, by node id, when a report will need them.
     pointers: Option<Vec<String>>,
+    /// The logical structure by node id, collected only for a tagged document.
+    structure: Option<Vec<Option<Structure>>>,
 }
 
 const INVALID: &str = "Invalid visual layout";
@@ -461,10 +608,59 @@ impl Builder<'_> {
             }
         }
 
-        for name in ["title", "author", "pageNumberText"] {
+        for name in ["title", "author", "pageNumberText", "alt", "created"] {
             if properties.get(name).is_some_and(|value| !value.is_string()) {
                 return Err(self.at("expected a string", &format!("/properties/{name}")));
             }
+        }
+
+        if properties.get("alt").and_then(Value::as_str).is_some_and(|alt| utf16_length(alt) > 2000)
+        {
+            return Err(self.at("alternative text is at most 2000 characters", "/properties/alt"));
+        }
+
+        if let Some(role) = properties.get("role")
+            && !role.as_str().is_some_and(|role| ROLES.contains(&role))
+        {
+            return Err(self.at("unknown role", "/properties/role"));
+        }
+
+        if let Some(level) = properties.get("level")
+            && !level.as_u64().is_some_and(|level| (1..=6).contains(&level))
+        {
+            return Err(self.at("a heading level is 1 to 6", "/properties/level"));
+        }
+
+        if let Some(lang) = properties.get("lang") {
+            let valid = lang.as_str().is_some_and(|lang| {
+                (2..=35).contains(&lang.len())
+                    && lang.split('-').all(|part| {
+                        !part.is_empty() && part.chars().all(|c| c.is_ascii_alphanumeric())
+                    })
+            });
+
+            if !valid {
+                return Err(
+                    self.at("lang is a language tag such as en or es-MX", "/properties/lang")
+                );
+            }
+        }
+
+        if properties
+            .get("created")
+            .and_then(Value::as_str)
+            .is_some_and(|text| crate::dates::parse(text).is_none())
+        {
+            return Err(self.at("created is an ISO 8601 date and time", "/properties/created"));
+        }
+
+        if let Some(value) = properties.get("conformance")
+            && conformance(value).is_none()
+        {
+            return Err(self.at(
+                "conformance is pdf-a-2b, pdf-ua-1 or a list of them",
+                "/properties/conformance",
+            ));
         }
 
         let known_size = properties
@@ -522,6 +718,11 @@ impl Builder<'_> {
         style.inherit(parent_style);
 
         let flag = |name: &str| properties.get(name).and_then(Value::as_bool);
+        let level = properties.get("level").and_then(Value::as_u64).map(|level| level as u8);
+        let role = properties
+            .get("role")
+            .and_then(Value::as_str)
+            .and_then(|name| Role::parse(name, level));
 
         let mut node = Node {
             id,
@@ -536,6 +737,7 @@ impl Builder<'_> {
             wrap: kind != "image" && flag("wrap").unwrap_or(true),
             keep_together: flag("keepTogether").unwrap_or(false),
             keep_with_next: flag("keepWithNext").unwrap_or(false),
+            role,
             page_break: flag("break").unwrap_or(false),
             forced_start: false,
             children: VecDeque::new(),
@@ -590,9 +792,37 @@ impl Builder<'_> {
 
                 out_of_flow_first(&mut node.children);
 
+                if let Some(structure) = self.structure.as_mut() {
+                    let mut children: Vec<&Node> = node.children.iter().collect();
+
+                    children.sort_by_key(|child| child.paint_index);
+
+                    let entry = Structure {
+                        kind: node.kind,
+                        role,
+                        alt: properties.get("alt").and_then(Value::as_str).map(str::to_owned),
+                        children: children.iter().map(|child| child.id).collect(),
+                    };
+
+                    record(structure, id, entry);
+                }
+
                 node.numbered = node.children.iter().any(|child| child.numbered);
                 node.window_end = node.children.len();
             }
+        }
+
+        if let Some(structure) = self.structure.as_mut()
+            && matches!(node.kind, Kind::Text | Kind::Image)
+        {
+            let entry = Structure {
+                kind: node.kind,
+                role,
+                alt: properties.get("alt").and_then(Value::as_str).map(str::to_owned),
+                children: Vec::new(),
+            };
+
+            record(structure, id, entry);
         }
 
         Ok(node)
@@ -705,9 +935,19 @@ fn build_with(
         pages: 0,
         path: Vec::new(),
         pointers: with_pointers.then(Vec::new),
+        structure: None,
     };
     let root = layout.ok_or_else(|| format!("{INVALID}: the request has no layout"))?;
     let (_, properties, children) = builder.inspect(root, None, 0)?;
+    let standards = properties.get("conformance").and_then(conformance).unwrap_or_default();
+
+    if standards.accessible {
+        builder.structure = Some(Vec::new());
+    }
+
+    if standards.archival && properties.get("created").is_none() {
+        return Err(builder.at("pdf-a-2b needs the document's created date", "/properties/created"));
+    }
     let text = |name: &str| properties.get(name).and_then(Value::as_str).map(str::to_owned);
     let mut pages = Vec::new();
 
@@ -735,7 +975,15 @@ fn build_with(
         return Err(format!("{INVALID}: a document needs at least one page"));
     }
 
-    let document = Document { title: text("title"), author: text("author"), pages };
+    let document = Document {
+        title: text("title"),
+        author: text("author"),
+        lang: text("lang"),
+        created: text("created").as_deref().and_then(crate::dates::parse),
+        conformance: standards,
+        pages,
+        structure: builder.structure.take().unwrap_or_default(),
+    };
 
     Ok((document, builder.pointers.unwrap_or_default()))
 }

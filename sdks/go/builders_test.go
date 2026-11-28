@@ -25,8 +25,8 @@ func TestUnsetPropertiesAreOmittedAndFalseIsSent(t *testing.T) {
 	assertJSONString(t, pressjet.View(pressjet.ViewProps{}),
 		`{"type":"view","properties":{},"children":[]}`)
 	assertJSONString(t, pressjet.View(pressjet.ViewProps{
-		Wrap: new(false), Fixed: new(false), Break: new(false),
-	}), `{"type":"view","properties":{"wrap":false,"fixed":false,"break":false},"children":[]}`)
+		Wrap: new(false), Fixed: new(false), Break: new(false), KeepTogether: new(true),
+	}), `{"type":"view","properties":{"wrap":false,"fixed":false,"break":false,"keepTogether":true},"children":[]}`)
 	assertJSONString(t, pressjet.Page(pressjet.PageProps{}),
 		`{"type":"page","properties":{},"children":[]}`)
 }

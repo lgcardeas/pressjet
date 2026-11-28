@@ -47,7 +47,7 @@ empty. Unknown keys are refused, never ignored.
 | --- | --- | --- |
 | `document` | `title`, `author` | `page` |
 | `page` | `size` (`LETTER` default, `A4`, `LEGAL`, `A5`; portrait only), `style` | `view`, `text`, `image` |
-| `view` | `style`, `fixed`, `wrap`, `break` | `view`, `text`, `image` |
+| `view` | `style`, `fixed`, `wrap`, `break`, `keepTogether` | `view`, `text`, `image` |
 | `text` | `style`, `fixed`, `wrap`, `break`, `pageNumberText` | strings and nested `text` (spans) |
 | `image` | `src` (a PNG or JPEG file path, or base64), `style`, `fixed`, `break` | none |
 
@@ -78,6 +78,10 @@ padding. Use the page's `padding` as the margins.
 - `"break": true` starts the node on a new page.
 - `"wrap": false` keeps a node whole: it moves to the next page instead of splitting. Put a
   heading and the block it introduces in one `view` with `wrap: false`.
+- Set `"keepTogether": true` on a signature section to move it whole when it fits on a fresh
+  page. Taller sections flow across pages. Use `"wrap": false` on each signer. An empty view
+  with `height: 52` and `borderBottomWidth: 0.75` draws a signature line. Use `borderWidth`
+  for a framed field, with equal width and height for a square.
 - `"fixed": true` repeats a node on every page its parent spans. A fixed first row of a table is
   a header that repeats. A fixed node with `position: "absolute"` is a page header or footer.
 - `"pageNumberText": "Page {pageNumber} of {totalPages}"` on a `text` node prints page numbers.

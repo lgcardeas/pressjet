@@ -221,7 +221,7 @@ fn style_advice(key: &str) -> String {
         "boxShadow" | "transform" | "aspectRatio" | "filter" | "backgroundImage" => {
             "The format has no such style. Remove it."
         }
-        "fixed" | "wrap" | "break" | "pageNumberText" | "src" => {
+        "fixed" | "wrap" | "break" | "keepTogether" | "pageNumberText" | "src" => {
             "It is a property, not a style: move it out of \"style\", beside it in \"properties\"."
         }
         "size" | "orientation" => {
@@ -275,8 +275,8 @@ fn kind_advice(kind: &str) -> String {
 /// What to do with a key written beside `type`, `properties` and `children`.
 fn node_key_advice(key: &str) -> String {
     let known = match key {
-        "style" | "fixed" | "wrap" | "break" | "src" | "size" | "title" | "author"
-        | "pageNumberText" => "Move it inside \"properties\".",
+        "style" | "fixed" | "wrap" | "break" | "keepTogether" | "src" | "size" | "title"
+        | "author" | "pageNumberText" => "Move it inside \"properties\".",
         "props" | "attributes" | "attrs" | "property" => "Rename it to \"properties\".",
         "content" | "text" | "value" | "child" | "items" => "Put it in the \"children\" array.",
         "kind" | "name" | "tag" | "node" => "Rename it to \"type\".",

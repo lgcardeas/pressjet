@@ -23,7 +23,7 @@ const BOX_KEYS = ["style", "wrap", "break", "fixed"];
 const PROPERTIES: Record<Kind, readonly string[]> = {
   document: ["title", "author"],
   page: ["size", "style"],
-  view: BOX_KEYS,
+  view: [...BOX_KEYS, "keepTogether"],
   text: [...BOX_KEYS, "pageNumberText"],
   image: [...BOX_KEYS, "src"],
 };
@@ -171,7 +171,7 @@ function readProperties(
         units += name.length + String(scalar).length;
       }
       props.style = style;
-    } else if (key === "fixed" || key === "wrap" || key === "break") {
+    } else if (key === "fixed" || key === "wrap" || key === "break" || key === "keepTogether") {
       if (typeof value !== "boolean") fail(path, `${key} must be a boolean`);
       props[key] = value;
     } else if (key === "src" && Array.isArray(value)) {

@@ -88,6 +88,7 @@ def view(
     fixed: bool | None = None,
     wrap: bool | None = None,
     break_: bool | None = None,
+    keep_together: bool | None = None,
 ) -> ViewNode:
     """A flexbox container, like a ``div``.
 
@@ -95,6 +96,8 @@ def view(
     ``break_=True`` starts it on a new page (``break`` is a Python keyword).
     """
     properties: ViewProperties = {}
+    if keep_together is not None:
+        properties["keepTogether"] = keep_together
     _set_block_properties(properties, style, fixed, wrap, break_)
     return {"type": "view", "properties": properties, "children": _blocks(children, "view")}
 

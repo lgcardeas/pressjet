@@ -98,7 +98,7 @@ their `data:image/png;base64,` URLs into bytes.
 ```text
 document({ title?, author? }, ...pages)
 page({ size?, style? }, ...children)
-view({ style?, fixed?, wrap?, break? }, ...children)
+view({ style?, fixed?, wrap?, break?, keepTogether? }, ...children)
 text({ style?, fixed?, wrap?, break? }, ...children)   children: strings, numbers, text, image
 image({ src, style?, fixed?, wrap?, break? })           src: bytes, base64 or a data: URL
 pageNumber(template = "{pageNumber} / {totalPages}", { style?, fixed = true })  a text node

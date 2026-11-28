@@ -47,7 +47,7 @@ use function Pressjet\{document, page, view, text, image, pageNumber};
 | --- | --- | --- |
 | `document(array $properties, ...$pages)` | `title`, `author` | pages |
 | `page(array $properties, ...$children)` | `size` (`LETTER`, `A4`, `LEGAL`, `A5`), `style` | views, text, images |
-| `view(array $properties, ...$children)` | `style`, `fixed`, `wrap`, `break` | views, text, images |
+| `view(array $properties, ...$children)` | `style`, `fixed`, `wrap`, `break`, `keepTogether` | views, text, images |
 | `text(array $properties, ...$children)` | `style`, `fixed`, `wrap`, `break`, `pageNumberText` | strings, numbers, text, images |
 | `image(src: ..., bytes: ..., style: ..., fixed: ..., wrap: ..., break: ...)` | named arguments | none |
 | `pageNumber(string $template = '{pageNumber} / {totalPages}', style: ..., fixed: true)` | named arguments | none |

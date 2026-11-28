@@ -30,7 +30,7 @@ names it and its place (`invalid_document`, see [errors](errors.md)). Nothing is
 | --- | --- | --- |
 | `document` | `title`, `author` (PDF metadata) | one or more `page` |
 | `page` | `size`, `style` | `view`, `text`, `image` |
-| `view` | `style`, `fixed`, `wrap`, `break` | `view`, `text`, `image` |
+| `view` | `style`, `fixed`, `wrap`, `break`, `keepTogether` | `view`, `text`, `image` |
 | `text` | `style`, `fixed`, `wrap`, `break`, `pageNumberText` | strings, `text`, `image` |
 | `image` | `src` (required), `style`, `fixed`, `wrap`, `break` | none |
 
@@ -49,11 +49,30 @@ names it and its place (`invalid_document`, see [errors](errors.md)). Nothing is
   Usually combined with `position: "absolute"`.
 - **`wrap: false`** keeps a node whole: if it does not fit in the rest of the page, it moves to the
   next. Images never split.
+- **`keepTogether: true`** on a wrapping view moves it as a group when it fits on a fresh page.
+  A taller group paginates through its children. Use it on a signature section and set
+  `wrap: false` on each signer to keep the writing area with its label.
 - **`break: true`** starts the node on a new page.
 - **`pageNumberText`** on a `text` node replaces its children with the template, filling in
   `{pageNumber}` and `{totalPages}`: `"Page {pageNumber} of {totalPages}"`.
 - A row whose cells would be torn apart by a page break moves whole to the next page when it fits
   there.
+
+## Signature fields and draft copies
+
+Use an empty view for the writing area, followed by the signer's name. Apply the border only to
+the writing area. These styles use points and reserve space for handwriting.
+
+| Appearance | Writing area style |
+| --- | --- |
+| Line | `{"width":240,"height":52,"borderBottomWidth":0.75}` |
+| Framed box | `{"width":240,"height":52,"borderWidth":0.75}` |
+| Square | `{"width":84,"height":84,"borderWidth":0.75}` |
+
+For a draft, place a fixed, absolutely positioned text or image first among the page's children
+so the body paints over it. The [Python example](../sdks/python/examples/signatures.py) offers
+a horizontal text watermark and an embedded transparent PNG for the diagonal version. Both
+repeat on every sheet generated from that page template.
 
 ## Styles
 

@@ -194,12 +194,18 @@ fn should_break(
         || (!should_split && end_of_presence > height && page_has_flow)
 }
 
-fn plan_split(child: &Node, height: f32, content_area: f32) -> Cut {
+fn plan_split(child: &Node, height: f32, content_area: f32, preceding_flow: bool) -> Cut {
     match child.kind {
         Kind::Text => Cut::Text { kept: line_break(child, height) },
         _ => {
             let available = height - child.frame.top;
-            let plan = plan_cut(available, content_area, &child.children, child.window_end);
+            let plan = plan_cut(
+                available,
+                content_area,
+                &child.children,
+                child.window_end,
+                preceding_flow,
+            );
 
             Cut::View { available, plan }
         }
@@ -209,7 +215,13 @@ fn plan_split(child: &Node, height: f32, content_area: f32) -> Cut {
 /// Decides how `height` points of a list of children divide between this page and the next.
 /// Children from `window_end` on were left out of the last pass: they start well below the cut,
 /// so they move on untouched and reach further than anything the cut compares them with.
-fn plan_cut(height: f32, content_area: f32, nodes: &VecDeque<Node>, window_end: usize) -> Plan {
+fn plan_cut(
+    height: f32,
+    content_area: f32,
+    nodes: &VecDeque<Node>,
+    window_end: usize,
+    preceding_flow: bool,
+) -> Plan {
     let end = window_end.min(nodes.len());
     let mut plan = Plan::default();
 
@@ -278,7 +290,13 @@ fn plan_cut(height: f32, content_area: f32, nodes: &VecDeque<Node>, window_end: 
         }
 
         if height + SAFETY_THRESHOLD < top + node_height {
-            let cut = plan_split(child, height, content_area);
+            let can_move = preceding_flow || page_has_flow;
+            if child.keep_together && node_height <= content_area + SAFETY_THRESHOLD && can_move {
+                plan.fates.push(Fate::MovesOn { rearmed: false });
+                plan.repeated_after = repeated_from(index + 1);
+                return plan;
+            }
+            let cut = plan_split(child, height, content_area, can_move);
 
             let emptied = !child.children.is_empty()
                 && matches!(&cut, Cut::View { plan, .. } if plan.keeps_nothing());
@@ -290,11 +308,8 @@ fn plan_cut(height: f32, content_area: f32, nodes: &VecDeque<Node>, window_end: 
                 // A node that would leave nothing of itself here stays and overflows when nothing
                 // else flows on this page: moving it on would give the same page again, because
                 // the repeated nodes come along.
-                let fate = if !page_has_flow && !torn {
-                    Fate::Stays
-                } else {
-                    Fate::MovesOn { rearmed: false }
-                };
+                let fate =
+                    if !can_move && !torn { Fate::Stays } else { Fate::MovesOn { rearmed: false } };
 
                 plan.fates.push(fate);
                 plan.repeated_after = repeated_from(index + 1);
@@ -461,7 +476,7 @@ pub(crate) fn paginate_with(
         let wrap_area = height - padding_bottom;
         let content_area = height - padding_bottom - padding_top;
         let children = std::mem::take(&mut page.children);
-        let plan = plan_cut(wrap_area, content_area, &children, page.window_end);
+        let plan = plan_cut(wrap_area, content_area, &children, page.window_end, false);
         let (staying, moving) = apply_plan(children, plan);
         let mut current = page.clone();
 
@@ -535,6 +550,44 @@ mod tests {
 
     fn filler(height: f32) -> Value {
         node("view", json!({ "style": { "height": height } }), vec![])
+    }
+
+    #[test]
+    fn signature_section_moves_together_only_when_it_fits_a_page() {
+        let signer = |name: &str| {
+            node("view", json!({ "wrap": false, "style": { "height": 100 } }), vec![text(name)])
+        };
+        let group = |count: usize| {
+            node(
+                "view",
+                json!({ "keepTogether": true }),
+                (0..count).map(|i| signer(&format!("Signer {i}"))).collect(),
+            )
+        };
+
+        // Exactly enough room, one point short, and a group inside two plain wrappers.
+        assert_eq!(pages(vec![filler(428.0), group(3)]).len(), 1);
+        let wrap = |child| node("view", json!({}), vec![child]);
+        let moved = pages(vec![filler(429.0), wrap(wrap(group(3)))]);
+        assert_eq!(moved.len(), 2);
+        assert_eq!(moved[0].node.children.len(), 1);
+        assert_eq!(moved[1].node.children[0].children[0].children[0].children.len(), 3);
+
+        // An oversized roster fills the remaining room, then continues in signer order.
+        let spread = pages(vec![filler(128.0), group(9)]);
+        assert_eq!(spread.len(), 2);
+        let names = |page: &LaidPage| {
+            page.node
+                .children
+                .back()
+                .expect("section")
+                .children
+                .iter()
+                .map(|signer| signer.children[0].text.as_ref().expect("name").spans[0].text.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names(&spread[0]), (0..6).map(|i| format!("Signer {i}")).collect::<Vec<_>>());
+        assert_eq!(names(&spread[1]), ["Signer 6", "Signer 7", "Signer 8"]);
     }
 
     /// Everything a page shows: every node's kind and box, and every line's place and text.

@@ -22,6 +22,7 @@ export {
   type PageNumberOptions,
   type PageOptions,
   type TextChild,
+  type ViewOptions,
 } from "./builders.js";
 export {
   DEFAULT_BASE_URL,

@@ -179,6 +179,12 @@ export interface BoxProperties {
   style?: Style;
 }
 
+/** Properties of a {@link ViewNode}. */
+export interface ViewProperties extends BoxProperties {
+  /** Move the view together when it fits on a page. Taller views may split. */
+  keepTogether?: boolean;
+}
+
 /** Properties of a {@link TextNode}. */
 export interface TextProperties extends BoxProperties {
   /** Replaces the children with this template; `{pageNumber}` and `{totalPages}` are filled in. */
@@ -216,7 +222,7 @@ export interface ViewNode {
   /** The node kind. */
   type: "view";
   /** Layout and pagination properties. */
-  properties: BoxProperties;
+  properties: ViewProperties;
   /** The view content. */
   children: BlockNode[];
 }

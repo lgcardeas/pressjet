@@ -53,6 +53,11 @@ final class BuildersTest extends TestCase
         self::assertContainsOnlyInstancesOf(Node::class, $children);
     }
 
+    public function testViewAcceptsKeepTogether(): void
+    {
+        self::assertSame(['keepTogether' => true], view(['keepTogether' => true])->properties);
+    }
+
     public function testUnsetPropertiesAreOmitted(): void
     {
         $node = view(['fixed' => null, 'wrap' => false, 'style' => ['flex' => 1], 'break' => null]);

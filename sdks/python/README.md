@@ -42,6 +42,16 @@ with open("invoice.pdf", "wb") as file:
 
 `examples/invoice.py` is a complete example.
 
+The [signature example](examples/signatures.py) builds a section you can append to a contract.
+Choose `line` (default), `box` or `square` ([PDF sample](examples/signature-styles.pdf)).
+To mix appearances, pass individual
+`signature_field(name, appearance)` values to `signature_section`. With the matching CLI on
+your path, this command generates a two-signer sheet with the optional diagonal draft stamp.
+
+```sh
+python examples/signatures.py --style box --watermark diagonal "Ana López" "Priya Shah" | pressjet render - -o signatures.pdf
+```
+
 ## Builders
 
 ```python
@@ -52,7 +62,7 @@ from pressjet import document, page, view, text, image, page_number
 | --- | --- | --- |
 | `document(*pages, title=None, author=None)` | pages | |
 | `page(*children, size=None, style=None)` | views, text, images | `size`: `"LETTER"`, `"A4"`, `"LEGAL"`, `"A5"` |
-| `view(*children, style=None, fixed=None, wrap=None, break_=None)` | views, text, images | |
+| `view(*children, style=None, fixed=None, wrap=None, break_=None, keep_together=None)` | views, text, images | |
 | `text(*children, style=None, fixed=None, wrap=None, break_=None)` | strings, numbers, text, images | |
 | `image(src, style=None, fixed=None, wrap=None, break_=None)` | none | `src`: bytes, base64 or a `data:` URL |
 | `page_number(template="{pageNumber} / {totalPages}", style=None, fixed=True)` | none | |

@@ -62,7 +62,7 @@ Byte inputs are base64-encoded for you. `RasterOptions` may be `nil` to use the 
 ```text
 Document(DocumentProps{Title, Author}, pages...)
 Page(PageProps{Size, Style}, children...)
-View(ViewProps{Style, Fixed, Wrap, Break}, children...)
+View(ViewProps{Style, Fixed, Wrap, Break, KeepTogether}, children...)
 Text(TextProps{Style, Fixed, Wrap, Break}, children...)   strings, numbers, text and image nodes
 Image(ImageProps{Src, Style, Fixed, Wrap, Break})         Src: []byte, base64 string or data: URL
 PageNumber(template, PageNumberProps{Style, Fixed})        "" means "{pageNumber} / {totalPages}"; fixed by default

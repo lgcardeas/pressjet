@@ -58,6 +58,8 @@ type Properties struct {
 	Wrap *bool `json:"wrap,omitempty"`
 	// Break starts the node on a new page.
 	Break *bool `json:"break,omitempty"`
+	// KeepTogether moves a view whole when it fits on a page. Taller views can split.
+	KeepTogether *bool `json:"keepTogether,omitempty"`
 	// PageNumberText replaces a text node's children; {pageNumber} and {totalPages} are filled in.
 	PageNumberText string `json:"pageNumberText,omitempty"`
 	// Src is an image's PNG or JPEG bytes as base64, or a data: URL.
@@ -87,10 +89,11 @@ type PageProps struct {
 
 // ViewProps are the properties of [View]. Use [Bool] for Fixed, Wrap and Break.
 type ViewProps struct {
-	Style *Style
-	Fixed *bool
-	Wrap  *bool
-	Break *bool
+	Style        *Style
+	Fixed        *bool
+	Wrap         *bool
+	Break        *bool
+	KeepTogether *bool
 }
 
 // TextProps are the properties of [Text]. Use [Bool] for Fixed, Wrap and Break.
@@ -144,6 +147,7 @@ func View(props ViewProps, nodes ...any) *Node {
 		Type: NodeView,
 		Properties: Properties{
 			Style: props.Style, Fixed: props.Fixed, Wrap: props.Wrap, Break: props.Break,
+			KeepTogether: props.KeepTogether,
 		},
 		Children: children(nodes),
 	}

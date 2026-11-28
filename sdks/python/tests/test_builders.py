@@ -49,6 +49,10 @@ def test_image_passes_strings_through_and_encodes_bytes() -> None:
     assert image(bytearray(b"\xff"), wrap=False)["properties"] == {"src": "/w==", "wrap": False}
 
 
+def test_view_can_keep_a_section_together() -> None:
+    assert view(keep_together=True)["properties"] == {"keepTogether": True}
+
+
 def test_break_is_the_schema_key() -> None:
     assert text("x", break_=True)["properties"] == {"break": True}
 

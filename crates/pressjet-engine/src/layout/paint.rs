@@ -274,6 +274,34 @@ fn paint_borders(surface: &mut Surface, node: &Node, bounds: Bounds) {
 
     let style = &node.style;
     let radii = corner_radii(node, bounds);
+    // Paint straight horizontal rules at their actual size. A full-box clip with
+    // coincident inner and outer edges can leave hairlines on the three unused sides.
+    if widths[LEFT] == 0.0
+        && widths[RIGHT] == 0.0
+        && radii == [0.0; 4]
+        && widths[TOP] + widths[BOTTOM] <= bounds.height
+        && [TOP, BOTTOM]
+            .iter()
+            .all(|&side| widths[side] == 0.0 || style.border_style[side] == BorderStyle::Solid)
+    {
+        surface.set_stroke(None);
+        for side in [TOP, BOTTOM] {
+            let height = widths[side];
+            if height > 0.0 {
+                let y = if side == TOP { bounds.y } else { bounds.y + bounds.height - height };
+                let x = bounds.x;
+                let right = x + bounds.width;
+                if let Some(path) =
+                    polygon(&[(x, y), (right, y), (right, y + height), (x, y + height)])
+                {
+                    let color = style.border_color[side];
+                    surface.set_fill(Some(fill(color, paint_opacity(color, node))));
+                    surface.draw_path(&path);
+                }
+            }
+        }
+        return;
+    }
     let Some(ring) = border_ring(bounds, radii, widths) else { return };
 
     let uniform = widths.iter().all(|width| *width > 0.0)

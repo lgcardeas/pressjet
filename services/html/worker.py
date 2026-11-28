@@ -31,7 +31,9 @@ FIELDS = {
     "profile",
     "fontFamily",
     "omitImages",
+    "engine",
 }
+PROFILES = {"standard": None, "pdf-ua-1": "pdf/ua-1", "pdf-a-2b": "pdf/a-2b"}
 
 
 class BadRequest(ValueError):
@@ -107,7 +109,8 @@ def render(data, limits, families, html_limit, *, use_native_rows=True):
         or not all(isinstance(v, str) for v in raw.values())
         or not isinstance(omit, list)
         or not all(isinstance(url, str) for url in omit)
-        or profile not in ("standard", "pdf-ua-1")
+        or profile not in PROFILES
+        or req.get("engine", "reference") != "reference"
         or ("fontFamily" in req and not isinstance(font, str))
     ):
         raise BadRequest()
@@ -182,7 +185,7 @@ def render(data, limits, families, html_limit, *, use_native_rows=True):
     with css_diagnostics(assets.omissions, decorative):
         layout.write_pdf(
             output,
-            pdf_variant="pdf/ua-1" if profile == "pdf-ua-1" else None,
+            pdf_variant=PROFILES[profile],
             finisher=finish_tables if profile == "pdf-ua-1" else None,
         )
     return 4, output.getvalue()
@@ -221,18 +224,23 @@ class Handler(socketserver.StreamRequestHandler):
         except BadRequest:
             self.wfile.write(b"\x01")
         except (Limit, MemoryError):
-            self.wfile.write(b"\x03")
+            self.refuse(3, "a budget of the HTML service was exceeded")
         except ProfileError as error:
-            self.wfile.write(
-                b"\x03"
-                if "budget" in str(error) or "too large" in str(error)
-                else b"\x02"
-            )
+            limit = "budget" in str(error) or "too large" in str(error)
+            self.refuse(3 if limit else 2, str(error))
         except (ValueError, OSError, RecursionError):
-            self.wfile.write(b"\x02")
+            self.refuse(2, "the print layout could not read the document")
         else:
             self.wfile.write(struct.pack("!BI", code, len(result)))
             self.wfile.write(result)
+
+
+    def refuse(self, status, reason):
+        """A refusal and why, so the caller can fix everything at once. Reasons name CSS
+        places, elements, properties and fonts, never document text."""
+        message = reason.encode("utf-8", errors="replace")[:4000]
+        self.wfile.write(struct.pack("!BI", status, len(message)))
+        self.wfile.write(message)
 
 
 class Server(socketserver.ForkingMixIn, socketserver.UnixStreamServer):
@@ -270,8 +278,12 @@ def serve(path):
         server.use_native_rows = native_rows == "1"
         server.families = catalog()
         server.html_limit = int(os.getenv("PRESSJET_HTML_MAX_BYTES", "16384"))
-        if not 16384 <= server.html_limit <= 262144:
+        if not 16384 <= server.html_limit <= 4 * MIB:
             raise ValueError("invalid PRESSJET_HTML_MAX_BYTES")
+        concurrency = int(os.getenv("PRESSJET_HTML_CONCURRENCY", "2"))
+        if not 1 <= concurrency <= 64:
+            raise ValueError("invalid PRESSJET_HTML_CONCURRENCY")
+        server.max_children = concurrency
         server.serve_forever()
 
 

@@ -13,6 +13,7 @@ mod build;
 mod css;
 mod diagnostics;
 mod dom;
+mod selectors;
 
 use std::collections::HashMap;
 
@@ -93,11 +94,11 @@ pub fn compile(request: &Map<String, Value>, families: &[String]) -> Result<Comp
         });
 
     for name in omitted {
-        // A 1 by 1 transparent PNG stands in for an image the caller chose to leave out.
-        images.insert(name, "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==".into());
+        // An image the caller chose to leave out is not drawn.
+        images.insert(name, String::new());
     }
 
-    let elements = dom::parse(html);
+    let mut elements = dom::parse(html);
     let mut author_text = Vec::new();
 
     for element in &elements {
@@ -140,7 +141,17 @@ pub fn compile(request: &Map<String, Value>, families: &[String]) -> Result<Comp
 
     let splits: Vec<css::Split> =
         author_text.iter().map(|text| css::split(text, &mut diagnostics)).collect();
+    let mut nths = Vec::new();
+    let rewritten: Vec<selectors::Rewritten> = splits
+        .iter()
+        .map(|split| selectors::rewrite(&split.rules, &mut nths, &mut diagnostics))
+        .collect();
+
+    selectors::mark(&mut elements, &nths);
+
     let mut declared: Vec<HashMap<String, Declared>> = vec![HashMap::new(); elements.len()];
+    let mut before: Vec<HashMap<String, Declared>> = vec![HashMap::new(); elements.len()];
+    let mut after: Vec<HashMap<String, Declared>> = vec![HashMap::new(); elements.len()];
     let mut order = 0;
     let user_agent = StyleSheet::parse(css::USER_AGENT);
 
@@ -154,9 +165,25 @@ pub fn compile(request: &Map<String, Value>, families: &[String]) -> Result<Comp
             .or_insert(Declared { value: family.to_owned(), rank: (false, 0, [0, 0, 0], 0) });
     }
 
-    for split in &splits {
-        css::cascade(&StyleSheet::parse(&split.rules), 1, &elements, &mut declared, &mut order);
+    for sheet in &rewritten {
+        css::cascade(&StyleSheet::parse(&sheet.element), 1, &elements, &mut declared, &mut order);
+        css::cascade(&StyleSheet::parse(&sheet.before), 1, &elements, &mut before, &mut order);
+        css::cascade(&StyleSheet::parse(&sheet.after), 1, &elements, &mut after, &mut order);
     }
+
+    let generated = |declared: &[HashMap<String, Declared>]| -> Vec<Option<String>> {
+        declared
+            .iter()
+            .zip(&elements)
+            .map(|(declared, element)| {
+                declared
+                    .get("content")
+                    .and_then(|content| build::generated(&content.value, element))
+            })
+            .collect()
+    };
+    let before = generated(&before);
+    let after = generated(&after);
 
     for (index, element) in elements.iter().enumerate() {
         if let Some(style) = element.attribute("style") {
@@ -194,6 +221,15 @@ pub fn compile(request: &Map<String, Value>, families: &[String]) -> Result<Comp
     let page = page_box(&pages, root_size, &mut diagnostics);
     let body = elements.iter().position(|element| element.name == "body");
     let html_index = elements.iter().position(|element| element.name == "html");
+    let running: HashMap<String, usize> = computed
+        .iter()
+        .enumerate()
+        .filter_map(|(index, style)| {
+            let name = style.get("position")?.strip_prefix("running(")?.strip_suffix(')')?.trim();
+
+            Some((name.to_owned(), index))
+        })
+        .collect();
     let mut context = Context {
         elements: &elements,
         computed: &computed,
@@ -201,8 +237,11 @@ pub fn compile(request: &Map<String, Value>, families: &[String]) -> Result<Comp
         diagnostics: &mut diagnostics,
         root_size,
         families: &known,
+        before: &before,
+        after: &after,
+        running: &running,
     };
-    let mut children = margin_boxes(&pages, &page, root_size, &computed, html_index);
+    let mut children = margin_boxes(&pages, &page, root_size, &computed, html_index, &mut context);
 
     if let Some(body) = body
         && let Some(content) = context.block(body)
@@ -482,6 +521,7 @@ fn margin_boxes(
     root_size: f32,
     computed: &[Computed],
     root: Option<usize>,
+    context: &mut Context<'_>,
 ) -> Vec<Value> {
     let mut boxes = Vec::new();
     let [top, right, bottom, left] = page.margins;
@@ -491,9 +531,16 @@ fn margin_boxes(
             let Some((_, content)) = declarations.iter().find(|(key, _)| key == "content") else {
                 continue;
             };
+            // A running element (CSS Paged Media) is placed in the box as it is styled.
+            let running = content
+                .trim()
+                .strip_prefix("element(")
+                .and_then(|rest| rest.split(')').next())
+                .and_then(|name| context.running.get(name.trim()).copied())
+                .and_then(|index| context.running_block(index));
             let (text, counted) = content_text(content);
 
-            if text.is_empty() {
+            if text.is_empty() && running.is_none() {
                 continue;
             }
 
@@ -571,7 +618,19 @@ fn margin_boxes(
             }
 
             let children = if counted { Vec::new() } else { vec![json!(text)] };
-            let label = json!({ "type": "text", "properties": properties, "children": children });
+            let label = match running {
+                Some(mut block) => {
+                    if let Some(object) = block["properties"]["style"].as_object_mut()
+                        && !object.contains_key("textAlign")
+                        && let Some(align) = properties["style"].get("textAlign")
+                    {
+                        object.insert("textAlign".into(), align.clone());
+                    }
+
+                    block
+                }
+                None => json!({ "type": "text", "properties": properties, "children": children }),
+            };
 
             boxes.push(json!({
                 "type": "view",
@@ -780,5 +839,40 @@ mod tests {
         let (_, codes) = compiled("<p style=\"font-family: Brand, sans-serif\">x</p>");
 
         assert!(codes.iter().any(|code| code.starts_with("font_substituted")));
+    }
+
+    #[test]
+    fn structural_selectors_generated_counters_and_running_footers() {
+        let (body, codes) = compiled(
+            "<style>
+               td:last-child, li:nth-child(2n) { text-align: right }
+               .pages::after { content: 'Page ' counter(page) ' of ' counter(pages) }
+               .foot { position: running(foot) }
+               @page { @bottom-left { content: element(foot) } }
+               a:hover { color: red } p:not(.x) { color: blue }
+             </style>
+             <div class='foot'>Footer text</div>
+             <table><tr><td>a</td><td>b</td></tr></table>
+             <ul><li>one</li><li>two</li></ul>
+             <p class='pages'></p>
+             <p>Thanks <img src='data:image/png;base64,iVBORw0KGgo=' alt='heart'> again</p>",
+        );
+        let right = all(&body, &|node| node["properties"]["style"]["textAlign"] == "right");
+        let counters = all(&body, &|node| {
+            node["properties"]["pageNumberText"] == "Page {pageNumber} of {totalPages}"
+        });
+        let footer = all(&body, &|node| {
+            node["properties"]["fixed"] == true && node.to_string().contains("Footer text")
+        });
+        let inline = all(&body, &|node| {
+            node["properties"]["style"]["flexDirection"] == "row"
+                && node["children"].as_array().is_some_and(|children| children.len() == 3)
+        });
+
+        assert!(right.len() >= 2, "{right:?}");
+        assert_eq!(counters.len(), 1);
+        assert_eq!(footer.len(), 1);
+        assert_eq!(inline.len(), 1);
+        assert!(codes.iter().any(|code| code.contains("p:not(.x)")));
     }
 }

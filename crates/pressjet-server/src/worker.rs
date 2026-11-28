@@ -90,8 +90,14 @@ pub fn run_job(
             codes.sort_unstable();
             codes.dedup();
 
+            let kind = if codes.contains(&"invalid_request") {
+                ErrorKind::Request
+            } else {
+                ErrorKind::Document
+            };
+
             Err(refusal(
-                ErrorKind::Document,
+                kind,
                 &format!(
                     "The HTML cannot be rendered ({}); POST it to /v1/check for the details",
                     codes.join(", ")

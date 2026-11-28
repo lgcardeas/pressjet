@@ -402,12 +402,22 @@ impl App {
             return Err(Failure::new(501, "html_not_configured"));
         }
 
+        let engine = (operation == Operation::Html)
+            .then(|| if crate::pool::reference_engine(&body) { "reference" } else { "native" });
         let bytes =
             self.pool.submit(operation, &key.cache_scope, body, (admission, key_admission)).await?;
 
         exchange.bytes_out = Some(bytes.len());
 
-        Ok(with_body(StatusCode::OK, operation.content_type(), bytes))
+        let mut response = with_body(StatusCode::OK, operation.content_type(), bytes);
+
+        if let Some(engine) = engine {
+            // Which layout engine printed an HTML document: the native compiler or the reference
+            // service.
+            response.headers_mut().insert("x-pressjet-engine", HeaderValue::from_static(engine));
+        }
+
+        Ok(response)
     }
 
     /// Takes one of the key's admission slots, or refuses when it has all its share in use.

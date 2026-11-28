@@ -17,7 +17,10 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 
-def post(payload, *, authenticated=True):
+def post(payload, *, authenticated=True, engine="reference"):
+    """Posts to /v1/html; the reference service unless engine is "native"."""
+    if engine == "reference":
+        payload = {**payload, "engine": "reference"}
     headers = {"Content-Type": "application/json"}
     if authenticated:
         headers["Authorization"] = "Bearer " + os.environ["PRESSJET_TEST_API_KEY"]
@@ -28,18 +31,19 @@ def post(payload, *, authenticated=True):
     )
     try:
         with urlopen(request, timeout=40) as res:
+            assert res.headers.get("X-Pressjet-Engine") == engine, res.headers
             return res.status, res.read()
     except HTTPError as error:
         return error.code, error.read()
 
 
-def pdf(source, **options):
-    status, body = post({"version": 1, "html": source, **options})
+def pdf(source, engine="reference", **options):
+    status, body = post({"version": 1, "html": source, **options}, engine=engine)
     assert status == 200 and body.startswith(b"%PDF-"), (status, body[:180])
     return body
 
 
-def public_templates():
+def public_templates(engine="reference"):
     refs = Path(__file__).resolve().parents[2] / "experiments/html-invoices/references"
     for family, image_url, image_file, total in [
         (
@@ -69,11 +73,24 @@ def public_templates():
                 (folder / name).read_text()
                 for name in ("invoice.css", "invoice-pdf.css", "page-margins.css")
             ]
-        data = pdf((folder / "invoice.html").read_text(), **options)
+        data = pdf((folder / "invoice.html").read_text(), engine, **options)
         assert (
             total
             in subprocess.check_output(["pdftotext", "-", "-"], input=data).decode()
         ), family
+
+
+def native(out):
+    """The default engine compiles HTML to the native tree: the same templates render, the
+    accessible invoice is tagged by the engine, and refusals arrive all at once."""
+    public_templates("native")
+    source = Path(__file__).with_name("invoice.ua.html").read_text()
+    data = pdf(source, "native", profile="pdf-ua-1", fontFamily="Archivo", created="2026-11-01")
+    (out / "invoice.native.ua.pdf").write_bytes(data)
+    status, body = post({"version": 1, "html": "<p><img src='a.png'><img src='b.png'></p>"}, engine="native")
+    assert status == 422 and "missing_resource" in json.loads(body)["detail"], body
+    status, body = post({"version": 1, "html": "<p>x</p>", "extra": 1}, engine="native")
+    assert status == 400, body
 
 
 def main():
@@ -165,6 +182,7 @@ def main():
     started = time.monotonic()
     with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
         sizes = list(pool.map(lambda i: len(pdf(f"<p>Receipt {i}</p>")), range(16)))
+    native(out)
     print(
         f"500 unique items on {len(pages)} pages; 16 PDFs at concurrency 2 in {time.monotonic() - started:.2f}s ({sum(sizes)} bytes)"
     )

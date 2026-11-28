@@ -522,10 +522,94 @@ pub struct Context<'a> {
     pub root_size: f32,
     /// Families the renderer has, in lower case, to report a family that is not there.
     pub families: &'a [String],
+    /// The text `::before` and `::after` generate for each element.
+    pub before: &'a [Option<String>],
+    pub after: &'a [Option<String>],
+    /// Elements taken out of the flow with `position: running(name)`, by name.
+    pub running: &'a HashMap<String, usize>,
+}
+
+/// Stand-ins for the page counters in generated text, replaced when the text is written.
+const PAGE: char = '\u{E000}';
+const PAGES: char = '\u{E001}';
+
+/// The text a `content` value generates for an element, or `None` for none.
+pub fn generated(value: &str, element: &Element) -> Option<String> {
+    let mut text = String::new();
+    let mut rest = value.trim();
+
+    if matches!(rest, "none" | "normal" | "") {
+        return None;
+    }
+
+    while !rest.is_empty() {
+        if let Some(quote) = rest.chars().next().filter(|c| *c == '"' || *c == '\'') {
+            let end = rest[1..].find(quote).map_or(rest.len(), |end| end + 2);
+
+            text.push_str(&unescape(&rest[1..end.saturating_sub(1).max(1)]));
+            rest = rest[end.min(rest.len())..].trim_start();
+        } else if let Some(inside) = rest.strip_prefix("counter(") {
+            let end = inside.find(')').unwrap_or(inside.len());
+
+            match inside[..end].split(',').next().unwrap_or_default().trim() {
+                "page" => text.push(PAGE),
+                "pages" => text.push(PAGES),
+                _ => {}
+            }
+
+            rest = inside[(end + 1).min(inside.len())..].trim_start();
+        } else if let Some(inside) = rest.strip_prefix("attr(") {
+            let end = inside.find(')').unwrap_or(inside.len());
+
+            text.push_str(element.attribute(inside[..end].trim()).unwrap_or_default());
+            rest = inside[(end + 1).min(inside.len())..].trim_start();
+        } else {
+            let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+
+            rest = rest[end..].trim_start();
+        }
+    }
+
+    Some(text)
+}
+
+/// A CSS string's escapes: `\\` and a character, or up to six hexadecimal digits.
+fn unescape(text: &str) -> String {
+    let mut out = String::new();
+    let mut characters = text.chars().peekable();
+
+    while let Some(character) = characters.next() {
+        if character != '\\' {
+            out.push(character);
+            continue;
+        }
+
+        let mut hex = String::new();
+
+        while hex.len() < 6 && characters.peek().is_some_and(char::is_ascii_hexdigit) {
+            hex.push(characters.next().unwrap_or_default());
+        }
+
+        if hex.is_empty() {
+            if let Some(next) = characters.next() {
+                out.push(next);
+            }
+        } else {
+            out.extend(u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32));
+
+            if characters.peek() == Some(&' ') {
+                characters.next();
+            }
+        }
+    }
+
+    out
 }
 
 /// A piece of inline content while a run is collected.
 enum Inline {
+    /// An image set in the line, such as an icon before a word.
+    Image(Value),
     Text(String),
     Span(Map<String, Value>, Vec<Inline>),
     Break,
@@ -583,7 +667,15 @@ impl Context<'_> {
         let mut output = Vec::new();
         let mut run: Vec<Inline> = Vec::new();
         let mut pending_break = false;
-        let children = self.elements[index].children.clone();
+        let mut children = self.elements[index].children.clone();
+
+        if let Some(text) = &self.before[index] {
+            children.insert(0, Child::Text(text.clone()));
+        }
+
+        if let Some(text) = &self.after[index] {
+            children.push(Child::Text(text.clone()));
+        }
 
         for child in children {
             match child {
@@ -591,17 +683,18 @@ impl Context<'_> {
                 Child::Element(child) => {
                     let display = self.style_of(child).display().to_owned();
 
-                    if display == "none" || self.elements[child].name == "head" {
+                    if display == "none"
+                        || self.elements[child].name == "head"
+                        || self.is_running(child)
+                    {
                         continue;
                     }
 
                     if self.elements[child].name == "br" {
                         run.push(Inline::Break);
-                    } else if self.elements[child].name == "img" && !is_block(&display) {
-                        self.flush(index, &mut run, &mut output);
-
+                    } else if self.elements[child].name == "img" && display != "block" {
                         if let Some(image) = self.image(child) {
-                            output.push(image);
+                            run.push(Inline::Image(image));
                         }
                     } else if is_block(&display) && display != "inline-block"
                         || self.has_block_child(child)
@@ -632,6 +725,25 @@ impl Context<'_> {
 
         self.flush(index, &mut run, &mut output);
         output
+    }
+
+    fn is_running(&self, index: usize) -> bool {
+        self.computed[index]
+            .get("position")
+            .is_some_and(|position| position.starts_with("running("))
+    }
+
+    /// A running element as it is placed in a page margin box.
+    pub fn running_block(&mut self, index: usize) -> Option<Value> {
+        let mut block = self.block(index)?;
+
+        if let Some(style) = block["properties"]["style"].as_object_mut() {
+            for key in ["marginTop", "marginBottom", "position", "top", "bottom"] {
+                style.remove(key);
+            }
+        }
+
+        Some(block)
     }
 
     fn has_block_child(&self, index: usize) -> bool {
@@ -667,9 +779,24 @@ impl Context<'_> {
         self.check_family(index);
 
         let mut children = Vec::new();
+        let mut own = self.elements[index].children.clone();
 
-        for child in self.elements[index].children.clone() {
+        if let Some(text) = &self.before[index] {
+            own.insert(0, Child::Text(text.clone()));
+        }
+
+        if let Some(text) = &self.after[index] {
+            own.push(Child::Text(text.clone()));
+        }
+
+        for child in own {
             match child {
+                Child::Element(child) if self.is_running(child) => {}
+                Child::Element(child) if self.elements[child].name == "img" => {
+                    if let Some(image) = self.image(child) {
+                        children.push(Inline::Image(image));
+                    }
+                }
                 Child::Text(text) => children.push(Inline::Text(self.transform(index, &text))),
                 Child::Element(child) if self.elements[child].name == "br" => {
                     children.push(Inline::Break)
@@ -699,6 +826,39 @@ impl Context<'_> {
             return;
         }
 
+        if run.iter().any(contains_image) {
+            let items = std::mem::take(run);
+            let mut pieces: Vec<Value> = Vec::new();
+            let mut text: Vec<Inline> = Vec::new();
+
+            for item in flatten_images(items) {
+                match item {
+                    Inline::Image(image) => {
+                        self.flush(parent, &mut text, &mut pieces);
+                        pieces.push(image);
+                    }
+                    other => text.push(other),
+                }
+            }
+
+            self.flush(parent, &mut text, &mut pieces);
+
+            if !pieces.is_empty() {
+                // Images in a line: the pieces sit side by side on their baseline, as inline boxes.
+                let style: Map<String, Value> = [
+                    ("flexDirection".to_owned(), json!("row")),
+                    ("flexWrap".to_owned(), json!("wrap")),
+                    ("alignItems".to_owned(), json!("flex-end")),
+                ]
+                .into_iter()
+                .collect();
+
+                output.push(node("view", with_style(style), pieces));
+            }
+
+            return;
+        }
+
         let preserve = matches!(
             self.computed[parent].get("white-space"),
             Some("pre" | "pre-wrap" | "break-spaces")
@@ -718,7 +878,18 @@ impl Context<'_> {
         let has_text = children.iter().any(has_visible_text);
 
         if has_text {
-            output.push(node("text", Map::new(), children));
+            let flat = flatten(&children);
+
+            if flat.contains(PAGE) || flat.contains(PAGES) {
+                // Text that names the page is filled in on each page.
+                let template = flat.replace(PAGE, "{pageNumber}").replace(PAGES, "{totalPages}");
+                let mut properties = Map::new();
+
+                properties.insert("pageNumberText".into(), json!(template));
+                output.push(node("text", properties, Vec::new()));
+            } else {
+                output.push(node("text", Map::new(), children));
+            }
         }
     }
 
@@ -730,6 +901,7 @@ impl Context<'_> {
         parent: usize,
     ) -> Option<Value> {
         match item {
+            Inline::Image(image) => Some(image),
             Inline::Break => {
                 *last_space = true;
 
@@ -772,6 +944,10 @@ impl Context<'_> {
         } else {
             self.images.get(&source).cloned()
         };
+        if data.as_deref() == Some("") {
+            return None;
+        }
+
         let Some(data) = data else {
             self.diagnostics.error(
                 "missing_resource",
@@ -1594,6 +1770,63 @@ fn trim_end(children: &mut Vec<Value>) {
 
         break;
     }
+}
+
+fn contains_image(item: &Inline) -> bool {
+    match item {
+        Inline::Image(_) => true,
+        Inline::Span(_, items) => items.iter().any(contains_image),
+        Inline::Text(_) | Inline::Break => false,
+    }
+}
+
+/// Lifts images out of the spans that hold them, so a run divides at each image; the text
+/// around an image keeps its span's style.
+fn flatten_images(items: Vec<Inline>) -> Vec<Inline> {
+    let mut out = Vec::new();
+
+    for item in items {
+        match item {
+            Inline::Span(style, inner) if inner.iter().any(contains_image) => {
+                let mut pending = Vec::new();
+
+                for piece in flatten_images(inner) {
+                    if let Inline::Image(image) = piece {
+                        if !pending.is_empty() {
+                            out.push(Inline::Span(style.clone(), std::mem::take(&mut pending)));
+                        }
+
+                        out.push(Inline::Image(image));
+                    } else {
+                        pending.push(piece);
+                    }
+                }
+
+                if !pending.is_empty() {
+                    out.push(Inline::Span(style, pending));
+                }
+            }
+            other => out.push(other),
+        }
+    }
+
+    out
+}
+
+/// The text of a run's nodes, without their styles.
+fn flatten(children: &[Value]) -> String {
+    children
+        .iter()
+        .map(|child| match child {
+            Value::String(text) => text.clone(),
+            Value::Object(object) => object
+                .get("children")
+                .and_then(Value::as_array)
+                .map(|inner| flatten(inner))
+                .unwrap_or_default(),
+            _ => String::new(),
+        })
+        .collect()
 }
 
 fn has_visible_text(value: &Value) -> bool {

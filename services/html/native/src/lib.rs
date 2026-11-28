@@ -159,13 +159,8 @@ mod tests {
 
     #[test]
     fn mixed_alignment_and_overflow() {
-        let layout = RowLayout {
-            columns: vec![(2., 40., 0.), (42., 20., 0.5), (62., 30., 1.)],
-        };
-        assert_eq!(
-            layout.positions(vec![12., 8., 6.]),
-            Some(vec![2., 48., 86.])
-        );
+        let layout = RowLayout { columns: vec![(2., 40., 0.), (42., 20., 0.5), (62., 30., 1.)] };
+        assert_eq!(layout.positions(vec![12., 8., 6.]), Some(vec![2., 48., 86.]));
         assert!(layout.positions(vec![42., 8., 6.]).is_none());
     }
 
@@ -189,10 +184,7 @@ mod tests {
 
     #[test]
     fn partial_first_page_and_trimmed_continuation() {
-        assert_eq!(
-            interior_runs(24, 10., 39., 97., 3., 6.),
-            vec![(1, 3), (4, 13), (13, 22)]
-        );
+        assert_eq!(interior_runs(24, 10., 39., 97., 3., 6.), vec![(1, 3), (4, 13), (13, 22)]);
         assert_eq!(interior_runs(8, 10., 0., 100., 0., 8.), vec![(0, 7)]);
         assert!(interior_runs(8, 0., 10., 100., 0., 8.).is_empty());
     }

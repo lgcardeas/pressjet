@@ -132,11 +132,8 @@ pub fn parse_dom(source: &str, builder: &Bound<'_, PyAny>) -> PyResult<Option<Py
     if source.len() > 262144 || !source.starts_with("<!doctype html>") {
         return Ok(None);
     }
-    let sink = Sink {
-        builder,
-        state: RefCell::new(Some(Nesting::default())),
-        error: RefCell::default(),
-    };
+    let sink =
+        Sink { builder, state: RefCell::new(Some(Nesting::default())), error: RefCell::default() };
     let tokenizer = Tokenizer::new(sink, TokenizerOpts::default());
     let input = BufferQueue::default();
     input.push_back(source.into());

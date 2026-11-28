@@ -69,9 +69,6 @@ const STYLE_KEYS: [&str; 49] = [
     "opacity",
 ];
 
-const PROPERTY_KEYS: [&str; 9] =
-    ["style", "size", "src", "title", "author", "fixed", "wrap", "break", "pageNumberText"];
-
 const MAXIMUM_DEPTH: usize = 32;
 const MAXIMUM_STYLE_TEXT: usize = 160;
 const MAXIMUM_NUMBER: f64 = 100_000.0;
@@ -370,9 +367,14 @@ impl Builder<'_> {
             .and_then(Value::as_array)
             .ok_or_else(|| self.at("missing children array", "/children"))?;
 
-        if !["document", "page", "view", "text", "image"].contains(&kind) {
-            return Err(self.at("unknown node type", "/type"));
-        }
+        let properties_for_kind: &[&str] = match kind {
+            "document" => &["title", "author"],
+            "page" => &["size", "style"],
+            "view" => &["fixed", "wrap", "break", "style"],
+            "text" => &["fixed", "wrap", "break", "style", "pageNumberText"],
+            "image" => &["fixed", "wrap", "break", "style", "src"],
+            _ => return Err(self.at("unknown node type", "/type")),
+        };
 
         if let Some(key) =
             node.keys().find(|key| !["type", "properties", "children"].contains(&key.as_str()))
@@ -380,7 +382,9 @@ impl Builder<'_> {
             return Err(self.at(format!("unknown node key {}", quoted(key)), ""));
         }
 
-        if let Some(key) = properties.keys().find(|key| !PROPERTY_KEYS.contains(&key.as_str())) {
+        if let Some(key) =
+            properties.keys().find(|key| !properties_for_kind.contains(&key.as_str()))
+        {
             return Err(self.at(format!("unknown property {}", quoted(key)), "/properties"));
         }
 
@@ -445,14 +449,6 @@ impl Builder<'_> {
             && !(children.is_empty() && properties.get("src").is_some_and(Value::is_string))
         {
             return Err(self.at("an image needs a src and no children", ""));
-        }
-
-        if kind != "image" && properties.contains_key("src") {
-            return Err(self.at("only images have a src", "/properties/src"));
-        }
-
-        if kind != "text" && properties.contains_key("pageNumberText") {
-            return Err(self.at("only text has pageNumberText", "/properties/pageNumberText"));
         }
 
         Ok((kind, properties, children))
@@ -547,7 +543,7 @@ impl Builder<'_> {
     }
 
     /// Flattens the children of a text node: strings become spans, nested text keeps its own
-    /// appearance. Anything else inside text carries no glyphs and is validated only.
+    /// appearance. Inline images are validated against the pixel budget.
     fn spans(
         &mut self,
         children: &[Value],
@@ -604,47 +600,10 @@ impl Builder<'_> {
 
                 self.spans(nested, &nested_style, background, depth + 1, spans)?;
             }
-            _ => self.validate_only(nested, kind, depth + 1)?,
+            _ => return Err(self.at("text contains only strings, text and images", "")),
         }
 
         Ok(())
-    }
-
-    fn validate_only(
-        &mut self,
-        children: &[Value],
-        parent: &str,
-        depth: usize,
-    ) -> Result<(), String> {
-        for (index, child) in children.iter().enumerate() {
-            self.within(index, |builder| builder.validate_child(child, parent, depth))?;
-        }
-
-        Ok(())
-    }
-
-    fn validate_child(&mut self, child: &Value, parent: &str, depth: usize) -> Result<(), String> {
-        if let Some(text) = child.as_str() {
-            if parent != "text" {
-                return Err(self.at("text must be inside a text node", ""));
-            }
-
-            if utf16_length(text) > MAXIMUM_TEXT {
-                return Err(self.at("text is too long", ""));
-            }
-
-            return Ok(());
-        }
-
-        let (kind, properties, nested) = self.inspect(child, Some(parent), depth + 1)?;
-
-        if kind == "image" {
-            decode_base64(properties.get("src"))
-                .and_then(|picture| self.budget.admit(picture))
-                .map_err(|reason| self.at(reason, "/properties/src"))?;
-        }
-
-        self.validate_only(nested, kind, depth + 1)
     }
 }
 
@@ -704,4 +663,32 @@ pub fn build(layout: Option<&Value>, limits: &Limits) -> Result<Document, String
     }
 
     Ok(Document { title: text("title"), author: text("author"), pages })
+}
+
+#[cfg(test)]
+mod validation_properties {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn properties_belong_to_their_schema_node() {
+        for (key, value) in
+            [("title", json!("label")), ("fixed", json!(false)), ("break", json!(true))]
+        {
+            let page = json!({"type":"page","properties":{key:value},"children":[]});
+            let root = json!({"type":"document","properties":{},"children":[page]});
+            assert!(build(Some(&root), &Limits::default()).is_err());
+        }
+    }
+
+    #[test]
+    fn nested_block_is_refused_at_every_inline_depth() {
+        let mut inline = json!({"type":"view","properties":{},"children":[]});
+        for _ in 0..12 {
+            inline = json!({"type":"text","properties":{},"children":[inline]});
+            let page = json!({"type":"page","properties":{},"children":[inline]});
+            let root = json!({"type":"document","properties":{},"children":[page]});
+            assert!(build(Some(&root), &Limits::default()).is_err());
+        }
+    }
 }

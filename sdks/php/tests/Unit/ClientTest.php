@@ -23,6 +23,19 @@ final class ClientTest extends TestCase
 {
     private const PDF = "%PDF-1.7\n\x00\xff binary";
 
+    public function testInvalidKeyIsRefusedWithoutEchoingIt(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('Invalid value for header "Authorization"');
+        new Client(apiKey: "private-key-marker\n");
+    }
+
+    public function testDebugOutputOmitsCredentials(): void
+    {
+        $client = new Client(apiKey: 'private-key-marker', headers: ['X-Key' => 'private-header-marker']);
+        self::assertStringNotContainsString('private-', print_r($client, true));
+    }
+
     public function testGenerateSendsTheDocumentAndReturnsBytes(): void
     {
         $transport = new FakeTransport(self::pdf());
@@ -84,6 +97,7 @@ final class ClientTest extends TestCase
 
         self::assertSame(self::PDF, $client->generate(Fixtures::invoice()));
         self::assertCount(3, $transport->requests);
+        self::assertNotSame($transport->requests[0]->headers['X-Request-Id'], $transport->requests[1]->headers['X-Request-Id']);
         self::assertCount(2, $client->sleeps);
         self::assertEqualsWithDelta(0.5, $client->sleeps[0], 0.125);
         self::assertEqualsWithDelta(1.0, $client->sleeps[1], 0.25);
@@ -138,6 +152,7 @@ final class ClientTest extends TestCase
             $client->generate(Fixtures::invoice());
         } finally {
             self::assertCount(3, $transport->requests);
+        self::assertNotSame($transport->requests[0]->headers['X-Request-Id'], $transport->requests[1]->headers['X-Request-Id']);
         }
     }
 

@@ -49,6 +49,20 @@ function parseBody(body: string): Record<string, unknown> {
 }
 
 describe("requests", () => {
+  it("rejects invalid credentials without disclosing their value", async () => {
+    await expect(
+      client("http://localhost", { apiKey: "private-key-marker\nsecond" }).health(),
+    ).rejects.toThrow(/^Invalid request header$/);
+  });
+
+  it("returns redirects without resending the document", async () => {
+    const fake = await serve((_request, response) => {
+      response.writeHead(307, { location: "/elsewhere" }).end();
+    });
+    await expect(client(fake.url).generate(buildInvoice())).rejects.toMatchObject({ status: 307 });
+    expect(fake.requests).toHaveLength(1);
+  });
+
   it("sends the document with auth, user agent, a request id and JSON", async () => {
     const fake = await serve(ok(PDF_BYTES));
     const pdf = await client(`${fake.url}/`, { headers: { "x-extra": "1" } }).generate(buildInvoice());

@@ -6,6 +6,13 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The validator rejects properties defined for a different node type and blocks inside inline text.
+  Earlier versions ignored those properties and omitted the blocks during painting.
+- Documents with an explicit `fixed: false` now honor the same page breaks as an omitted flag.
+- Signed PDFs with multiple certificates use DER certificate-set ordering.
+
 ### Added
 
 - Engine: flexbox layout, windowed pagination, PDF writing, flow drawing, rasterization, merging and

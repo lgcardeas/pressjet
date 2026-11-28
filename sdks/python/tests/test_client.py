@@ -280,3 +280,32 @@ def test_invalid_options() -> None:
         Client(timeout=0)
     with pytest.raises(ValueError):
         Client(max_retries=-1)
+
+
+def test_redirect_is_returned_without_following(server: FakeServer) -> None:
+    server.reply(Reply(302, headers={"Location": "/elsewhere"}))
+    with client_for(server) as client, pytest.raises(APIError) as caught:
+        client.health()
+    assert caught.value.status == 302
+    assert len(server.received) == 1
+
+
+def test_settings_repr_omits_credentials() -> None:
+    from pressjet._transport import Settings
+
+    settings = Settings("secret", "http://localhost", 10, 2, 1024, {"X-Key": "private"})
+    assert "secret" not in repr(settings)
+    assert "private" not in repr(settings)
+
+
+@pytest.mark.parametrize("value", ["nan", "inf", "-inf"])
+def test_nonfinite_retry_after_uses_backoff(value: str) -> None:
+    from pressjet._transport import parse_retry_after
+
+    assert parse_retry_after(value) is None
+
+
+def test_invalid_key_is_refused_without_echoing_it() -> None:
+    with Client(api_key="private-key-marker\nsecond") as client, pytest.raises(ValueError) as error:
+        client.health()
+    assert str(error.value) == "Invalid request header value"

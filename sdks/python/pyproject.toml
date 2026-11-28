@@ -29,7 +29,15 @@ classifiers = [
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "mypy>=1.10", "ruff>=0.6", "build>=1.2"]
+dev = [
+  "pytest>=8; python_version < '3.10'",
+  "pytest>=9.2; python_version >= '3.10'",
+  "mypy>=1.10; python_version < '3.10'",
+  "mypy>=2.4.1; python_version >= '3.10'",
+  "ruff>=0.17.6",
+  "build>=1.2; python_version < '3.10'",
+  "build>=1.6.1; python_version >= '3.10'",
+]
 
 [project.urls]
 Homepage = "https://github.com/tonysantana1492/pressjet"

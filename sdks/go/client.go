@@ -50,6 +50,10 @@ type Client struct {
 // Option configures a [Client].
 type Option func(*Client)
 
+// String and GoString keep credentials and custom headers out of formatted diagnostics.
+func (Client) String() string   { return "pressjet.Client" }
+func (Client) GoString() string { return "pressjet.Client" }
+
 // WithAPIKey sets the key sent as "Authorization: Bearer <key>". The default is the
 // PRESSJET_API_KEY environment variable.
 func WithAPIKey(key string) Option { return func(c *Client) { c.apiKey = key } }
@@ -73,7 +77,11 @@ func WithMaxRetries(retries int) Option {
 // WithMaxResponseBytes sets the largest answer the client reads; larger ones fail with an
 // error wrapping [ErrResponseTooLarge]. The default is [DefaultMaxResponseBytes].
 func WithMaxResponseBytes(limit int64) Option {
-	return func(c *Client) { c.maxResponseBytes = limit }
+	return func(c *Client) {
+		if limit > 0 {
+			c.maxResponseBytes = limit
+		}
+	}
 }
 
 // WithHeader adds a header to every request.
@@ -106,6 +114,10 @@ func NewClient(opts ...Option) *Client {
 	if c.httpClient == nil {
 		c.httpClient = &http.Client{}
 	}
+	// Preserve the caller's transport and timeout without changing its redirect policy.
+	httpClient := *c.httpClient
+	httpClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	c.httpClient = &httpClient
 	return c
 }
 
@@ -461,8 +473,8 @@ func (c *Client) attempt(ctx context.Context, method, path string, payload []byt
 
 func (c *Client) readBody(response *http.Response) ([]byte, error) {
 	limit := c.maxResponseBytes
-	if limit <= 0 {
-		return io.ReadAll(response.Body)
+	if limit == math.MaxInt64 {
+		limit-- // Reserve one byte to distinguish overflow from an exact fit.
 	}
 	if response.ContentLength > limit {
 		return nil, fmt.Errorf("%w: %d bytes announced, limit %d", ErrResponseTooLarge,

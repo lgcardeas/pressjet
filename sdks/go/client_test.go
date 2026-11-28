@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -366,5 +367,31 @@ func TestParseRetryAfter(t *testing.T) {
 	date := time.Now().Add(3 * time.Second).UTC().Format(http.TimeFormat)
 	if got := parseRetryAfter(date); got <= time.Second || got > 3*time.Second {
 		t.Fatalf("date parsed as %v", got)
+	}
+}
+
+func TestRedirectIsReturnedWithoutFollowing(t *testing.T) {
+	var calls atomic.Int32
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		http.Redirect(w, r, "/elsewhere", http.StatusTemporaryRedirect)
+	})
+	_, err := client.Health(context.Background())
+	var problem *Error
+	if !errors.As(err, &problem) || problem.Status != http.StatusTemporaryRedirect || calls.Load() != 1 {
+		t.Fatalf("redirect returned %v after %d requests", err, calls.Load())
+	}
+}
+
+func TestNonpositiveResponseLimitKeepsDefault(t *testing.T) {
+	if NewClient(WithMaxResponseBytes(0)).maxResponseBytes != DefaultMaxResponseBytes {
+		t.Fatal("zero removed the default response bound")
+	}
+}
+
+func TestFormattedClientOmitsCredentials(t *testing.T) {
+	client := NewClient(WithAPIKey("private-key-marker"), WithHeader("X-Key", "private-header-marker"))
+	if strings.Contains(fmt.Sprintf("%v %+v %#v", client, client, client), "private-") {
+		t.Fatal("formatted client exposed a credential")
 	}
 }

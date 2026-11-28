@@ -28,8 +28,10 @@ jobs:
           - target: aarch64-unknown-linux-musl
             runner: ubuntu-24.04-arm
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.94
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@3334128f4a3bea6d0d6718ee50ff473f7f275e31 # 1.92
         with:
           targets: ${{ matrix.target }}
       - run: sudo apt-get update && sudo apt-get install -y musl-tools
@@ -41,7 +43,7 @@ jobs:
           cp target/${{ matrix.target }}/release/pressjet LICENSE.md NOTICE README.md "$name"/
           tar czf "$name.tar.gz" "$name"
           sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: binary-${{ matrix.target }}
           path: pressjet-*.tar.gz*
@@ -52,7 +54,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: binary-*
           merge-multiple: true
@@ -66,23 +68,25 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
       - id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
         with:
           images: ghcr.io/${{ github.repository_owner }}/pressjet
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           platforms: linux/amd64,linux/arm64
@@ -98,23 +102,25 @@ jobs:
       contents: read
       id-token: write
     env:
-      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+      has_token: ${{ secrets.NPM_TOKEN != '' }}
     defaults:
       run:
         working-directory: sdks/typescript
     steps:
-      - uses: actions/checkout@v4
-        if: env.NPM_TOKEN != ''
-      - uses: pnpm/action-setup@v4
-        if: env.NPM_TOKEN != ''
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: env.has_token == 'true'
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+        if: env.has_token == 'true'
         with:
           version: 10
-      - uses: actions/setup-node@v4
-        if: env.NPM_TOKEN != ''
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        if: env.has_token == 'true'
         with:
           node-version: 22
           registry-url: https://registry.npmjs.org
-      - if: env.NPM_TOKEN != ''
+      - if: env.has_token == 'true'
         run: |
           pnpm install --frozen-lockfile
           pnpm build
@@ -130,8 +136,10 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.13"
       - working-directory: sdks/python
@@ -139,7 +147,7 @@ jobs:
           sed -i "s/^__version__ = \".*\"/__version__ = \"${GITHUB_REF_NAME#v}\"/" src/pressjet/_version.py
           python -m pip install build
           python -m build
-      - uses: pypa/gh-action-pypi-publish@release/v1
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
         with:
           packages-dir: sdks/python/dist
 
@@ -148,7 +156,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: |
           git tag "sdks/go/${GITHUB_REF_NAME}"
           git push origin "sdks/go/${GITHUB_REF_NAME}"
@@ -156,13 +164,16 @@ jobs:
   php:
     runs-on: ubuntu-24.04
     env:
-      SPLIT_TOKEN: ${{ secrets.SPLIT_TOKEN }}
+      has_token: ${{ secrets.SPLIT_TOKEN != '' }}
     steps:
-      - uses: actions/checkout@v4
-        if: env.SPLIT_TOKEN != ''
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: env.has_token == 'true'
         with:
+          persist-credentials: false
           fetch-depth: 0
-      - if: env.SPLIT_TOKEN != ''
+      - if: env.has_token == 'true'
+        env:
+          SPLIT_TOKEN: ${{ secrets.SPLIT_TOKEN }}
         run: |
           git subtree split --prefix sdks/php -b php-split
           remote="https://x-access-token:${SPLIT_TOKEN}@github.com/${{ github.repository_owner }}/pressjet-php.git"

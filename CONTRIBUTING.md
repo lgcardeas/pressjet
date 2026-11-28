@@ -27,7 +27,7 @@ cargo test --workspace
 Without a local Rust toolchain:
 
 ```bash
-docker run --rm -v "$PWD":/app -w /app rust:1.94-slim-bookworm cargo test --workspace
+docker run --rm -v "$PWD":/app -w /app rust:1.92-slim-bookworm cargo test --workspace
 ```
 
 `scripts/build-binary.sh` builds a static binary and `scripts/test-server.sh` runs it with a test key

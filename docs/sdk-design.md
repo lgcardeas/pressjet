@@ -41,6 +41,8 @@ Configuration (names adapted to each language's style):
 
 The environment fallbacks apply only where an environment exists (not in browsers).
 
+The built-in HTTP transports return redirects as failures without forwarding a request.
+
 Rendering is a pure function of the request, so every operation is safe to retry. Retries wait for
 `Retry-After` when the server sends it, otherwise `0.5 s × 2^attempt` with ±25% jitter, capped at
 8 s, and never past the timeout. Every request sends `User-Agent: pressjet-<language>/<version>`

@@ -21,7 +21,7 @@ mod worker;
 
 use std::io::{Read, Write};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use pressjet_engine::{Limits, Operation};
 
@@ -54,11 +54,11 @@ fn main() {
 
     let code = match words.as_slice() {
         [] | ["serve"] => serve_from_environment(),
-        ["worker", rest @ ..] => {
-            let heap_mb = rest.first().and_then(|value| value.parse().ok());
-
-            i32::from(worker::run(heap_mb).is_err())
-        }
+        ["worker", value] => match value.parse::<usize>() {
+            Ok(heap_mb) if heap_mb > 0 => i32::from(worker::run(Some(heap_mb)).is_err()),
+            _ => 2,
+        },
+        ["worker"] => i32::from(worker::run(None).is_err()),
         ["healthcheck"] => i32::from(!healthy()),
         ["render", rest @ ..] => report(render(rest)),
         ["keys", "new", rest @ ..] => report(new_key(rest)),
@@ -109,6 +109,10 @@ fn known_flags(arguments: &[&str], with_value: &[&str], switches: &[&str]) -> Re
         let argument = arguments[index];
 
         if with_value.contains(&argument) {
+            if arguments.get(index + 1).is_none_or(|value| value.starts_with('-') && *value != "-")
+            {
+                return Err(format!("{argument} needs a value"));
+            }
             index += 2;
         } else if switches.contains(&argument) || argument == "-" || !argument.starts_with('-') {
             index += 1;
@@ -289,30 +293,19 @@ async fn stop_signal() {
     }
 }
 
-fn modified(path: &std::path::Path) -> Option<SystemTime> {
-    std::fs::metadata(path).and_then(|metadata| metadata.modified()).ok()
-}
-
 /// Re-reads the key file when it changes, so keys rotate without a restart. A file that no
 /// longer parses leaves the previous keys in place.
 async fn watch_keys(app: Arc<server::App>, path: std::path::PathBuf) {
-    let mut last = modified(&path);
+    // Refresh on the first tick too: rotation can occur after startup reads the file.
+    let mut last = None;
     let mut ticks = tokio::time::interval(Duration::from_secs(5));
 
     loop {
         ticks.tick().await;
 
-        let now = modified(&path);
-
-        if now == last {
-            continue;
-        }
-
-        // The time is remembered only once the file reads well, so a file caught half written
-        // is read again on the next tick even if its last write keeps the same time.
-        match KeyRing::read(&path) {
-            Ok(ring) => {
-                last = now;
+        match KeyRing::changed(&path, &mut last) {
+            Ok(None) => continue,
+            Ok(Some(ring)) => {
                 eprintln!("pressjet: reloaded {} key(s)", ring.len());
                 *app.keys.write().expect("key ring") = Arc::new(ring);
             }
@@ -354,4 +347,17 @@ async fn serve(config: Arc<Config>, keys: KeyRing) -> std::io::Result<()> {
     pool.close();
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_option_values_are_refused_before_io() {
+        assert!(render(&["missing.json", "-o", "--operation", "generate"])
+            .unwrap_err()
+            .contains("needs a value"));
+        assert!(new_key(&["--id", "--publishable"]).unwrap_err().contains("needs a value"));
+    }
 }

@@ -10,23 +10,26 @@ import {
 import { arch, cpus, platform, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
-import { reportLayout } from "../../web/assets/report-workload.js";
+import { invoiceBatchLayout } from "../../web/assets/invoice-batch.js";
+import { expandTemplate } from "../../sdks/typescript/dist/esm/template.js";
 
 const [binaryPath, outputPath] = process.argv.slice(2);
 if (!binaryPath || !outputPath) {
   throw new Error(
-    "Usage: node tools/site/measure-report.mjs <pressjet> <output-directory>",
+    "Usage: node tools/site/measure-invoice-batch.mjs <pressjet> <output-directory>",
   );
 }
 const binary = resolve(binaryPath);
 const output = resolve(outputPath);
 mkdirSync(output, { recursive: true });
-const charts = JSON.parse(
-  readFileSync(
-    new URL("../../web/assets/report-charts.json", import.meta.url),
-    "utf8",
-  ),
+const readAsset = (name) =>
+  JSON.parse(
+    readFileSync(new URL("../../web/assets/" + name, import.meta.url), "utf8"),
+  );
+const sample = readAsset("examples.json").find(
+  (example) => example.kind === "invoice",
 );
+const logo = readAsset("invoice-batch-mark.json");
 const temp = mkdtempSync(join(tmpdir(), "pressjet-report-"));
 const input = join(temp, "layout.json");
 const pdf = join(temp, "report.pdf");
@@ -55,11 +58,14 @@ const run = () => {
 
 try {
   const measurements = sizes.map((pages) => {
-    writeFileSync(input, JSON.stringify(reportLayout(pages, charts)));
+    writeFileSync(
+      input,
+      JSON.stringify(invoiceBatchLayout(pages, sample, logo, expandTemplate)),
+    );
     run();
     const runs = Array.from({ length: trials }, run);
     if (pages >= 100)
-      copyFileSync(pdf, join(output, `operations-register-${pages}.pdf`));
+      copyFileSync(pdf, join(output, `invoice-batch-${pages}.pdf`));
     const result = {
       pages,
       runs,
@@ -70,7 +76,7 @@ try {
     return result;
   });
   writeFileSync(
-    join(output, "operations-register-metrics.json"),
+    join(output, "invoice-batch-metrics.json"),
     JSON.stringify(
       {
         date: new Date().toISOString().slice(0, 10),
@@ -79,7 +85,7 @@ try {
           encoding: "utf8",
         }).trim(),
         workload:
-          "North Quay Operations Register, A4. Per page: prose, KPI summary, table (8–10 records), embedded PNG chart and page number.",
+          "North Quay Supply invoice batch, A4. One invoice per page with 6–8 line items, purchase order, discount, tax, deposit, balance, PNG logo and page number.",
         trials,
         warmups: 1,
         columns: ["elapsed_ms", "peak_rss_kib"],

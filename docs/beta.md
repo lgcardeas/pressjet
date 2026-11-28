@@ -30,7 +30,7 @@ docker run --rm -p 127.0.0.1:8080:8080 -e PRESSJET_API_KEY \
 
 For an offline or registry-free installation, download the two matching `*-image-v0.1.0-beta.1-amd64.tar.gz` (or `arm64`) release assets and run `docker load -i FILE.tar.gz` for each. They load under the same versioned image names.
 
-For HTML, deploy the API and isolated `ghcr.io/tonysantana1492/pressjet-html:0.1.0-beta.1` worker together. The [self-hosting guide](self-hosting.md#print-existing-html-invoices) covers the private socket, Compose build, attached resources, print CSS and PDF/UA-1. The repository also includes [Kubernetes configuration](../deploy/kubernetes.yaml).
+For HTML, deploy the API and isolated `ghcr.io/tonysantana1492/pressjet-html:0.1.0-beta.1` worker together. The [self-hosting guide](self-hosting.md#print-existing-html) covers the private socket, Compose build, attached resources, print CSS and PDF/UA-1. The repository also includes [Kubernetes configuration](../deploy/kubernetes.yaml).
 
 ## Choose an SDK
 

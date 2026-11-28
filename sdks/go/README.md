@@ -205,4 +205,4 @@ reference service, refused with `CodeHtmlNotConfigured` without one.
 `client.CheckHTML(ctx, html, opts)` takes the same options and returns the layout report, with
 codes such as `pressjet.DiagnosticIgnoredCSS`, `DiagnosticIgnoredHTML` and
 `DiagnosticMissingResource` first; it does not send `Engine`.
-[Deployment and limits](../../docs/self-hosting.md#print-existing-html-invoices)
+[Deployment and limits](../../docs/self-hosting.md#print-existing-html)

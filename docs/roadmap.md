@@ -5,7 +5,7 @@ deterministic output, closed validation, no network access while rendering.
 
 ## Available for HTML invoices
 
-The optional HTML endpoint supports print templates, repeated table headers, deployment-installed brand fonts and tagged PDF/UA-1 output. See [deployment and validation](self-hosting.md#print-existing-html-invoices).
+The HTML endpoint compiles print HTML and CSS to the native engine, with PDF/A-2b and PDF/UA-1 output; the WeasyPrint service remains as a reference. See [deployment and validation](self-hosting.md#print-existing-html).
 
 ## Available for AI agents
 

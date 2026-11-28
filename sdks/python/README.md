@@ -260,4 +260,4 @@ no `lang` attribute), `fontFamily`, `fonts` (`FontFace` dicts, as above) and `en
 `client.check_html(html, settings)` sends the same HTML to `/v1/check` and returns the layout
 report, the compiler's findings (`ignored_css`, `ignored_html`, `missing_resource`,
 `font_substituted`, `invalid_request`) first. Its settings are an `HtmlCheckOptions` dict, the
-same keys without `engine`. [Deployment and limits](../../docs/self-hosting.md#print-existing-html-invoices)
+same keys without `engine`. [Deployment and limits](../../docs/self-hosting.md#print-existing-html)

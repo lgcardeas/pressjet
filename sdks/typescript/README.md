@@ -383,4 +383,4 @@ print CSS into a document and renders it with the same engine as `generate`. The
 | `fonts`       | Font files the CSS may name, as for `generate`.                                                  |
 | `engine`      | `native` (the default), or `reference` for the server's optional WeasyPrint service.             |
 
-[Deployment and limits](../../docs/self-hosting.md#print-existing-html-invoices)
+[Deployment and limits](../../docs/self-hosting.md#print-existing-html)

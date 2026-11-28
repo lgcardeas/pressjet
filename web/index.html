@@ -19,37 +19,37 @@
       property="og:url"
       content="https://tonysantana1492.github.io/pressjet/"
     />
-    <meta property="og:title" content="Pressjet · 20 pages in 25.2 ms" />
+    <meta property="og:title" content="Pressjet · 20 pages in 22.6 ms" />
     <meta
       property="og:description"
-      content="Render a 20-page report with tables, charts and text in a median of 25.2 ms over HTTP. Compare Pressjet with Gotenberg and download the sample report."
+      content="Render a 20-page invoice batch in a median of 22.6 ms over HTTP. Compare Pressjet with Gotenberg and download sample invoices."
     />
     <meta property="og:site_name" content="Pressjet" />
     <meta property="og:locale" content="en_US" />
     <meta
       property="og:image"
-      content="https://tonysantana1492.github.io/pressjet/assets/pressjet-social-operations-report.jpg"
+      content="https://tonysantana1492.github.io/pressjet/assets/pressjet-social-invoice-batch.jpg"
     />
     <meta property="og:image:type" content="image/jpeg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta
       property="og:image:alt"
-      content="Pressjet homepage showing the folded P and a 25.2 ms median HTTP time for a 20-page operations report."
+      content="Pressjet homepage showing the folded P and a 22.6 ms median HTTP time for a 20-page invoice batch."
     />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Pressjet · 20 pages in 25.2 ms" />
+    <meta name="twitter:title" content="Pressjet · 20 pages in 22.6 ms" />
     <meta
       name="twitter:description"
-      content="Render a 20-page report with tables, charts and text in a median of 25.2 ms over HTTP. Compare Pressjet with Gotenberg and download the sample report."
+      content="Render a 20-page invoice batch in a median of 22.6 ms over HTTP. Compare Pressjet with Gotenberg and download sample invoices."
     />
     <meta
       name="twitter:image"
-      content="https://tonysantana1492.github.io/pressjet/assets/pressjet-social-operations-report.jpg"
+      content="https://tonysantana1492.github.io/pressjet/assets/pressjet-social-invoice-batch.jpg"
     />
     <meta
       name="twitter:image:alt"
-      content="Pressjet homepage showing the folded P and a 25.2 ms median HTTP time for a 20-page operations report."
+      content="Pressjet homepage showing the folded P and a 22.6 ms median HTTP time for a 20-page invoice batch."
     />
     <script type="application/ld+json">
       {
@@ -121,22 +121,22 @@
             <span class="square"></span> Self-hosted PDF service · Beta 1
           </div>
           <h1>
-            20 pages.<br /><em>25.2 ms<span class="period">.</span></em>
+            20 pages.<br /><em>22.6 ms<span class="period">.</span></em>
           </h1>
 
           <p class="intro">
-            Median HTTP time for a report with tables, charts and text, rendered
-            using Pressjet's native JSON API. The same report took
-            <strong>291.6 ms with Gotenberg HTML</strong>.
+            Median HTTP time for an invoice batch with itemized tables and
+            embedded logos. The same batch took
+            <strong>288.9 ms with Gotenberg HTML</strong>.
           </p>
           <div class="scale-links" aria-label="Large document samples">
-            <a href="assets/samples/operations-register-100.pdf" download
-              >100-page report ↓</a
+            <a href="assets/samples/invoice-batch-100.pdf" download
+              >100-page invoice batch ↓</a
             >
-            <a href="assets/samples/operations-register-200.pdf" download
-              >200-page report ↓</a
+            <a href="assets/samples/invoice-batch-200.pdf" download
+              >200-page invoice batch ↓</a
             >
-            <a href="?pages=200#report-pages">See inside the PDF ↘</a>
+            <a href="?pages=200#report-pages">Preview the invoices ↘</a>
           </div>
           <div class="cta">
             <a class="btn" href="#benchmarks"
@@ -722,7 +722,7 @@ docker run --rm -p 127.0.0.1:8080:8080 \
           <h2>Beyond the service.</h2>
           <p>
             Explore how Pressjet changes a coding agent’s token budget, or
-            inspect a local CLI export as it grows from one to 200 pages.
+            inspect local batch exports of one to 200 invoices.
           </p>
         </div>
         <div class="benchgrid">
@@ -751,14 +751,14 @@ docker run --rm -p 127.0.0.1:8080:8080 \
           </article>
           <article class="panel" id="native-benchmark">
             <div class="row">
-              <h3>Operations report</h3>
+              <h3>Invoice batch</h3>
               <label class="sr" for="metric">Measurement</label
               ><select id="metric">
                 <option value="ms">Elapsed time</option>
                 <option value="mib">Peak memory</option>
               </select>
             </div>
-            <p class="vbig" id="reading">882.2 ms</p>
+            <p class="vbig" id="reading">1,246.3 ms</p>
             <p class="small" id="renderLabel">
               Median wall time · 200 physical pages
             </p>
@@ -784,53 +784,55 @@ docker run --rm -p 127.0.0.1:8080:8080 \
               ><span>200 pages</span>
             </div>
             <button class="textbtn" id="run-size">
-              Render this page count on my device ↓
+              Render this invoice batch on my device ↓
             </button>
             <p class="small" id="run-result" role="status"></p>
             <p class="small workload-note">
-              Each page has written notes, a table with 8–10 records and an
-              embedded PNG chart. Download the entire
-              <a href="assets/samples/operations-register-200.pdf" download
-                >200-page report ↓</a
+              Each page is a separate North Quay Supply invoice with its own
+              invoice number, customer, purchase order and balance. The full
+              batch contains 1,399 line items. Download the
+              <a href="assets/samples/invoice-batch-200.pdf" download
+                >200-page invoice batch ↓</a
               >
             </p>
             <p class="small workload-note">
-              In the HTTP trial, the 200-page report took
-              <strong>243.5 ms with Pressjet JSON</strong> and
-              <strong>968.3 ms with Gotenberg HTML</strong>. Each result is the
-              median of seven measured requests on one logical CPU. Both PDFs
-              had the same extracted text and a chart on every page.
-              <a href="assets/operations-register-http.json" download
+              In the HTTP trial, the 200-page batch took
+              <strong>226.6 ms with Pressjet JSON</strong> and
+              <strong>1,064.5 ms with Gotenberg HTML</strong>. Each result is
+              the median of seven measured requests on one logical CPU. Both
+              PDFs contained the same invoice data and an embedded logo on every
+              page.
+              <a href="assets/invoice-batch-http.json" download
                 >Download HTTP observations ↓</a
               >
               ·
               <a
-                href="https://github.com/tonysantana1492/pressjet/tree/main/bench/operations-report"
+                href="https://github.com/tonysantana1492/pressjet/tree/main/bench/invoice-batch"
                 >Reproduce the test ↗</a
               >
             </p>
             <div class="report-proofs" id="report-pages">
               <figure>
-                <a href="assets/samples/operations-page-001.jpg"
+                <a href="assets/samples/invoice-batch-first.jpg"
                   ><img
-                    src="assets/samples/operations-page-001.jpg"
+                    src="assets/samples/invoice-batch-first.jpg"
                     loading="lazy"
-                    width="594"
-                    height="840"
-                    alt="Page 1 of the operations report with receiving notes, a bar chart and a striped table"
+                    width="637"
+                    height="900"
+                    alt="Invoice INV-1043, page 1, showing billing details, itemized prices and balance due"
                 /></a>
-                <figcaption>Page 1 · Inbound receiving</figcaption>
+                <figcaption>Page 1 · INV-1043</figcaption>
               </figure>
               <figure>
-                <a href="assets/samples/operations-page-200.jpg"
+                <a href="assets/samples/invoice-batch-last.jpg"
                   ><img
-                    src="assets/samples/operations-page-200.jpg"
+                    src="assets/samples/invoice-batch-last.jpg"
                     loading="lazy"
-                    width="594"
-                    height="840"
-                    alt="Page 200 of the operations report with inspection notes, a line chart and a striped table"
+                    width="637"
+                    height="900"
+                    alt="Invoice INV-1242, page 200, with a different customer, order, line items and balance"
                 /></a>
-                <figcaption>Page 200 · Quality inspection</figcaption>
+                <figcaption>Page 200 · INV-1242</figcaption>
               </figure>
             </div>
             <details>
@@ -840,13 +842,8 @@ docker run --rm -p 127.0.0.1:8080:8080 \
                 CPU on an Intel Core i7-1265U. Each size had one warm-up and
                 nine measured runs with a fresh CLI process. Wall time includes
                 reading the prepared JSON and writing the PDF. Peak RSS comes
-                from GNU time (125.9 MiB median for the 200-page report). The
-                browser run uses WebAssembly.
-              </p>
-              <p class="note">
-                <a href="assets/samples/ledger-200.pdf" download
-                  >Separate 200-page ledger sample ↓</a
-                >
+                from GNU time. The browser run uses WebAssembly. The 200-page
+                HTTP test used a limit of 25,000 layout nodes.
               </p>
               <button id="raw" class="textbtn">
                 Download CLI observations ↓

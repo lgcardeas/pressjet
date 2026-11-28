@@ -1,7 +1,7 @@
 import { File, OpenFile, WASI } from "./runtime/wasi/index.js";
 import { expandTemplate } from "./runtime/template.js";
 
-import { reportLayout } from "./report-workload.js";
+import { invoiceBatchLayout } from "./invoice-batch.js";
 
 const encoder = new TextEncoder();
 const modulePromise = WebAssembly.compileStreaming(
@@ -12,12 +12,21 @@ self.onmessage = async ({ data: request }) => {
   try {
     const module = await modulePromise;
     const started = performance.now();
-    const layout = request.report
-      ? reportLayout(request.report.pages, request.report.charts)
+    const layout = request.invoiceBatch
+      ? invoiceBatchLayout(
+          request.invoiceBatch.pages,
+          request.invoiceBatch.sample,
+          request.invoiceBatch.logo,
+          expandTemplate,
+        )
       : expandTemplate(request.template, request.data);
     const bytes = encoder.encode(JSON.stringify({ version: 1, layout }));
-    if (bytes.length > 2 * 1024 * 1024)
-      throw Error("The playground accepts up to 2 MiB of expanded JSON.");
+    const limitMiB = request.invoiceBatch ? 4 : 2;
+    if (bytes.length > limitMiB * 1024 * 1024) {
+      throw Error(
+        `This render accepts up to ${limitMiB} MiB of expanded JSON.`,
+      );
+    }
     const output = new File([]);
     const errors = new File([]);
     const wasi = new WASI(

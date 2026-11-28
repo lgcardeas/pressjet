@@ -1,6 +1,7 @@
 """Time equivalent Pressjet JSON and Gotenberg HTML exports with curl and Poppler."""
 
 import argparse
+from collections import Counter
 import json
 import os
 import re
@@ -17,8 +18,8 @@ parser.add_argument("--gotenberg", default="http://127.0.0.1:18983")
 args = parser.parse_args()
 work = args.work.resolve()
 count = args.pages
-json_body = Path(work, f"pressjet-rich-{count}.json")
-html_body = Path(work, f"pressjet-rich-{count}.html")
+json_body = Path(work, f"invoice-batch-{count}.json")
+html_body = Path(work, f"invoice-batch-{count}.html")
 auth = f"Authorization: Bearer {os.environ['PRESSJET_COMPARE_KEY']}"
 paths = {
     "Pressjet JSON": [
@@ -37,16 +38,12 @@ paths = {
         "preferCssPageSize=true",
         "-F",
         "printBackground=true",
-        *sum(
-            [
-                ["-F", f"files=@{work / (p + '.png')}"]
-                for p in ("receiving", "inventory", "dispatch", "quality")
-            ],
-            [],
-        ),
+        "-F",
+        f"files=@{work / 'logo.png'}",
         args.gotenberg + "/forms/chromium/convert/html",
     ],
 }
+expected = json.loads((work / f"invoice-batch-expected-{count}.json").read_text())
 results = {key: [] for key in paths}
 reference = None
 for i in range(8):
@@ -54,8 +51,8 @@ for i in range(8):
     if i % 2:
         names.reverse()
     for name in names:
-        pdf = Path(work, f"pressjet-rich-{count}-{name.split()[0]}.pdf")
-        out = subprocess.check_output(
+        pdf = Path(work, f"invoice-batch-{count}-{name.split()[0]}.pdf")
+        result = subprocess.run(
             [
                 "curl",
                 "--fail-with-body",
@@ -67,40 +64,67 @@ for i in range(8):
                 "-w",
                 "%{time_total}",
                 *paths[name],
-            ]
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
         )
-        ms = float(out) * 1000
+        if result.returncode:
+            raise SystemExit(f"{name} request failed: {result.stderr.strip()}")
+        ms = float(result.stdout) * 1000
         raw = subprocess.check_output(["pdftotext", "-layout", pdf, "-"], text=True)
         pages = raw.split("\f")[:-1]
         assert len(pages) == count, (name, len(pages))
-        records = []
-        for j, page in enumerate(pages, 1):
-            assert (
-                "Inbound receiving",
-                "Inventory reconciliation",
-                "Outbound dispatch",
-                "Quality inspection",
-            )[(j - 1) % 4] in page
-            assert f"Page {j} of {count}" in " ".join(page.split()), (name, j)
-            assert "Reconciliation table" in page and "FOLLOW-UP" in page
-            rows = re.findall(r"OP-(\d{3}-\d{2})", page)
-            assert rows == [f"{j:03d}-{k:02d}" for k in range(1, 9 + (j - 1) % 3)], (
-                name,
-                j,
-            )
-            records.extend(rows)
-        normalized = " ".join(raw.split())
+        normalized = []
+        for page_number, (page, invoice) in enumerate(
+            zip(pages, expected, strict=True), 1
+        ):
+            words = " ".join(page.split())
+            for key in (
+                "number",
+                "purchaseOrder",
+                "customer",
+                "customerStreet",
+                "dueDate",
+                "subtotal",
+                "balance",
+            ):
+                assert invoice[key] in words, (name, page_number, key)
+            assert f"{page_number} / {count}" in words, (name, page_number, "footer")
+            rows = [
+                " ".join(line.split())
+                for line in page.splitlines()
+                if re.match(r"^[A-Z]{2}-[0-9]{3}\s", line.strip())
+            ]
+            assert rows == [
+                " ".join(
+                    str(line[key])
+                    for key in ("code", "description", "quantity", "rate", "amount")
+                )
+                for line in invoice["lines"]
+            ], (name, page_number, rows)
+            normalized.append(Counter(words.split()))
         if reference is None:
             reference = normalized
-        assert normalized == reference, (name, "Text differs from the reference")
+        assert normalized == reference, (
+            name,
+            "An invoice has different extracted words",
+        )
         images = subprocess.check_output(["pdfimages", "-list", pdf], text=True)
         assert sorted(
             {int(line.split()[0]) for line in images.splitlines()[2:]}
         ) == list(range(1, count + 1)), name
         if i:
             results[name].append(ms)
-        print(count, name, i, round(ms, 2), len(records), flush=True)
-(work / f"pressjet-rich-compare-{count}.json").write_text(
+        print(
+            count,
+            name,
+            i,
+            round(ms, 2),
+            sum(len(invoice["lines"]) for invoice in expected),
+            flush=True,
+        )
+(work / f"invoice-batch-compare-{count}.json").write_text(
     json.dumps(
         {
             k: {"samples_ms": v, "median_ms": statistics.median(v)}
@@ -109,4 +133,4 @@ for i in range(8):
         indent=2,
     )
 )
-print((work / f"pressjet-rich-compare-{count}.json").read_text())
+print((work / f"invoice-batch-compare-{count}.json").read_text())

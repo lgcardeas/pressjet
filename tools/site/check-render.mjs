@@ -28,19 +28,21 @@ async function render(input, count) {
   return pdf;
 }
 
-const charts = await readAsset("report-charts.json");
-for (const pages of [1, 200]) {
-  const pdf = await render({ report: { pages, charts } }, pages);
-  assert.match(pdf, /\/Subtype\s*\/Image\b/);
-}
-
 const examples = await readAsset("examples.json");
 const invoice = examples.find((example) => example.kind === "invoice");
+const logo = await readAsset("invoice-batch-mark.json");
+for (const pages of [1, 200]) {
+  const pdf = await render(
+    { invoiceBatch: { pages, sample: invoice, logo } },
+    pages,
+  );
+  assert.match(pdf, /\/Subtype\s*\/Image\b/);
+}
 invoice.input.lines[0].quantity += 1;
 const data = prepareInvoiceData(invoice.input);
 assert.equal(data.balance, "$2,638.69");
 await render({ template: invoice.template, data }, 1);
 
 console.log(
-  "The browser engine rendered the edited invoice and the operations report at 1 and 200 pages.",
+  "The browser engine rendered the edited invoice and the invoice batch at 1 and 200 pages.",
 );

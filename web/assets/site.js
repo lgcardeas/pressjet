@@ -6,14 +6,16 @@ async function readAsset(name, type = "json") {
   if (!response.ok) throw new Error("Could not load " + name);
   return response[type]();
 }
-const [examples, reportBenchmark, invoice, footprint, csv] = await Promise.all([
-  readAsset("examples.json"),
-  readAsset("operations-register-metrics.json"),
-  readAsset("invoices.json"),
-  readAsset("image-sizes.json"),
-  readAsset("native-html-rows-summary.csv", "text"),
-]);
-const metrics = reportBenchmark.measurements;
+const [examples, invoiceBenchmark, invoice, footprint, csv] = await Promise.all(
+  [
+    readAsset("examples.json"),
+    readAsset("invoice-batch-metrics.json"),
+    readAsset("invoices.json"),
+    readAsset("image-sizes.json"),
+    readAsset("native-html-rows-summary.csv", "text"),
+  ],
+);
+const metrics = invoiceBenchmark.measurements;
 const [header, ...records] = csv.trim().split(/\r?\n/);
 const columns = header.split(",");
 const serviceRows = records.map((line) =>
@@ -335,7 +337,13 @@ function perf() {
     r = metrics[idx],
     k = $("#metric").value,
     unit = k === "ms" ? "ms" : "MiB";
-  $("#reading").textContent = r[k].toFixed(1) + " " + unit;
+  $("#reading").textContent =
+    r[k].toLocaleString("en-US", {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    }) +
+    " " +
+    unit;
   $("#renderLabel").textContent =
     (k === "ms" ? "Median wall time" : "Median peak RSS") +
     " · " +
@@ -397,8 +405,8 @@ $("#metric").onchange = perf;
 perf();
 $("#raw").onclick = () =>
   downloadFile(
-    "assets/operations-register-metrics.json",
-    "operations-register-metrics.json",
+    "assets/invoice-batch-metrics.json",
+    "invoice-batch-metrics.json",
   );
 const engineNames = {
   pressjet: "Pressjet JSON",
@@ -652,8 +660,12 @@ $("#run-size").onclick = () => {
     $("#run-size"),
     $("#run-result"),
     async () => ({
-      report: { pages: count, charts: await readAsset("report-charts.json") },
+      invoiceBatch: {
+        pages: count,
+        sample: examples.find((example) => example.kind === "invoice"),
+        logo: await readAsset("invoice-batch-mark.json"),
+      },
     }),
-    `operations-register-${count}.pdf`,
+    `invoice-batch-${count}.pdf`,
   );
 };

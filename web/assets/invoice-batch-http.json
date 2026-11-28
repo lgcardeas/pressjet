@@ -1,0 +1,67 @@
+{
+  "date": "2026-11-28",
+  "host": "Linux x86-64, Intel Core i7-1265U",
+  "logical_cpus": 1,
+  "memory_limit_mib_per_engine": 1024,
+  "warmups_per_engine": 1,
+  "measured_requests_per_engine": 7,
+  "pressjet": "0.1.0-beta.1",
+  "gotenberg": "9.10.3",
+  "pressjet_max_nodes": 25000,
+  "metric": "HTTP round trip including PDF download (curl time_total)",
+  "validation": "Invoice IDs, purchase orders, billing data, due dates, every line item, subtotals, balances, page counters and an embedded logo on every page.",
+  "pages": {
+    "20": {
+      "Pressjet JSON": {
+        "samples_ms": [
+          23.249,
+          22.569,
+          25.69,
+          23.475,
+          21.933,
+          22.571,
+          22.553
+        ],
+        "median_ms": 22.571
+      },
+      "Gotenberg HTML": {
+        "samples_ms": [
+          297.525,
+          275.506,
+          292.97,
+          278.548,
+          288.914,
+          280.922,
+          338.223
+        ],
+        "median_ms": 288.914
+      }
+    },
+    "200": {
+      "Pressjet JSON": {
+        "samples_ms": [
+          294.33,
+          242.075,
+          221.857,
+          218.375,
+          226.642,
+          223.94,
+          226.821
+        ],
+        "median_ms": 226.642
+      },
+      "Gotenberg HTML": {
+        "samples_ms": [
+          1111.505,
+          1194.898,
+          1134.175,
+          1044.277,
+          1043.297,
+          1028.088,
+          1064.519
+        ],
+        "median_ms": 1064.519
+      }
+    }
+  }
+}

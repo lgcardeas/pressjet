@@ -1,6 +1,6 @@
 # pressjet
 
-**Beta 1** · [Install this SDK from the versioned GitHub release](../../docs/beta.md#choose-an-sdk).
+**Beta 1** · [Install this SDK from the versioned GitHub release](https://github.com/tonysantana1492/pressjet/blob/v0.1.0-beta.1/docs/beta.md#choose-an-sdk).
 
 The official TypeScript and JavaScript SDK for [Pressjet](https://github.com/tonysantana1492/pressjet),
 the open PDF rendering service. Build documents with plain functions or JSX, and render, preview,
@@ -13,8 +13,8 @@ merge, rasterize and sign PDFs on a Pressjet server.
 ## Install
 
 ```sh
-pnpm add pressjet
-# or: npm install pressjet / yarn add pressjet / bun add pressjet
+release=https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.1
+npm install "$release/pressjet-0.1.0-beta.1.tgz"
 ```
 
 ## Export a PDF locally in Node.js
@@ -31,8 +31,14 @@ const invoice = document({ title: "Invoice 42" }, page({}, text({}, "Invoice 42"
 await writeFile("invoice-42.pdf", await renderLocal(invoice));
 ```
 
-A tagged npm release includes an optional native package for Linux x64 or ARM64. Keep optional
-dependencies enabled when installing. When bundling a Node app, keep the SDK and its native
+For local rendering on Linux, also install the platform package from the same release:
+
+```sh
+arch=$(node -p 'process.arch')
+npm install "$release/pressjet-linux-$arch-0.1.0-beta.1.tgz"
+```
+
+Keep optional dependencies enabled when installing. When bundling a Node app, keep the SDK and its native
 package external and ship both with the app. The main SDK import also works in browsers.
 
 To supply your own matching executable, pass `{ binaryPath }` or set `PRESSJET_BINARY`. The SDK

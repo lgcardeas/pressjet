@@ -7,9 +7,10 @@ non-root user.
 ## Run it
 
 ```bash
-docker run -d --name pressjet -p 8080:8080 \
+export PRESSJET_API_KEY="$(openssl rand -hex 32)"
+docker run -d --name pressjet -p 127.0.0.1:8080:8080 \
   --read-only --memory 1g --cpus 2 \
-  -e PRESSJET_API_KEY=<at least 32 characters> \
+  -e PRESSJET_API_KEY \
   ghcr.io/tonysantana1492/pressjet:0.1.0-beta.1
 ```
 

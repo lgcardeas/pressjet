@@ -6,7 +6,7 @@
 with flexbox; Pressjet lays it out, paginates it and writes the PDF in milliseconds. Run it
 yourself as one small container, and call it from any language.
 
-Compare Pressjet’s native JSON and public HTML endpoints with Gotenberg, Browserless, WeasyPrint and react-pdf on the same invoice workload. [Timings, CPU, RAM and reproduction](#benchmarks)
+**17 pages in 39.91 ms.** On a 500-item invoice, Pressjet served native JSON in 89.8–98.2% less time than Gotenberg, Browserless, react-pdf and WeasyPrint. Pressjet served the HTML version in 236.93 ms. These are median HTTP times from 21 warm sequential requests per configuration on one logical CPU. [Compare timings, CPU and memory](https://tonysantana1492.github.io/pressjet/#benchmarks) · [Method and data](#benchmarks)
 
 ## Why Pressjet
 

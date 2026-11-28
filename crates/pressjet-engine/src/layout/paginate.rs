@@ -122,7 +122,7 @@ fn open_top(node: &mut Node) {
 fn has_content(node: &Node) -> bool {
     match node.kind {
         Kind::Text => !node.lines.is_empty(),
-        Kind::Image => true,
+        Kind::Image | Kind::Barcode => true,
         _ => {
             node.children.is_empty()
                 || node.children.iter().any(|child| child.is_fixed() || has_content(child))

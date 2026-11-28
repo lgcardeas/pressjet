@@ -730,6 +730,54 @@ impl Style {
         self.widows = self.widows.or(parent.widows);
     }
 
+    /// The `transform` as one matrix `[a, b, c, d, e, f]` (x' = a·x + c·y + e,
+    /// y' = b·x + d·y + f) on the page, about the origin of the box at `x`, `y` sized `width` by
+    /// `height`; `None` without a transform. Painting and the layout report share it.
+    pub fn transform_matrix(&self, x: f32, y: f32, width: f32, height: f32) -> Option<[f32; 6]> {
+        if self.transform.is_empty() {
+            return None;
+        }
+
+        let resolve = |length: Length, size: f32| match length {
+            Length::Points(points) => points,
+            Length::Fraction(fraction) => fraction * size,
+            Length::Auto => size / 2.0,
+        };
+        let multiply = |m: [f32; 6], n: [f32; 6]| {
+            [
+                m[0] * n[0] + m[2] * n[1],
+                m[1] * n[0] + m[3] * n[1],
+                m[0] * n[2] + m[2] * n[3],
+                m[1] * n[2] + m[3] * n[3],
+                m[0] * n[4] + m[2] * n[5] + m[4],
+                m[1] * n[4] + m[3] * n[5] + m[5],
+            ]
+        };
+        let origin_x = x + resolve(self.transform_origin[0], width);
+        let origin_y = y + resolve(self.transform_origin[1], height);
+        let mut matrix = [1.0, 0.0, 0.0, 1.0, origin_x, origin_y];
+
+        for step in &self.transform {
+            let next = match *step {
+                TransformStep::Rotate(angle) => {
+                    let (sin, cos) = angle.sin_cos();
+                    [cos, sin, -sin, cos, 0.0, 0.0]
+                }
+                TransformStep::Scale(x, y) => [x, 0.0, 0.0, y, 0.0, 0.0],
+                TransformStep::Translate(x, y) => {
+                    [1.0, 0.0, 0.0, 1.0, resolve(x, width), resolve(y, height)]
+                }
+                TransformStep::Skew(x, y) => [1.0, y.tan(), x.tan(), 1.0, 0.0, 0.0],
+            };
+
+            matrix = multiply(matrix, next);
+        }
+
+        matrix = multiply(matrix, [1.0, 0.0, 0.0, 1.0, -origin_x, -origin_y]);
+
+        Some(matrix)
+    }
+
     pub fn is_row(&self) -> bool {
         self.display == Display::Flex
             && matches!(self.direction, Direction::Row | Direction::RowReverse)

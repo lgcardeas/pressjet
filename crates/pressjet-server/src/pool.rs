@@ -194,8 +194,10 @@ impl Worker {
 
         command.arg("worker").arg(heap_mb.to_string()).env_clear();
 
-        if let Some(directory) = std::env::var_os(crate::fonts::VARIABLE) {
-            command.env(crate::fonts::VARIABLE, directory);
+        for variable in [crate::fonts::VARIABLE, crate::fonts::VERIFICATION_KEY] {
+            if let Some(value) = std::env::var_os(variable) {
+                command.env(variable, value);
+            }
         }
 
         let mut child = command

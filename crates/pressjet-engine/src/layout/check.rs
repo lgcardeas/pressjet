@@ -29,6 +29,8 @@ const MAXIMUM_DIAGNOSTICS: usize = 50;
 /// A last page with less of its content area used than this is reported.
 const SPARSE_PAGE: f32 = 0.15;
 /// An image drawn with fewer pixels per inch than this looks soft in print.
+/// The smallest module, in millimetres, that common scanners and phone cameras read in print.
+const MINIMUM_MODULE_MM: f32 = 0.25;
 const MINIMUM_IMAGE_DPI: f32 = 100.0;
 const LISTED_CHARACTERS: usize = 8;
 /// Lines closer together than this share of the font size are reported as overlapping.
@@ -623,6 +625,7 @@ fn kind_name(node: &Node) -> &'static str {
         Kind::View => "view",
         Kind::Text => "text",
         Kind::Image => "image",
+        Kind::Barcode => "barcode",
     }
 }
 
@@ -663,6 +666,54 @@ struct Inspector<'a> {
     read: HashSet<u32>,
     page: usize,
     sheet: Rect,
+    /// The transforms of the ancestors of the node being visited, composed.
+    matrix: [f32; 6],
+    /// Barcodes and everything else that puts ink on the page being visited, by node id.
+    barcodes: Vec<(Rect, u32)>,
+    marks: Vec<(Rect, u32)>,
+}
+
+const IDENTITY: [f32; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+
+fn compose(m: [f32; 6], n: [f32; 6]) -> [f32; 6] {
+    [
+        m[0] * n[0] + m[2] * n[1],
+        m[1] * n[0] + m[3] * n[1],
+        m[0] * n[2] + m[2] * n[3],
+        m[1] * n[2] + m[3] * n[3],
+        m[0] * n[4] + m[2] * n[5] + m[4],
+        m[1] * n[4] + m[3] * n[5] + m[5],
+    ]
+}
+
+impl Rect {
+    /// The box that holds this one once `matrix` moves it.
+    fn mapped(&self, m: [f32; 6]) -> Rect {
+        if m == IDENTITY {
+            return *self;
+        }
+
+        let corners = [
+            (self.left, self.top),
+            (self.right, self.top),
+            (self.right, self.bottom),
+            (self.left, self.bottom),
+        ]
+        .map(|(x, y)| (m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]));
+
+        Rect {
+            left: corners.iter().map(|c| c.0).fold(f32::INFINITY, f32::min),
+            top: corners.iter().map(|c| c.1).fold(f32::INFINITY, f32::min),
+            right: corners.iter().map(|c| c.0).fold(f32::NEG_INFINITY, f32::max),
+            bottom: corners.iter().map(|c| c.1).fold(f32::NEG_INFINITY, f32::max),
+        }
+    }
+
+    /// Whether the two boxes share more than a hairline.
+    fn overlaps(&self, other: &Rect) -> bool {
+        self.left.max(other.left) + TOLERANCE < self.right.min(other.right)
+            && self.top.max(other.top) + TOLERANCE < self.bottom.min(other.bottom)
+    }
 }
 
 impl Inspector<'_> {
@@ -846,6 +897,28 @@ impl Inspector<'_> {
         }
     }
 
+    /// A code whose modules are smaller than a quarter of a millimetre prints too fine for most
+    /// scanners and phone cameras.
+    fn barcode_size(&mut self, node: &Node) {
+        let Some(barcode) = node.barcode.as_ref() else { return };
+        let frame = &node.frame;
+        let width = frame.width - frame.padding[LEFT] - frame.padding[RIGHT];
+        let height = frame.height - frame.padding[TOP] - frame.padding[BOTTOM];
+        let (module, _, _, _) = barcode.symbol.fit(width.max(0.0), height.max(0.0));
+        let millimetres = module * 25.4 / 72.0;
+
+        if millimetres < MINIMUM_MODULE_MM {
+            self.find(
+                "barcode_too_small",
+                Severity::Warning,
+                node,
+                format!("the barcode's modules are {millimetres:.2} mm wide; scanners need {MINIMUM_MODULE_MM} mm or more"),
+                "Make the barcode larger, or put less in its value.",
+                vec![("module", json!((millimetres * 100.0).round() / 100.0))],
+            );
+        }
+    }
+
     /// Checks one node at its place on the page, then its children. `inherited` marks the page
     /// edges an ancestor already passes, so one oversized box reports once and not per child.
     /// `whole` is set inside a block that may not be split across pages.
@@ -859,7 +932,13 @@ impl Inspector<'_> {
     ) {
         let x = origin.0 + node.frame.left;
         let y = origin.1 + node.frame.top;
-        let rect = ink(node, x, y);
+        let outer = self.matrix;
+
+        if let Some(own) = node.style.transform_matrix(x, y, node.frame.width, node.frame.height) {
+            self.matrix = compose(outer, own);
+        }
+
+        let rect = ink(node, x, y).mapped(self.matrix);
         let mut outside = inherited;
         let whole = whole || (node.kind != Kind::Page && !node.wrap);
 
@@ -918,16 +997,66 @@ impl Inspector<'_> {
                 self.glyphs(node);
                 self.broken_words(node);
                 self.cramped_lines(node);
+
+                let frame = &node.frame;
+                let (left, top) = (
+                    x + frame.padding[LEFT] + frame.border[LEFT],
+                    y + frame.padding[TOP] + frame.border[TOP],
+                );
+
+                for line in node.lines.iter().filter(|line| line.width > 0.0) {
+                    let line_box = Rect {
+                        left: left + line.x,
+                        top: top + line.y,
+                        right: left + line.x + line.width,
+                        bottom: top + line.y + line.height,
+                    };
+
+                    self.marks.push((line_box.mapped(self.matrix), node.id));
+                }
             }
-            Kind::Image => self.resolution(node),
+            Kind::Image => {
+                self.resolution(node);
+                self.marks.push((rect, node.id));
+            }
+            Kind::Barcode => {
+                self.barcode_size(node);
+                self.barcodes.push((rect, node.id));
+            }
             Kind::Page | Kind::View => {}
         }
 
         let frame = &node.frame;
-        let own = Rect { left: x, top: y, right: x + frame.width, bottom: y + frame.height };
+        let own = Rect { left: x, top: y, right: x + frame.width, bottom: y + frame.height }
+            .mapped(self.matrix);
 
         for child in &node.children {
             self.visit(child, (x, y), Some((node, own)), outside, whole);
+        }
+
+        self.matrix = outer;
+    }
+
+    /// A barcode that text or an image covers cannot be scanned, and what covers it cannot be
+    /// read: reported once per barcode, on the page being visited.
+    fn covered_barcodes(&mut self) {
+        let barcodes = std::mem::take(&mut self.barcodes);
+        let marks = std::mem::take(&mut self.marks);
+
+        for (code, id) in barcodes {
+            if marks.iter().any(|(mark, other)| *other != id && mark.overlaps(&code)) {
+                let pointer = self.pointers.get(id as usize).cloned().unwrap_or_default();
+
+                self.report.add(Finding {
+                    code: "barcode_covered",
+                    severity: Severity::Warning,
+                    pointer: &pointer,
+                    page: Some(self.page),
+                    message: "text or an image is drawn over the barcode, which then cannot be scanned".into(),
+                    fix: "Move the barcode or what covers it; a verification code can take another position.".into(),
+                    details: Vec::new(),
+                });
+            }
         }
     }
 }
@@ -941,7 +1070,7 @@ fn in_flow(node: &&Node) -> bool {
 fn closing_text(node: &Node) -> Option<&Node> {
     match node.kind {
         Kind::Text => Some(node),
-        Kind::Image => None,
+        Kind::Image | Kind::Barcode => None,
         Kind::Page | Kind::View => {
             if node.style.is_row() {
                 return None;
@@ -956,7 +1085,7 @@ fn closing_text(node: &Node) -> Option<&Node> {
 fn opening_text(node: &Node) -> Option<&Node> {
     match node.kind {
         Kind::Text => Some(node),
-        Kind::Image => None,
+        Kind::Image | Kind::Barcode => None,
         Kind::Page | Kind::View => opening_text(node.children.iter().find(in_flow)?),
     }
 }
@@ -1009,6 +1138,9 @@ fn inspect(laid: &Laid, pointers: &[String], report: &mut Report) -> Vec<Value> 
         read: HashSet::new(),
         page: 0,
         sheet: Rect { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 },
+        matrix: IDENTITY,
+        barcodes: Vec::new(),
+        marks: Vec::new(),
     };
     let mut summaries = Vec::new();
 
@@ -1022,6 +1154,7 @@ fn inspect(laid: &Laid, pointers: &[String], report: &mut Report) -> Vec<Value> 
         inspector.page = number;
         inspector.sheet = Rect { left: 0.0, top: 0.0, right: page.width, bottom: page.height };
         inspector.visit(&page.node, (0.0, 0.0), None, [false; 4], false);
+        inspector.covered_barcodes();
 
         if continued && !continues && used < SPARSE_PAGE {
             inspector.find(
@@ -1077,6 +1210,8 @@ pub fn check(layout: Option<&Value>, fonts: Option<&Value>, limits: &Limits) -> 
 
 fn check_with_fonts(layout: Option<&Value>, limits: &Limits) -> Vec<u8> {
     let mut report = Report::default();
+    let stamped = crate::verification::stamp(layout);
+    let layout = stamped.as_ref().or(layout);
 
     let Some(root) = layout else {
         report.refuse("", "the request has no layout", "Send the document as \"layout\".");
@@ -1272,6 +1407,26 @@ mod tests {
         ]);
 
         assert_eq!(codes(&report(&twice)), ["invalid_document"]);
+    }
+
+    #[test]
+    fn covered_and_tiny_barcodes_are_reported() {
+        let code = |width: f32| {
+            node(
+                "barcode",
+                json!({ "format": "qr", "value": "https://example.com/a/long/address", "style": { "width": width } }),
+                vec![],
+            )
+        };
+        let over = node(
+            "text",
+            json!({ "style": { "position": "absolute", "top": 40, "left": 40 } }),
+            vec![json!("Covering words")],
+        );
+        let covered = report(&document(vec![code(60.0), over]));
+
+        assert!(codes(&covered).contains(&"barcode_covered".to_owned()));
+        assert_eq!(codes(&report(&document(vec![code(14.0)]))), ["barcode_too_small"]);
     }
 
     #[test]

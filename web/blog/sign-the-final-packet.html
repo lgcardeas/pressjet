@@ -10,6 +10,7 @@
     <title>Sign the packet after the last merge · Pressjet Blog</title>
     <link rel="icon" href="../pressjet-icon.svg" />
     <link rel="stylesheet" href="blog.css" />
+    <link rel="stylesheet" href="../assets/code.css" />
   </head>
   <body>
     <header>
@@ -56,25 +57,132 @@
             and key. Use a server-side credential with permission to merge and
             sign.
           </p>
-          <pre
-            tabindex="0"
-          ><code>import { readFile, writeFile } from &quot;node:fs/promises&quot;;
-import { Pressjet } from &quot;pressjet&quot;;
+          <label class="example-language" hidden
+            >Example language
+            <select id="example-language" aria-controls="article-example">
+              <option value="javascript">JavaScript</option>
+              <option value="typescript">TypeScript</option>
+              <option value="python">Python</option>
+              <option value="go">Go</option>
+              <option value="php">PHP</option>
+            </select></label
+          >
+          <div id="article-example" data-code-example>
+            <pre
+              tabindex="0"
+              data-language="javascript"
+            ><code>import { readFile, writeFile } from "node:fs/promises";
+import { Pressjet } from "pressjet";
 
 const client = new Pressjet({
-  baseUrl: &quot;http://localhost:8080&quot;,
+  baseUrl: "http://localhost:8080",
   apiKey: process.env.PRESSJET_API_KEY
 });
 const parts = await Promise.all(
-  [&quot;invoice.pdf&quot;, &quot;terms.pdf&quot;].map(path =&gt; readFile(path))
+  ["invoice.pdf", "terms.pdf"].map(path =&gt; readFile(path))
 );
 const packet = await client.merge(parts);
 const signed = await client.sign(packet, {
-  name: &quot;Accounts team&quot;,
-  reason: &quot;Invoice and applicable terms&quot;,
+  name: "Accounts team",
+  reason: "Invoice and applicable terms",
   signingTime: new Date()
 });
-await writeFile(&quot;customer-packet.pdf&quot;, signed);</code></pre>
+await writeFile("customer-packet.pdf", signed);</code></pre>
+            <template data-language="typescript">
+              <pre><code>import { readFile, writeFile } from "node:fs/promises";
+import { Pressjet } from "pressjet";
+
+const client = new Pressjet({
+  baseUrl: "http://localhost:8080",
+  apiKey: process.env.PRESSJET_API_KEY
+});
+const parts = await Promise.all(
+  ["invoice.pdf", "terms.pdf"].map(path =&gt; readFile(path))
+);
+const packet = await client.merge(parts);
+const signed: Uint8Array = await client.sign(packet, {
+  name: "Accounts team",
+  reason: "Invoice and applicable terms",
+  signingTime: new Date()
+});
+await writeFile("customer-packet.pdf", signed);</code></pre></template
+            ><template data-language="python">
+              <pre><code>from datetime import datetime, timezone
+from os import environ
+from pathlib import Path
+
+import pressjet
+
+with pressjet.Client(api_key=environ["PRESSJET_API_KEY"], base_url="http://localhost:8080") as client:
+
+    parts = [Path(name).read_bytes() for name in ["invoice.pdf", "terms.pdf"]]
+    packet = client.merge(parts)
+    signed = client.sign(
+        packet,
+        name="Accounts team",
+        reason="Invoice and applicable terms",
+        signing_time=datetime.now(timezone.utc),
+    )
+    Path("customer-packet.pdf").write_bytes(signed)</code></pre></template
+            ><template data-language="go">
+              <pre><code>package main
+
+import (
+	"context"
+	"os"
+	"time"
+
+    pressjet "github.com/tonysantana1492/pressjet/sdks/go"
+)
+
+func must[T any](value T, err error) T {
+    if err != nil {
+        panic(err)
+    }
+    return value
+}
+
+func main() {
+    ctx := context.Background()
+    client := pressjet.NewClient()
+    invoice := must(os.ReadFile("invoice.pdf"))
+    terms := must(os.ReadFile("terms.pdf"))
+    packet := must(client.Merge(ctx, invoice, terms))
+    signed := must(client.Sign(ctx, packet, pressjet.SignatureDetails{
+        Name: "Accounts team",
+        Reason: "Invoice and applicable terms",
+        SigningTime: time.Now(),
+    }))
+    if err := os.WriteFile("customer-packet.pdf", signed, 0644); err != nil {
+        panic(err)
+    }
+}</code></pre></template
+            ><template data-language="php">
+              <pre><code>&lt;?php
+require __DIR__ . '/vendor/autoload.php';
+
+use Pressjet\Client;
+
+$client = new Client(
+    apiKey: getenv('PRESSJET_API_KEY'),
+    baseUrl: 'http://localhost:8080',
+);
+
+$invoice = file_get_contents('invoice.pdf');
+$terms = file_get_contents('terms.pdf');
+if ($invoice === false || $terms === false) {
+    throw new RuntimeException('Could not read the input PDFs');
+}
+$packet = $client-&gt;merge([$invoice, $terms]);
+$signed = $client-&gt;sign(
+    $packet,
+    'Accounts team',
+    'Invoice and applicable terms',
+    new DateTimeImmutable(),
+);
+file_put_contents('customer-packet.pdf', $signed);</code></pre>
+            </template>
+          </div>
           <h2 id="section-2">Read two results from the verifier</h2>
           <p>
             Pressjet applies a PAdES B-B signature with RSA and SHA-256. Run
@@ -127,12 +235,20 @@ await writeFile(&quot;customer-packet.pdf&quot;, signed);</code></pre>
         ><a href="index.html">All articles ↗</a>
       </div>
     </main>
-    <footer>
-      <div class="wrap end">
+    <footer class="site-footer">
+      <div class="wrap footer-layout">
         <a class="brand" href="../index.html"
-          ><img alt="" src="../pressjet-icon.svg" />Pressjet</a
-        ><a href="index.html">All articles ↑</a>
+          ><img src="../pressjet-icon.svg" alt="" />Pressjet</a
+        >
+        <nav class="footer-links" aria-label="Footer">
+          <a href="../index.html#benchmarks">Benchmarks</a>
+          <a href="../blog/index.html">Blog</a>
+          <a href="../beta.html">Install beta</a>
+          <a href="https://github.com/tonysantana1492/pressjet">GitHub ↗</a>
+        </nav>
+        <p class="footer-copyright">© 2026 Pressjet. All rights reserved.</p>
       </div>
     </footer>
+    <script type="module" src="../assets/code.js"></script>
   </body>
 </html>

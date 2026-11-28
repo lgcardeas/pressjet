@@ -254,7 +254,7 @@ a:hover {
   margin: 16px 0 22px;
   tab-size: 2;
 }
-.prose p code {
+.prose :is(p, li) code {
   font: 0.83em var(--mono);
   overflow-wrap: anywhere;
   background: #e7eadf;
@@ -421,5 +421,17 @@ footer {
     overflow-wrap: anywhere;
     background: #fff;
     color: #111;
+  }
+}
+
+.prose .code-frame pre {
+  margin: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+@media (max-width: 720px) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

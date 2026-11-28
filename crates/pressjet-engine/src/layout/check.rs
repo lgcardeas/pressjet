@@ -54,6 +54,8 @@ struct Report {
     seen: HashSet<(&'static str, String)>,
     errors: usize,
     dropped: usize,
+    /// Where each named node was placed.
+    anchors: Vec<Value>,
 }
 
 struct Finding<'a> {
@@ -122,6 +124,11 @@ impl Report {
         report.insert("ok".into(), json!(self.errors == 0));
         report.insert("pageCount".into(), json!(pages.len()));
         report.insert("pages".into(), Value::Array(pages));
+
+        if !self.anchors.is_empty() {
+            report.insert("anchors".into(), Value::Array(self.anchors));
+        }
+
         report.insert("diagnostics".into(), Value::Array(self.diagnostics));
 
         if self.dropped > 0 {
@@ -1039,7 +1046,7 @@ fn inspect(laid: &Laid, pointers: &[String], report: &mut Report) -> Vec<Value> 
                     Severity::Warning,
                     heading,
                     "a heading is the last thing on the page and what it introduces starts on the next".to_owned(),
-                    "Set break: true on the heading, or wrap the heading and the block after it in a view with wrap: false.",
+                    "Set keepWithNext: true on the heading, so it moves to the next page with the first lines of what it introduces.",
                     Vec::new(),
                 );
             }
@@ -1095,6 +1102,20 @@ fn check_with_fonts(layout: Option<&Value>, limits: &Limits) -> Vec<u8> {
     match laid {
         Ok((laid, pointers)) => {
             let pages = inspect(&laid, &pointers, &mut report);
+
+            report.anchors = super::anchors(&laid.pages)
+                .into_iter()
+                .map(|anchor| {
+                    json!({
+                        "id": anchor.name.as_ref(),
+                        "page": anchor.page + 1,
+                        "x": points(anchor.left),
+                        "y": points(anchor.top),
+                        "width": points(anchor.width),
+                        "height": points(anchor.height),
+                    })
+                })
+                .collect();
 
             report.finish(pages)
         }
@@ -1227,6 +1248,30 @@ mod tests {
             places,
             ["/properties/title", "/properties/lang", "/children/0/children/0/properties/alt"]
         );
+    }
+
+    #[test]
+    fn named_nodes_are_reported_where_they_were_placed() {
+        let line = node(
+            "view",
+            json!({ "id": "sig:t1", "style": { "width": 200, "height": 30 } }),
+            vec![],
+        );
+        let placed = report(&document(vec![
+            node("view", json!({ "style": { "height": 40 } }), vec![]),
+            line,
+        ]));
+
+        assert_eq!(placed["anchors"][0]["id"], json!("sig:t1"));
+        assert_eq!(placed["anchors"][0]["page"], json!(1));
+        assert_eq!(placed["anchors"][0]["width"], json!(200.0));
+
+        let twice = document(vec![
+            node("view", json!({ "id": "a" }), vec![]),
+            node("view", json!({ "id": "a" }), vec![]),
+        ]);
+
+        assert_eq!(codes(&report(&twice)), ["invalid_document"]);
     }
 
     #[test]

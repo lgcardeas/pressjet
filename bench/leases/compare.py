@@ -8,12 +8,12 @@ original HTML. Nothing here uses Pressjet. Printed as one JSON line per candidat
 | Field | Meaning |
 | --- | --- |
 | `pages` | the candidate's page count, and the reference's |
-| `same_text` | the body text matches word for word, ignoring whitespace, list markers, footers and repeated table headers |
+| `same_text` | the body text matches word for word, ignoring whitespace, list markers, footers, repeated table headers and hidden signature markers |
 | `page_starts` | pages that begin with the same three words as the reference's page of that number |
 | `footers` | pages whose footer has the lease id and the right "Page X of Y" |
 | `stranded_headings` | numbered headings that end a page that is not the last |
 | `justified` | the share of long lines (more than 8 words, not the last of a paragraph) that reach the right margin |
-| `markers` | hidden signature markers found as text |
+| `markers` | signature places found: hidden `[[sig:…]]` text markers, or named destinations (`id`) |
 """
 
 import json
@@ -57,6 +57,9 @@ def words(pages):
     for header in HEADERS:
         text = text.replace(header, " ")
 
+    # Hidden signature markers are placement aids, not lease text.
+    text = re.sub(r"\[\[[a-z]+:[a-z0-9]+\]\]", " ", text)
+
     return "".join(text.replace("•", " ").split())
 
 
@@ -84,6 +87,13 @@ def justified(pages):
     return round(reached / total, 3) if total else None
 
 
+def destinations(pdf):
+    """The named destinations of signature places, as `pdfinfo -dests` lists them."""
+    listed = subprocess.run(["pdfinfo", "-dests", pdf], capture_output=True, text=True, check=True).stdout
+
+    return len(re.findall(r'"(?:sig|dmg):', listed))
+
+
 def compare(reference, candidate):
     ref, got = lines(reference), lines(candidate)
     total = len(got)
@@ -105,7 +115,7 @@ def compare(reference, candidate):
         "footers": [footers, total],
         "stranded_headings": stranded,
         "justified": [justified(got), justified(ref)],
-        "markers": sum(line[3].count("[[") for page in got for line in page),
+        "markers": sum(line[3].count("[[") for page in got for line in page) or destinations(candidate),
     }
 
 

@@ -8,10 +8,13 @@ pub mod style;
 pub mod text;
 mod tree;
 
+use std::collections::HashSet;
+use std::rc::Rc;
+
 use serde_json::Value;
 
 use crate::layout::paginate::LaidPage;
-use crate::layout::tree::PageSource;
+use crate::layout::tree::{Node, PageSource};
 use crate::limits::Limits;
 
 pub use check::check;
@@ -20,6 +23,57 @@ pub use check::check;
 struct Laid {
     pages: Vec<LaidPage>,
     sources: Vec<usize>,
+}
+
+/// Where a named node was placed: the page it first appears on (from 0) and its box there, in
+/// points from the page's top left corner.
+pub(crate) struct Anchor {
+    pub name: Rc<str>,
+    pub page: usize,
+    pub left: f32,
+    pub top: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+/// The named nodes of the laid-out pages, each where it first appears, in page order.
+pub(crate) fn anchors(pages: &[LaidPage]) -> Vec<Anchor> {
+    fn visit(
+        node: &Node,
+        x: f32,
+        y: f32,
+        page: usize,
+        seen: &mut HashSet<Rc<str>>,
+        found: &mut Vec<Anchor>,
+    ) {
+        let (left, top) = (x + node.frame.left, y + node.frame.top);
+
+        if let Some(name) = &node.anchor
+            && seen.insert(name.clone())
+        {
+            found.push(Anchor {
+                name: name.clone(),
+                page,
+                left,
+                top,
+                width: node.frame.width,
+                height: node.frame.height,
+            });
+        }
+
+        for child in &node.children {
+            visit(child, left, top, page, seen, found);
+        }
+    }
+
+    let mut seen = HashSet::new();
+    let mut found = Vec::new();
+
+    for (page, laid) in pages.iter().enumerate() {
+        visit(&laid.node, 0.0, 0.0, page, &mut seen, &mut found);
+    }
+
+    found
 }
 
 /// Lays out and paginates every page node, then fills in the page numbers.

@@ -195,6 +195,7 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "role",
             "level",
             "alt",
+            "id",
         ],
         "text" => &[
             "fixed",
@@ -206,8 +207,9 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "role",
             "level",
             "alt",
+            "id",
         ],
-        "image" => &["fixed", "wrap", "break", "style", "src", "keepWithNext", "role", "alt"],
+        "image" => &["fixed", "wrap", "break", "style", "src", "keepWithNext", "role", "alt", "id"],
         _ => return None,
     })
 }
@@ -314,6 +316,8 @@ pub struct Node {
     pub keep_with_next: bool,
     /// The node's place in the logical structure, when its request names one.
     pub role: Option<Role>,
+    /// The name the request gave the node: the report and the PDF say where it was placed.
+    pub anchor: Option<Rc<str>>,
     pub page_break: bool,
     /// Set on a node that starts a page because of its `break`: its top margin is kept there, as
     /// CSS keeps the margins after a forced break and drops them after an unforced one.
@@ -509,6 +513,8 @@ struct Builder<'a> {
     pointers: Option<Vec<String>>,
     /// The logical structure by node id, collected only for a tagged document.
     structure: Option<Vec<Option<Structure>>>,
+    /// The ids named so far, which must be unique.
+    anchors: std::collections::HashSet<String>,
 }
 
 const INVALID: &str = "Invalid visual layout";
@@ -617,6 +623,25 @@ impl Builder<'_> {
         if properties.get("alt").and_then(Value::as_str).is_some_and(|alt| utf16_length(alt) > 2000)
         {
             return Err(self.at("alternative text is at most 2000 characters", "/properties/alt"));
+        }
+
+        if let Some(id) = properties.get("id") {
+            let valid = id.as_str().is_some_and(|id| {
+                (1..=64).contains(&id.len())
+                    && id
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | ':'))
+            });
+
+            if !valid {
+                return Err(
+                    self.at("an id is 1 to 64 letters, digits, _ - . or :", "/properties/id")
+                );
+            }
+
+            if !self.anchors.insert(id.as_str().unwrap_or_default().to_owned()) {
+                return Err(self.at("another node has this id", "/properties/id"));
+            }
         }
 
         if let Some(role) = properties.get("role")
@@ -738,6 +763,7 @@ impl Builder<'_> {
             keep_together: flag("keepTogether").unwrap_or(false),
             keep_with_next: flag("keepWithNext").unwrap_or(false),
             role,
+            anchor: properties.get("id").and_then(Value::as_str).map(Rc::from),
             page_break: flag("break").unwrap_or(false),
             forced_start: false,
             children: VecDeque::new(),
@@ -936,6 +962,7 @@ fn build_with(
         path: Vec::new(),
         pointers: with_pointers.then(Vec::new),
         structure: None,
+        anchors: std::collections::HashSet::new(),
     };
     let root = layout.ok_or_else(|| format!("{INVALID}: the request has no layout"))?;
     let (_, properties, children) = builder.inspect(root, None, 0)?;

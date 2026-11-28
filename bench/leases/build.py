@@ -196,11 +196,12 @@ def native(d, standards=False):
     def sig(g, kind):
         role = [T({}, g["role"])] if kind == "sig" else []
         label = "Signature and date" if kind == "sig" else "Signature"
-        marker = n("text", {"style": s["mk"], "role": "artifact"}, f"[[{kind}:{g['key']}]]")
+        # The line is named, so the report and the PDF say where to place the signature box.
+        line = V(s["line"], {"id": f"{kind}:{g['key']}"})
 
         return V(s["sig"], {"wrap": False, "role": "section"},
                  V(s["half"], {}, T({"fontWeight": 700}, g["name"]), role),
-                 V(s["half"], {}, V(s["line"], {}, marker), T({}, label)))
+                 V(s["half"], {}, line, T({}, label)))
 
     def heading(title, level=2, style=None):
         return n("text", {"style": style or s["h2"], "keepWithNext": True, "role": "heading", "level": level}, title)

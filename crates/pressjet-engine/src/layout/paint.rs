@@ -10,7 +10,7 @@ use krilla::Document as PdfDocument;
 use krilla::SerializeSettings;
 use krilla::color::rgb;
 use krilla::configure::{Accessibility, Archival, Configuration, ConfigurationBuilder};
-use krilla::destination::XyzDestination;
+use krilla::destination::{NamedDestination, XyzDestination};
 use krilla::error::KrillaError;
 use krilla::geom::{Path, PathBuilder, Point, Transform};
 use krilla::metadata::{DateTime, Metadata};
@@ -26,6 +26,7 @@ use krilla::tagging::{
 use krilla::text::{GlyphId, KrillaGlyph};
 
 use crate::fonts::fonts;
+use crate::layout::anchors;
 use crate::layout::paginate::LaidPage;
 use crate::layout::style::{
     BOTTOM, BOTTOM_LEFT, BOTTOM_RIGHT, BorderStyle, Color, LEFT, Length, ObjectFit, RIGHT, Style,
@@ -1075,6 +1076,15 @@ pub fn write(
 
     if !tags.headings.is_empty() {
         document.set_outline(outline(&tags.headings));
+    }
+
+    // Every named node is a named destination, so a PDF reader finds where it was placed.
+    for anchor in anchors(pages) {
+        let destination = XyzDestination::new(anchor.page, Point::from_xy(anchor.left, anchor.top));
+
+        let named = NamedDestination::new(anchor.name.to_string(), destination);
+
+        document.register_named_destination(named).ok_or("Two nodes have the same id")?;
     }
 
     if tagged {

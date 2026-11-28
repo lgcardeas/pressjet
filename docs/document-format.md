@@ -28,11 +28,12 @@ names it and its place (`invalid_document`, see [errors](errors.md)). Nothing is
 
 | Node | Properties | Children |
 | --- | --- | --- |
-| `document` | `title`, `author`, `lang`, `created`, `conformance` | one or more `page` |
-| `page` | `size`, `style` | `view`, `text`, `image` |
-| `view` | `style`, `fixed`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `role`, `level`, `alt`, `id` | `view`, `text`, `image` |
+| `document` | `title`, `author`, `lang`, `created`, `conformance`, `verification` | one or more `page` |
+| `page` | `size`, `style` | `view`, `text`, `image`, `barcode` |
+| `view` | `style`, `fixed`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `role`, `level`, `alt`, `id` | `view`, `text`, `image`, `barcode` |
 | `text` | `style`, `fixed`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `pageNumberText`, `role`, `level`, `alt`, `id` | strings, `text`, `image` |
 | `image` | `src` (required), `style`, `fixed`, `wrap`, `break`, `keepWithNext`, `role`, `alt`, `id` | none |
+| `barcode` | `format` and `value` (required), `errorCorrection`, `columns`, `style`, `fixed`, `wrap`, `break`, `keepWithNext`, `role`, `alt`, `id` | none |
 
 - **`page`** is a template, not a single sheet: its content flows onto as many pages of the same size
   and style as it needs. `size` is `LETTER` (default, 612 × 792 pt), `A4`, `LEGAL` or `A5`,
@@ -43,6 +44,10 @@ names it and its place (`invalid_document`, see [errors](errors.md)). Nothing is
   `text` node is accepted and checked, but not drawn yet; put images in a `view`.
 - **`image`** `src` is PNG or JPEG bytes as base64, or a `data:` URL. Images are never fetched from
   the network. JPEG camera orientation is honored.
+- **`barcode`** draws a QR, PDF417, Data Matrix or Code 128 symbol as vectors; `value` may hold
+  `{pageNumber}` and `{totalPages}`. The document property **`verification`** stamps every page
+  with a code that names the document, its source and the page. See
+  [Barcodes and verification codes](verification.md).
 
 ## Pagination
 

@@ -574,6 +574,66 @@
                   "maxItems": 2
                 }
               ]
+            },
+            "verification": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id"
+              ],
+              "description": "Adds a verification code to the margin of every page: the document id, a digest of this source, the page number and total, and, when the server holds a verification key, an Ed25519 signature. /v1/verify reads it back. The code is sized to fit the page's margin so it never covers content.",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_.:/-]{1,64}$",
+                  "description": "The document's reference, such as a contract number."
+                },
+                "url": {
+                  "type": "string",
+                  "pattern": "^https://\\S+$",
+                  "maxLength": 200,
+                  "description": "Where a phone camera opens the code. The code carries the url with id, v, d, p and s query parameters; without it the code is the text PJV1:id:digest:page/total:signature."
+                },
+                "format": {
+                  "enum": [
+                    "qr",
+                    "pdf417",
+                    "datamatrix"
+                  ],
+                  "default": "qr"
+                },
+                "position": {
+                  "enum": [
+                    "bottom-right",
+                    "bottom-left",
+                    "bottom-center",
+                    "top-right",
+                    "top-left",
+                    "left-edge",
+                    "right-edge"
+                  ],
+                  "default": "bottom-right",
+                  "description": "The edge positions run the code and its caption up the page's side margin."
+                },
+                "size": {
+                  "type": "number",
+                  "minimum": 18,
+                  "maximum": 144,
+                  "default": 72,
+                  "description": "The code's short side in points, reduced when the margin is smaller."
+                },
+                "caption": {
+                  "type": "boolean",
+                  "default": true,
+                  "description": "Print the id and page number beside the code."
+                },
+                "inset": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 144,
+                  "description": "Distance from the page edge in points; by default the code is centred in the margin."
+                }
+              }
             }
           }
         },
@@ -632,6 +692,9 @@
         },
         {
           "$ref": "#/$defs/image"
+        },
+        {
+          "$ref": "#/$defs/barcode"
         }
       ]
     },
@@ -906,6 +969,128 @@
               "type": "string",
               "maxLength": 2000,
               "description": "Alternative text of an image or figure."
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.:-]{1,64}$",
+              "description": "A unique name: the layout report lists where the node was placed, and the PDF carries it as a named destination."
+            }
+          }
+        },
+        "children": {
+          "type": "array",
+          "maxItems": 0
+        }
+      }
+    },
+    "barcode": {
+      "type": "object",
+      "description": "A barcode drawn as vectors: QR, PDF417, Data Matrix or Code 128. Never split across pages. Without a size it takes one point per module; a two-dimensional code keeps square modules and is centred in its box, a linear code fills it. The color style sets the dark modules.",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "properties",
+        "children"
+      ],
+      "properties": {
+        "type": {
+          "const": "barcode"
+        },
+        "properties": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "format",
+            "value"
+          ],
+          "properties": {
+            "style": {
+              "$ref": "#/$defs/style"
+            },
+            "fixed": {
+              "type": "boolean",
+              "description": "Repeat on every page the parent spans (headers, footers)."
+            },
+            "wrap": {
+              "type": "boolean",
+              "default": true,
+              "description": "false keeps the node on one page, moving it whole to the next."
+            },
+            "break": {
+              "type": "boolean",
+              "description": "Start this node on a new page."
+            },
+            "format": {
+              "enum": [
+                "qr",
+                "pdf417",
+                "datamatrix",
+                "code128"
+              ],
+              "description": "The symbology. code128 holds printable ASCII only."
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4000,
+              "description": "What the code holds. {pageNumber} and {totalPages} are replaced on each page."
+            },
+            "errorCorrection": {
+              "oneOf": [
+                {
+                  "enum": [
+                    "L",
+                    "M",
+                    "Q",
+                    "H"
+                  ]
+                },
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 8
+                }
+              ],
+              "description": "QR: L, M (default), Q or H. PDF417: 0 to 8 (recommended by the data size when absent). Other formats refuse it."
+            },
+            "columns": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 30,
+              "description": "PDF417 data columns; otherwise chosen so the symbol takes the shape of its box."
+            },
+            "keepWithNext": {
+              "type": "boolean",
+              "default": false,
+              "description": "No page break between this node and the start of the next one (CSS break-after: avoid)."
+            },
+            "role": {
+              "type": "string",
+              "enum": [
+                "heading",
+                "paragraph",
+                "list",
+                "listItem",
+                "label",
+                "listBody",
+                "table",
+                "tableHead",
+                "tableBody",
+                "row",
+                "headerCell",
+                "cell",
+                "figure",
+                "caption",
+                "section",
+                "quote",
+                "artifact"
+              ],
+              "description": "The node's place in the logical structure of a tagged (PDF/UA) document; artifact leaves decoration out of it."
+            },
+            "alt": {
+              "type": "string",
+              "maxLength": 2000,
+              "description": "Alternative text of the barcode; \"Barcode\" when absent."
             },
             "id": {
               "type": "string",

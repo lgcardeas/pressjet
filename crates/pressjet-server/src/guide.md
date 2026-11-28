@@ -46,11 +46,12 @@ empty. Unknown keys are refused, never ignored.
 
 | Node | Properties | Children |
 | --- | --- | --- |
-| `document` | `title`, `author`, `lang`, `created`, `conformance` | `page` |
-| `page` | `size` (`LETTER` default, `A4`, `LEGAL`, `A5`, `A4 landscape`, `"210mm 297mm"`), `style` | `view`, `text`, `image` |
-| `view` | `style`, `fixed`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `role`, `id` | `view`, `text`, `image` |
+| `document` | `title`, `author`, `lang`, `created`, `conformance`, `verification` | `page` |
+| `page` | `size` (`LETTER` default, `A4`, `LEGAL`, `A5`, `A4 landscape`, `"210mm 297mm"`), `style` | `view`, `text`, `image`, `barcode` |
+| `view` | `style`, `fixed`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `role`, `id` | `view`, `text`, `image`, `barcode` |
 | `text` | `style`, `fixed`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `pageNumberText`, `role`, `level`, `id` | strings and nested `text` (spans) |
 | `image` | `src` (a PNG or JPEG file path, or base64), `style`, `fixed`, `break`, `alt`, `id` | none |
+| `barcode` | `format` (`qr`, `pdf417`, `datamatrix`, `code128`), `value`, `errorCorrection`, `columns`, `style`, `alt`, `id` | none |
 
 A `page` is a template: content that does not fit flows onto more pages of the same size and
 padding. Use the page's `padding` as the margins.
@@ -130,6 +131,11 @@ Image    objectFit (fill, contain, cover, none, scale-down) objectPosition
 - `"id": "sig:tenant"` on a signature line: the report's `anchors` give its page and box.
 - A draft watermark: a `fixed` text with `position: "absolute"`, `opacity: 0.15` and
   `transform: "rotate(-35deg)"`, first among the page's children.
+- `"verification": { "id": "KY-2026-0001", "url": "https://…" }` on the document prints a QR code
+  in every page's margin with the id, a digest of the source and the page number, signed when the
+  server has a verification key. `position` (`bottom-right`, `left-edge` …) and `format`
+  (`qr`, `pdf417`, `datamatrix`) choose its place and kind. `/v1/verify` reads a scanned code.
+- A `barcode` needs room: keep modules at 0.25 mm or more (about 72 pt for a short QR code).
 
 ## Documents built from data
 
@@ -181,5 +187,7 @@ and the `fixed` header repeats on each page the table reaches.
 | `sparse_last_page` | The last page is nearly empty. |
 | `stranded_heading` | A heading sits at the bottom of a page, apart from its content. |
 | `low_resolution_image` | An image is drawn larger than its pixels allow. |
+| `barcode_too_small` | A barcode's modules are too fine to scan; make it larger. |
+| `barcode_covered` | Text or an image is drawn over a barcode. |
 | `ignored_value` | A style value that is not one of the allowed keywords or a color. |
 | `font_substituted` | A weight or style the font family lacks; it is approximated. |

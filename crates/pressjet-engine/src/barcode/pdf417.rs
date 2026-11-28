@@ -10,6 +10,8 @@ const LATCH_BYTE: u16 = 901;
 const LATCH_BYTE_SIX: u16 = 924;
 const PADDING: u16 = 900;
 const MODULUS: u32 = 929;
+/// ISO/IEC 15438 allows at most 928 codewords in a symbol, correction included.
+const MAX_CODEWORDS: u32 = 928;
 /// A PDF417 row is three modules tall, the height ISO/IEC 15438 recommends.
 pub const ROW_HEIGHT: u32 = 3;
 
@@ -105,7 +107,7 @@ pub fn encode(
     let shape = |columns: u32| {
         let rows = needed.div_ceil(columns as usize).max(3) as u32;
 
-        (rows <= 90).then_some((columns, rows))
+        (rows <= 90 && columns * rows <= MAX_CODEWORDS).then_some((columns, rows))
     };
     let (columns, rows) = match columns {
         Some(columns) => shape(u32::from(columns.clamp(1, 30))),
@@ -199,5 +201,11 @@ mod tests {
                 > tall.columns as f32 / (tall.rows * 3) as f32
         );
         assert!(encode(&vec![7u8; 5000], None, None, 3.0).is_err());
+
+        // A symbol holds at most 928 codewords: 1,033 bytes at the recommended level.
+        let largest = encode(&[7u8; 1033], None, None, 3.0).expect("the largest symbol");
+
+        assert!((largest.columns - 69) / 17 * largest.rows <= 928);
+        assert!(encode(&[7u8; 1034], None, None, 3.0).is_err());
     }
 }

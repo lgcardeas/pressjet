@@ -153,6 +153,8 @@
             "sparse_last_page",
             "stranded_heading",
             "low_resolution_image",
+            "barcode_too_small",
+            "barcode_covered",
             "font_substituted",
             "invalid_request",
             "ignored_css",
@@ -225,6 +227,10 @@
         "fontSize": {
           "type": "number",
           "description": "cramped_lines: the size of the text, in points."
+        },
+        "module": {
+          "type": "number",
+          "description": "barcode_too_small: the module width as drawn, in millimetres."
         }
       }
     }

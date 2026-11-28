@@ -86,6 +86,9 @@ paths:
                 fontFamily: { type: string, description: Default family when the CSS names none. }
                 fonts: { $ref: "#/components/schemas/Fonts" }
                 engine: { type: string, enum: [native, reference], default: native }
+                verification:
+                  description: Adds a verification code to every page, as the document property of the same name in document.schema.json. The native engine only.
+                  type: object
       responses:
         "200":
           description: The PDF.
@@ -268,6 +271,40 @@ paths:
             application/pdf:
               schema: { type: string, format: binary }
         default: { $ref: "#/components/responses/Problem" }
+  /v1/verify:
+    post:
+      operationId: verify
+      summary: Read a scanned verification code
+      description: |
+        Reads the text of a code that the document property `verification` printed, in either
+        form (the url with id, v, d, p and s parameters, or `PJV1:id:digest:page/total:signature`).
+        The signature covers the id, the source digest and the page count, and is checked with
+        `publicKey` or else this server's own key. With `layout`, the digest is compared with that
+        source. `valid` is false when anything checked contradicts the code; a code whose
+        signature is `absent` or `unchecked` proves only what `documentMatches` says. Codes are
+        public: a publishable key may call this.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version, code]
+              properties:
+                version: { $ref: "#/components/schemas/Version" }
+                code: { type: string, maxLength: 4000, description: The decoded text of the code. }
+                publicKey: { type: string, description: An Ed25519 public key, base64url without padding, as /v1/info lists it. }
+                layout: { description: The source document to compare the digest with. }
+      responses:
+        "200":
+          description: What the code says.
+          headers:
+            x-request-id: { $ref: "#/components/headers/RequestId" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Verification" }
+        default: { $ref: "#/components/responses/Problem" }
   /v1/info:
     get:
       operationId: info
@@ -386,8 +423,11 @@ components:
         protocolVersion: { type: integer }
         operations:
           type: array
-          items: { type: string, enum: [generate, draw, merge, preview, rasterize, sign, html] }
+          items: { type: string, enum: [generate, draw, merge, preview, rasterize, sign, html, check, verify] }
         fonts: { type: array, items: { type: string } }
+        verificationKey:
+          type: [string, "null"]
+          description: The public half of the key that signs verification codes (base64url), or null when the server signs none.
         pageSizes: { type: array, items: { type: string } }
         limits:
           type: object
@@ -398,6 +438,19 @@ components:
             maxRequestBytes: { type: integer }
             maxResponseBytes: { type: integer }
             timeoutMs: { type: integer }
+    Verification:
+      type: object
+      additionalProperties: false
+      required: [valid]
+      properties:
+        valid: { type: boolean, description: False when the code is not a Pressjet code, names an impossible page, or the signature or the document contradicts it. }
+        reason: { type: string, description: Why the text is not a verification code. }
+        id: { type: string }
+        digest: { type: string, description: The first 16 bytes of the SHA-256 of the canonical source, base64url. }
+        page: { type: integer, minimum: 1 }
+        totalPages: { type: integer, minimum: 1 }
+        signature: { type: string, enum: [valid, invalid, unchecked, absent], description: unchecked when the code is signed but no public key is known. }
+        documentMatches: { type: boolean, description: Present when layout was sent. }
     Problem:
       type: object
       required: [type, title, status, code, requestId]

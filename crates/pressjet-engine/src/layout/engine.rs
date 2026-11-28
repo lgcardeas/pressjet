@@ -6,9 +6,11 @@ use taffy::prelude::{
     JustifyContent, LengthPercentage, LengthPercentageAuto, NodeId, Position, Rect, Size,
     TaffyTree, auto, length, percent,
 };
-use taffy::{Style as TaffyStyle, compute_leaf_layout};
+use taffy::{BoxSizing, Style as TaffyStyle, compute_leaf_layout};
 
-use crate::layout::style::{Align, BOTTOM, Direction, LEFT, Length, RIGHT, Style, TOP, Wrap};
+use crate::layout::style::{
+    Align, BOTTOM, Direction, Display as Flow, LEFT, Length, RIGHT, Style, TOP, Wrap,
+};
 use crate::layout::text::Line;
 use crate::layout::tree::{Frame, Kind, Node};
 
@@ -72,8 +74,12 @@ fn justify_content(value: Align) -> JustifyContent {
 
 fn taffy_style(style: &Style) -> TaffyStyle {
     TaffyStyle {
-        display: Display::Flex,
+        display: match style.display {
+            Flow::Flex => Display::Flex,
+            Flow::Block => Display::Block,
+        },
         position: if style.absolute { Position::Absolute } else { Position::Relative },
+        box_sizing: if style.content_box { BoxSizing::ContentBox } else { BoxSizing::BorderBox },
         flex_direction: match style.direction {
             Direction::Column => FlexDirection::Column,
             Direction::ColumnReverse => FlexDirection::ColumnReverse,
@@ -150,12 +156,18 @@ fn is_set(value: Option<Length>) -> bool {
 /// Whether the child's width is fixed before its content is known: set, or stretched across a
 /// column. Only then can its height not depend on children a pass leaves out.
 fn width_is_settled(child: &Node, parent: &Node) -> bool {
+    let block = parent.style.display == Flow::Block && !child.style.absolute;
     let stretched = parent.style.direction == Direction::Column
         && child.style.align_self.unwrap_or(parent.style.align_items) == Align::Stretch
         && child.style.margin[LEFT] != Length::Auto
         && child.style.margin[RIGHT] != Length::Auto;
 
-    is_set(child.style.width) || stretched
+    let auto_margins =
+        child.style.margin[LEFT] == Length::Auto || child.style.margin[RIGHT] == Length::Auto;
+
+    is_set(child.style.width)
+        || stretched
+        || (block && child.style.width.is_none() && !auto_margins && child.kind != Kind::Image)
 }
 
 /// Whether an out-of-flow child sits where it does whatever the column's height. A repeated
@@ -190,8 +202,8 @@ fn can_leave_out_tail(node: &Node) -> bool {
 
     let plain_stack = matches!(node.kind, Kind::Page | Kind::View)
         && node.wrap
-        && style.direction == Direction::Column
-        && style.wrap == Wrap::Single
+        && style.stacks()
+        && (style.display == Flow::Block || style.wrap == Wrap::Single)
         && non_negative(style.padding[TOP])
         && non_negative(style.padding[BOTTOM])
         && style.border_width[TOP] >= 0.0
@@ -224,7 +236,9 @@ fn window_end(node: &Node, room: f32) -> usize {
         .rposition(|child| child.is_fixed() || child.style.absolute)
         .map_or(0, |index| index + 1);
 
+    let block = node.style.display == Flow::Block;
     let mut reached = 0.0;
+    let mut previous_bottom = 0.0_f32;
     let mut first = true;
 
     for (index, child) in node.children.iter().enumerate() {
@@ -238,6 +252,20 @@ fn window_end(node: &Node, room: f32) -> usize {
 
         let known = child.measured && !child.numbered;
         let height = if known { child.frame.height } else { 0.0 };
+
+        if block {
+            // Adjoining margins collapse into the larger, and an empty child's margins may
+            // collapse through it, so only margins between two children with height count.
+            if height > 0.0 {
+                let top = points_at_least(child.style.margin[TOP]);
+
+                reached += if first { 0.0 } else { top.max(previous_bottom) } + height;
+                previous_bottom = points_at_least(child.style.margin[BOTTOM]);
+                first = false;
+            }
+
+            continue;
+        }
 
         reached += if first { 0.0 } else { gap };
         reached += points_at_least(child.style.margin[TOP]) + height;

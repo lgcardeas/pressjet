@@ -3,8 +3,14 @@
 //! Lay out the remaining content without a height limit and cut at the bottom of the page.
 //! Lay out the part above the cut at the real page height and carry the rest to the next page.
 //! `fixed` nodes repeat on every page, `break` starts a new page, `wrap: false` keeps a node whole,
-//! and text keeps at least two lines on each side of a cut. A row whose cells would land on
-//! different pages moves as a unit when it fits on the next page.
+//! `keepWithNext` forbids a cut between a node and the start of the next one, and text keeps at
+//! least `orphans` lines before a cut and `widows` after it (two by default). A row whose cells
+//! would land on different pages moves as a unit when it fits on the next page.
+//!
+//! Each rule only removes cut points. When a rule leaves no cut point on a page (a chain of
+//! `keepWithNext` taller than a page, a paragraph whose orphans cannot fit an empty page), it is
+//! relaxed for that page, as CSS does, so pagination always makes progress. A margin that touches
+//! a cut is dropped on the next page unless a `break` forced the cut.
 //!
 //! When the page break can be decided from a prefix, pagination limits the work per page:
 //!
@@ -23,8 +29,8 @@ use crate::layout::tree::{Kind, Node, PageSource};
 
 /// Keeps a node from being cut by a rounding error.
 const SAFETY_THRESHOLD: f32 = 0.001;
-const WIDOWS: usize = 2;
-const ORPHANS: usize = 2;
+const DEFAULT_WIDOWS: usize = 2;
+const DEFAULT_ORPHANS: usize = 2;
 
 /// What happens to one child of a column at a cut.
 enum Fate {
@@ -71,27 +77,25 @@ fn line_top(node: &Node, index: usize) -> f32 {
     }
 }
 
-/// The number of lines that stay on the current page.
-fn line_break(node: &Node, height: f32) -> usize {
+/// The number of lines that stay on the current page. `can_move` says whether anything else
+/// flows on this page before the text: when nothing does, a paragraph whose rules leave no cut
+/// point is cut where the page ends instead of moving on to an identical page.
+fn line_break(node: &Node, height: f32, can_move: bool) -> usize {
     let count = node.lines.len();
     let available = height - node.frame.top;
+    let orphans = node.style.orphans.map_or(DEFAULT_ORPHANS, usize::from);
+    let widows = node.style.widows.map_or(DEFAULT_WIDOWS, usize::from);
 
     let sliced = (0..count)
         .find(|index| line_top(node, *index) + node.lines[*index].height > available)
         .unwrap_or(count);
 
-    if sliced == 0 {
-        0
-    } else if count < ORPHANS {
-        count
-    } else if sliced < ORPHANS || count < ORPHANS + WIDOWS {
-        0
-    } else if count == ORPHANS + WIDOWS {
-        ORPHANS
-    } else if count - sliced < WIDOWS {
-        count - WIDOWS
-    } else {
+    if sliced == 0 || sliced == count {
         sliced
+    } else if sliced < orphans || count < orphans + widows {
+        if can_move { 0 } else { sliced }
+    } else {
+        sliced.min(count - widows)
     }
 }
 
@@ -172,31 +176,22 @@ fn tears_row(row: &Node, cut: &Cut) -> bool {
     staying > 0 && staying < cells
 }
 
-/// Whether the node, though it fits, should start the next page. `furthest_after` is the lowest
-/// point any later child without a `fixed` property reaches.
-fn should_break(
-    child: &Node,
-    furthest_after: Option<f32>,
-    height: f32,
-    page_has_flow: bool,
-) -> bool {
+/// Whether the node starts the next page before anything of it is placed: a forced `break`, or a
+/// node that may not split and does not fit. A margin that does not fit never moves a node: as in
+/// CSS, a margin that meets a page break is dropped.
+fn should_break(child: &Node, height: f32) -> bool {
     if child.is_fixed() {
         return false;
     }
 
     let bottom = child.frame.top + child.frame.height;
-    let should_split = height < bottom;
-    let own_end = bottom + child.frame.margin_bottom;
-    let end_of_presence = furthest_after.map_or(own_end, |end| end.min(own_end));
 
-    child.page_break
-        || (should_split && !child.wrap)
-        || (!should_split && end_of_presence > height && page_has_flow)
+    child.page_break || (height < bottom && !child.wrap)
 }
 
 fn plan_split(child: &Node, height: f32, content_area: f32, preceding_flow: bool) -> Cut {
     match child.kind {
-        Kind::Text => Cut::Text { kept: line_break(child, height) },
+        Kind::Text => Cut::Text { kept: line_break(child, height, preceding_flow) },
         _ => {
             let available = height - child.frame.top;
             let plan = plan_cut(
@@ -222,26 +217,94 @@ fn plan_cut(
     window_end: usize,
     preceding_flow: bool,
 ) -> Plan {
+    let mut plan = plan_fits(height, content_area, nodes, window_end, preceding_flow);
+
+    keep_with_next(&mut plan, nodes, content_area, preceding_flow);
+
+    plan
+}
+
+/// Whether a node takes part in the flow of its column, where a cut falls between siblings.
+fn flows(node: &Node) -> bool {
+    !node.is_fixed() && !node.style.absolute
+}
+
+/// Whether no cut may follow the node: its own `keepWithNext`, or that of the last child that
+/// flows in a view, as CSS carries `break-after` from a last child to its parent.
+fn keeps_with_next(node: &Node) -> bool {
+    node.keep_with_next
+        || (matches!(node.kind, Kind::View)
+            && node.children.iter().rev().find(|child| flows(child)).is_some_and(keeps_with_next))
+}
+
+/// Moves the cut of a column up when it would fall right after a node that keeps with the next.
+/// The cut moves to the last earlier place no rule forbids, and the nodes after it move on
+/// together. A forced `break` wins over the rule, and so does a chain with nothing before it on
+/// the page, which would otherwise move on to an identical page.
+fn keep_with_next(
+    plan: &mut Plan,
+    nodes: &VecDeque<Node>,
+    content_area: f32,
+    preceding_flow: bool,
+) {
+    // The cut falls before the first child that does not stay whole. A child cut with part of it
+    // kept holds the cut inside itself, where its own plan applied the rule.
+    let first_moving =
+        plan.fates.iter().position(|fate| !matches!(fate, Fate::Stays | Fate::Repeats));
+
+    let cut = match first_moving {
+        Some(index) => match &plan.fates[index] {
+            Fate::Cut(cut) if kept_has_content(&nodes[index], cut) => return,
+            _ => index,
+        },
+        None if plan.fates.len() < nodes.len() => plan.fates.len(),
+        None => return,
+    };
+
+    if nodes.get(cut).is_some_and(|node| node.page_break) {
+        return;
+    }
+
+    let staying: Vec<bool> = (0..cut)
+        .map(|index| matches!(plan.fates[index], Fate::Stays) && flows(&nodes[index]))
+        .collect();
+    let previous = |before: usize| (0..before).rev().find(|index| staying[*index]);
+    let Some(mut first) = previous(cut) else { return };
+
+    if !keeps_with_next(&nodes[first]) {
+        return;
+    }
+
+    let mut earlier = previous(first);
+
+    while let Some(index) = earlier.filter(|index| keeps_with_next(&nodes[*index])) {
+        first = index;
+        earlier = previous(index);
+    }
+
+    let chain_height: f32 = (first..cut).map(|index| nodes[index].frame.height).sum();
+
+    if (earlier.is_none() && !preceding_flow) || chain_height > content_area {
+        return;
+    }
+
+    for (index, stays) in staying.iter().enumerate().skip(first) {
+        if *stays {
+            plan.fates[index] = Fate::MovesOn { rearmed: false };
+        }
+    }
+}
+
+/// The cut of a column by the size of its children and their own rules, before `keepWithNext`.
+fn plan_fits(
+    height: f32,
+    content_area: f32,
+    nodes: &VecDeque<Node>,
+    window_end: usize,
+    preceding_flow: bool,
+) -> Plan {
     let end = window_end.min(nodes.len());
     let mut plan = Plan::default();
-
-    // The lowest point reached by the children after each one, among those without `fixed`.
-    let mut furthest_after = vec![None; end + 1];
-
-    if end < nodes.len() {
-        furthest_after[end] = Some(f32::INFINITY);
-    }
-
-    for index in (0..end).rev() {
-        let node = &nodes[index];
-        let reach = node.frame.top + node.frame.height;
-        let own = if !node.is_fixed() { Some(reach) } else { None };
-
-        furthest_after[index] = match (furthest_after[index + 1], own) {
-            (Some(after), Some(own)) => Some(after.max(own)),
-            (after, own) => after.or(own),
-        };
-    }
 
     let repeated_from = |start: usize| -> Vec<usize> {
         (start..end).filter(|index| nodes[*index].is_fixed()).collect()
@@ -282,7 +345,7 @@ fn plan_cut(
             return plan;
         }
 
-        if should_break(child, furthest_after[index + 1], height, page_has_flow) {
+        if should_break(child, height) {
             plan.fates.push(Fate::MovesOn { rearmed: true });
             plan.repeated_after = repeated_from(index + 1);
 
@@ -321,6 +384,28 @@ fn plan_cut(
             page_has_flow = true;
 
             continue;
+        }
+
+        // A node that fits may still hold a forced break: its own plan finds the cut there.
+        if child.breaks_inside && child.kind == Kind::View {
+            let cut = plan_split(child, height, content_area, preceding_flow || page_has_flow);
+            let cut_inside = matches!(&cut, Cut::View { plan, .. }
+                if plan.fates.len() < child.children.len().min(child.window_end)
+                    || !plan.repeated_after.is_empty()
+                    || plan.fates.iter().any(|fate| !matches!(fate, Fate::Stays | Fate::Repeats)));
+
+            if cut_inside {
+                let emptied = matches!(&cut, Cut::View { plan, .. } if plan.keeps_nothing());
+
+                plan.fates.push(if emptied && (preceding_flow || page_has_flow) {
+                    Fate::MovesOn { rearmed: false }
+                } else {
+                    Fate::Cut(cut)
+                });
+                plan.repeated_after = repeated_from(index + 1);
+
+                return plan;
+            }
         }
 
         plan.fates.push(Fate::Stays);
@@ -395,6 +480,7 @@ fn apply_plan(mut rest: VecDeque<Node>, plan: Plan) -> (VecDeque<Node>, VecDeque
             }
             Fate::MovesOn { rearmed } => {
                 if rearmed {
+                    child.forced_start = child.page_break;
                     child.wrap = true;
                     child.page_break = false;
                 }
@@ -426,6 +512,34 @@ fn apply_plan(mut rest: VecDeque<Node>, plan: Plan) -> (VecDeque<Node>, VecDeque
     }
 
     (staying, rest)
+}
+
+/// Drops the top margins that touch the top of a page an unforced cut started: the first node
+/// that flows, and its first descendants while no padding or border separates them from the cut.
+/// Reports whether a margin changed.
+fn drop_margins_at_cut(children: &mut VecDeque<Node>) -> bool {
+    let Some(first) = children.iter_mut().find(|child| flows(child)) else { return false };
+
+    if first.forced_start {
+        return false;
+    }
+
+    let mut changed = first.style.margin[TOP] != Length::ZERO;
+
+    first.style.margin[TOP] = Length::ZERO;
+
+    if first.kind == Kind::View
+        && first.style.padding[TOP] == Length::ZERO
+        && first.style.border_width[TOP] == 0.0
+    {
+        changed |= drop_margins_at_cut(&mut first.children);
+    }
+
+    if changed {
+        first.measured = false;
+    }
+
+    changed
 }
 
 pub struct LaidPage {
@@ -486,6 +600,7 @@ pub(crate) fn paginate_with(
 
         if !moving.is_empty() && !moving.iter().all(Node::is_fixed) {
             page.children = moving;
+            drop_margins_at_cut(&mut page.children);
             pending = Some(page);
         }
     }
@@ -942,6 +1057,117 @@ mod tests {
             );
             assert_eq!(footer.lines.len(), 1);
         }
+    }
+
+    fn paragraph(words: usize, style: Value) -> Value {
+        let mut style = style;
+        style["fontSize"] = json!(10);
+        style["width"] = json!(60);
+        let words: Vec<String> = (0..words).map(|index| format!("w{index}")).collect();
+
+        node("text", json!({ "style": style }), vec![json!(words.join(" "))])
+    }
+
+    fn heading(keep: bool) -> Value {
+        node(
+            "text",
+            json!({ "keepWithNext": keep, "style": { "fontSize": 10 } }),
+            vec![json!("Heading")],
+        )
+    }
+
+    fn texts(page: &LaidPage) -> Vec<String> {
+        page.node
+            .children
+            .iter()
+            .filter(|child| !child.lines.is_empty())
+            .filter_map(|child| child.text.as_ref())
+            .map(|text| text.spans.iter().map(|span| span.text.as_str()).collect())
+            .collect()
+    }
+
+    #[test]
+    fn a_heading_kept_with_next_moves_with_the_first_lines_it_introduces() {
+        // The heading fits at the bottom; nothing of the paragraph does.
+        let alone = pages(vec![filler(712.0), heading(false), paragraph(12, json!({}))]);
+        let kept = pages(vec![filler(712.0), heading(true), paragraph(12, json!({}))]);
+
+        assert_eq!(texts(&alone[0]), ["Heading"]);
+        assert!(texts(&kept[0]).is_empty());
+        assert_eq!(texts(&kept[1])[0], "Heading");
+    }
+
+    #[test]
+    fn a_heading_before_a_paragraph_cut_across_pages_stays() {
+        let pages =
+            pages(vec![filler(690.0), heading(true), paragraph(12, json!({})), heading(false)]);
+
+        assert_eq!(texts(&pages[0])[0], "Heading");
+        assert_eq!(texts(&pages[0]).len(), 2);
+    }
+
+    #[test]
+    fn a_break_inside_a_container_that_fits_still_starts_a_page() {
+        let mut attachment = filler(50.0);
+        attachment["properties"]["break"] = json!(true);
+        let pages = pages(vec![node("view", json!({}), vec![filler(100.0), attachment])]);
+
+        assert_eq!(pages.len(), 2);
+    }
+
+    #[test]
+    fn keep_with_next_chains_and_yields_to_a_forced_break() {
+        let mut next = paragraph(12, json!({}));
+        next["properties"]["break"] = json!(true);
+        let chained =
+            pages(vec![filler(700.0), heading(true), heading(true), paragraph(12, json!({}))]);
+        let forced = pages(vec![filler(600.0), heading(true), next]);
+
+        assert!(texts(&chained[0]).is_empty());
+        assert_eq!(texts(&chained[1])[..2], ["Heading", "Heading"]);
+        assert_eq!(texts(&forced[0]), ["Heading"]);
+    }
+
+    #[test]
+    fn a_chain_with_nothing_before_it_on_the_page_is_cut_instead_of_moving_forever() {
+        let chain: Vec<Value> =
+            (0..80).map(|_| heading(true)).chain([paragraph(4, json!({}))]).collect();
+        let pages = pages(chain);
+
+        assert!(pages.len() >= 2 && pages.len() < 10);
+    }
+
+    #[test]
+    fn orphans_and_widows_are_inherited_styles() {
+        let three = json!({ "orphans": 3, "widows": 3 });
+        // About two lines of the paragraph fit under the filler.
+        let default = pages(vec![filler(704.0), paragraph(12, json!({}))]);
+        let strict = pages(vec![node(
+            "view",
+            json!({ "style": three }),
+            vec![filler(704.0), paragraph(12, json!({}))],
+        )]);
+
+        assert_eq!(default[0].node.children[1].lines.len(), 2);
+        assert!(strict[0].node.children[0].children[1].lines.is_empty());
+        assert!(strict[1].node.children[0].children[0].lines.len() >= 3);
+    }
+
+    #[test]
+    fn a_margin_at_an_unforced_cut_is_dropped_and_after_a_break_kept() {
+        let spaced = |extra: Value| {
+            let mut properties = json!({ "style": { "height": 40, "marginTop": 30 } });
+            properties
+                .as_object_mut()
+                .expect("an object")
+                .extend(extra.as_object().expect("an object").clone());
+            node("view", properties, vec![])
+        };
+        let unforced = pages(vec![filler(700.0), spaced(json!({}))]);
+        let forced = pages(vec![filler(100.0), spaced(json!({ "break": true }))]);
+
+        assert_eq!(unforced[1].node.children[0].frame.top, 32.0);
+        assert_eq!(forced[1].node.children[0].frame.top, 62.0);
     }
 
     #[test]

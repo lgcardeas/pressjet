@@ -36,16 +36,22 @@ export type TextChild = string | number | TextNode | ImageNode;
 export type Options<Properties> = { [Key in keyof Properties]?: Properties[Key] | undefined };
 
 /** Options of {@link document}. */
-export type DocumentOptions = Options<DocumentProperties>;
+export interface DocumentOptions extends Options<Omit<DocumentProperties, "created">> {
+  /** When the document was made. A `Date` is sent as RFC 3339 in UTC; a string is sent unchanged. */
+  created?: Date | string | undefined;
+}
 
 /** Options of {@link page}. */
 export type PageOptions = Options<PageProperties>;
 
-/** Options of {@link view} and {@link text}. */
+/** Options shared by {@link view}, {@link text} and {@link image}. */
 export type BoxOptions = Options<BoxProperties>;
 
 /** Options of {@link view}. */
 export type ViewOptions = Options<ViewProperties>;
+
+/** Options of {@link text}. The page-number template is set with {@link pageNumber}. */
+export type TextOptions = Options<Omit<TextProperties, "pageNumberText">>;
 
 /** Options of {@link image}. */
 export interface ImageOptions extends BoxOptions {
@@ -95,6 +101,10 @@ function boxProperties(options: BoxOptions): BoxProperties {
   if (options.wrap !== undefined) properties.wrap = options.wrap;
   if (options.break !== undefined) properties.break = options.break;
   if (options.style !== undefined) properties.style = options.style;
+  if (options.keepWithNext !== undefined) properties.keepWithNext = options.keepWithNext;
+  if (options.role !== undefined) properties.role = options.role;
+  if (options.alt !== undefined) properties.alt = options.alt;
+  if (options.id !== undefined) properties.id = options.id;
   return properties;
 }
 
@@ -106,6 +116,11 @@ export function document(
   const properties: DocumentProperties = {};
   if (options.title !== undefined) properties.title = options.title;
   if (options.author !== undefined) properties.author = options.author;
+  if (options.lang !== undefined) properties.lang = options.lang;
+  if (options.created !== undefined) {
+    properties.created = options.created instanceof Date ? options.created.toISOString() : options.created;
+  }
+  if (options.conformance !== undefined) properties.conformance = options.conformance;
   return { type: "document", properties, children: flattenChildren(pages) };
 }
 
@@ -121,15 +136,19 @@ export function page(options: PageOptions = {}, ...children: readonly Children<B
 export function view(options: ViewOptions = {}, ...children: readonly Children<BlockNode>[]): ViewNode {
   const properties: ViewProperties = boxProperties(options);
   if (options.keepTogether !== undefined) properties.keepTogether = options.keepTogether;
+  if (options.level !== undefined) properties.level = options.level;
   return { type: "view", properties, children: flattenChildren(children) };
 }
 
 /** Builds a paragraph, or a span when nested in another text. Numbers become strings. */
-export function text(options: BoxOptions = {}, ...children: readonly Children<TextChild>[]): TextNode {
+export function text(options: TextOptions = {}, ...children: readonly Children<TextChild>[]): TextNode {
   const inline: InlineNode[] = flattenChildren(children).map((child) =>
     typeof child === "number" ? String(child) : child,
   );
-  return { type: "text", properties: boxProperties(options), children: inline };
+  const properties: TextProperties = boxProperties(options);
+  if (options.keepTogether !== undefined) properties.keepTogether = options.keepTogether;
+  if (options.level !== undefined) properties.level = options.level;
+  return { type: "text", properties, children: inline };
 }
 
 /** Builds a raster image (PNG or JPEG). Never split across pages. */

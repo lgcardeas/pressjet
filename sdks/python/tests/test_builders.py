@@ -69,3 +69,57 @@ def test_page_number_defaults() -> None:
 def test_document_holds_pages_only() -> None:
     with pytest.raises(TypeError, match="document holds page"):
         document(view())  # type: ignore[arg-type]
+
+
+def test_document_sets_language_creation_and_conformance() -> None:
+    assert document(lang="es-MX", created="2026-01-02T03:04:05Z", conformance="pdf-a-2b")[
+        "properties"
+    ] == {"lang": "es-MX", "created": "2026-01-02T03:04:05Z", "conformance": "pdf-a-2b"}
+    standards = document(conformance=("pdf-a-2b", "pdf-ua-1"))["properties"]["conformance"]
+    assert standards == ["pdf-a-2b", "pdf-ua-1"]
+
+
+def test_page_size_takes_an_orientation_or_dimensions() -> None:
+    assert page(size="A4 landscape")["properties"] == {"size": "A4 landscape"}
+    assert page(size="210mm 297mm")["properties"] == {"size": "210mm 297mm"}
+
+
+def test_structure_and_pagination_properties_use_the_schema_keys() -> None:
+    assert view(keep_with_next=True, role="section", level=2, alt="Totals", id="totals")[
+        "properties"
+    ] == {"keepWithNext": True, "role": "section", "level": 2, "alt": "Totals", "id": "totals"}
+    assert text(
+        "Terms", keep_together=True, keep_with_next=True, role="heading", level=1, id="terms"
+    )["properties"] == {
+        "keepTogether": True,
+        "keepWithNext": True,
+        "role": "heading",
+        "level": 1,
+        "id": "terms",
+    }
+    assert image("AAAA", keep_with_next=False, role="figure", alt="Logo", id="logo:1")[
+        "properties"
+    ] == {"src": "AAAA", "keepWithNext": False, "role": "figure", "alt": "Logo", "id": "logo:1"}
+
+
+def test_new_style_keys_and_open_font_families_pass_through() -> None:
+    node = text(
+        "Draft",
+        style={
+            "display": "block",
+            "boxSizing": "content-box",
+            "marginVertical": "4 8",
+            "fontFamily": "Brand, Archivo, sans-serif",
+            "fontStyle": "italic",
+            "textDecoration": "underline line-through",
+            "orphans": 3,
+            "widows": 3,
+            "transform": "rotate(-30deg) scale(1.2)",
+            "transformOrigin": "center",
+            "borderLeft": "1 solid #ddd",
+            "borderRightStyle": "hidden",
+            "borderStyle": "none",
+        },
+    )
+    assert node["properties"]["style"]["fontFamily"] == "Brand, Archivo, sans-serif"
+    assert node["properties"]["style"]["borderLeft"] == "1 solid #ddd"

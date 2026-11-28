@@ -17,7 +17,9 @@ use crate::layout::style::{Color, Container, DEFAULT_FONT_SIZE, Style, TextAlign
 use crate::layout::text::{Line, Shaped, Span};
 use crate::limits::Limits;
 
-pub(crate) const STYLE_KEYS: [&str; 49] = [
+pub(crate) const STYLE_KEYS: &[&str] = &[
+    "display",
+    "boxSizing",
     "flex",
     "flexDirection",
     "flexWrap",
@@ -43,9 +45,13 @@ pub(crate) const STYLE_KEYS: [&str; 49] = [
     "marginBottom",
     "marginLeft",
     "marginRight",
+    "marginVertical",
+    "marginHorizontal",
     "fontFamily",
     "fontSize",
     "fontWeight",
+    "fontStyle",
+    "textDecoration",
     "letterSpacing",
     "lineHeight",
     "textAlign",
@@ -60,13 +66,29 @@ pub(crate) const STYLE_KEYS: [&str; 49] = [
     "borderWidth",
     "borderColor",
     "borderStyle",
+    "borderTop",
+    "borderRight",
+    "borderBottom",
+    "borderLeft",
     "borderTopWidth",
+    "borderRightWidth",
     "borderBottomWidth",
+    "borderLeftWidth",
     "borderTopColor",
+    "borderRightColor",
     "borderBottomColor",
+    "borderLeftColor",
+    "borderTopStyle",
+    "borderRightStyle",
+    "borderBottomStyle",
+    "borderLeftStyle",
     "objectFit",
     "objectPosition",
     "opacity",
+    "transform",
+    "transformOrigin",
+    "orphans",
+    "widows",
 ];
 
 const MAXIMUM_DEPTH: usize = 32;
@@ -75,12 +97,29 @@ const MAXIMUM_NUMBER: f64 = 100_000.0;
 const MAXIMUM_TEXT: usize = 100_000;
 
 /// Named page sizes in points.
-fn page_size(name: Option<&str>) -> (f32, f32) {
-    match name {
-        Some("A4") => (595.28, 841.89),
-        Some("A5") => (419.53, 595.28),
-        Some("LEGAL") => (612.0, 1008.0),
-        _ => (612.0, 792.0),
+/// A page size: a name (`LETTER`, `A4`, `LEGAL`, `A5`) optionally followed by `landscape`, or a
+/// width and a height in points or with units (`"210mm 297mm"`). `None` when it is neither.
+pub(crate) fn page_size(size: Option<&str>) -> Option<(f32, f32)> {
+    let Some(size) = size else { return Some((612.0, 792.0)) };
+    let parts: Vec<&str> = size.split_whitespace().collect();
+    let named = |name: &str| match name {
+        "LETTER" => Some((612.0, 792.0)),
+        "A4" => Some((595.28, 841.89)),
+        "A5" => Some((419.53, 595.28)),
+        "LEGAL" => Some((612.0, 1008.0)),
+        _ => None,
+    };
+    let length = |part: &str| match crate::layout::style::length_in_points(part) {
+        Some(points) if (36.0..=14_400.0).contains(&points) => Some(points),
+        _ => None,
+    };
+
+    match parts.as_slice() {
+        [name] => named(name),
+        [name, "landscape"] => named(name).map(|(width, height)| (height, width)),
+        [name, "portrait"] => named(name),
+        [width, height] => Some((length(width)?, length(height)?)),
+        _ => None,
     }
 }
 
@@ -162,13 +201,123 @@ impl TextBlock {
 /// The properties a node of `kind` may carry, or `None` for a kind the format does not have.
 pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
     Some(match kind {
-        "document" => &["title", "author"],
+        "document" => &["title", "author", "lang", "created", "conformance"],
         "page" => &["size", "style"],
-        "view" => &["fixed", "wrap", "break", "style", "keepTogether"],
-        "text" => &["fixed", "wrap", "break", "style", "pageNumberText"],
-        "image" => &["fixed", "wrap", "break", "style", "src"],
+        "view" => &[
+            "fixed",
+            "wrap",
+            "break",
+            "style",
+            "keepTogether",
+            "keepWithNext",
+            "role",
+            "level",
+            "alt",
+            "id",
+        ],
+        "text" => &[
+            "fixed",
+            "wrap",
+            "break",
+            "style",
+            "pageNumberText",
+            "keepWithNext",
+            "keepTogether",
+            "role",
+            "level",
+            "alt",
+            "id",
+        ],
+        "image" => &["fixed", "wrap", "break", "style", "src", "keepWithNext", "role", "alt", "id"],
         _ => return None,
     })
+}
+
+/// What a node is in the document's logical structure, for tagged PDF.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    Heading(u8),
+    Paragraph,
+    List,
+    ListItem,
+    Label,
+    ListBody,
+    Table,
+    TableHead,
+    TableBody,
+    Row,
+    HeaderCell,
+    Cell,
+    Figure,
+    Caption,
+    Section,
+    Quote,
+    /// Decoration with no meaning of its own: left out of the structure.
+    Artifact,
+}
+
+impl Role {
+    fn parse(name: &str, level: Option<u8>) -> Option<Role> {
+        Some(match name {
+            "heading" => Role::Heading(level.unwrap_or(1)),
+            "paragraph" => Role::Paragraph,
+            "list" => Role::List,
+            "listItem" => Role::ListItem,
+            "label" => Role::Label,
+            "listBody" => Role::ListBody,
+            "table" => Role::Table,
+            "tableHead" => Role::TableHead,
+            "tableBody" => Role::TableBody,
+            "row" => Role::Row,
+            "headerCell" => Role::HeaderCell,
+            "cell" => Role::Cell,
+            "figure" => Role::Figure,
+            "caption" => Role::Caption,
+            "section" => Role::Section,
+            "quote" => Role::Quote,
+            "artifact" => Role::Artifact,
+            _ => return None,
+        })
+    }
+}
+
+/// The roles a node may name.
+pub(crate) const ROLES: [&str; 17] = [
+    "heading",
+    "paragraph",
+    "list",
+    "listItem",
+    "label",
+    "listBody",
+    "table",
+    "tableHead",
+    "tableBody",
+    "row",
+    "headerCell",
+    "cell",
+    "figure",
+    "caption",
+    "section",
+    "quote",
+    "artifact",
+];
+
+/// One node of the logical structure, by node id: what the tag tree is built from after the
+/// pages are painted, since pagination divides nodes between pages.
+pub struct Structure {
+    pub kind: Kind,
+    pub role: Option<Role>,
+    pub alt: Option<String>,
+    pub children: Vec<u32>,
+}
+
+/// The standards a document is written to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Conformance {
+    /// PDF/A-2b: self-contained for archiving.
+    pub archival: bool,
+    /// PDF/UA-1: tagged for assistive technology.
+    pub accessible: bool,
 }
 
 #[derive(Clone)]
@@ -182,7 +331,18 @@ pub struct Node {
     pub fixed: Option<bool>,
     pub wrap: bool,
     pub keep_together: bool,
+    /// No page break may fall between this node and the start of the next one in its column.
+    pub keep_with_next: bool,
+    /// The node's place in the logical structure, when its request names one.
+    pub role: Option<Role>,
+    /// The name the request gave the node: the report and the PDF say where it was placed.
+    pub anchor: Option<Rc<str>>,
     pub page_break: bool,
+    /// Whether a descendant forces a page break, so a node that fits on a page may still be cut.
+    pub breaks_inside: bool,
+    /// Set on a node that starts a page because of its `break`: its top margin is kept there, as
+    /// CSS keeps the margins after a forced break and drops them after an unforced one.
+    pub forced_start: bool,
     pub children: VecDeque<Node>,
     /// The children a pass over the remaining content laid out: the first `window_end`. The rest
     /// of a long column starts more than a page below the cut and waits for a later pass.
@@ -258,7 +418,13 @@ impl Node {
 pub struct Document {
     pub title: Option<String>,
     pub author: Option<String>,
+    pub lang: Option<String>,
+    /// When the document was made, as the request states it; the engine reads no clock.
+    pub created: Option<time::OffsetDateTime>,
+    pub conformance: Conformance,
     pub pages: Vec<PageSource>,
+    /// The logical structure by node id, built only for a tagged document.
+    pub structure: Vec<Option<Structure>>,
 }
 
 pub struct PageSource {
@@ -296,6 +462,36 @@ fn style_problem(style: &Map<String, Value>) -> Option<(String, &'static str)> {
     })
 }
 
+fn record(structure: &mut Vec<Option<Structure>>, id: u32, entry: Structure) {
+    let index = id as usize;
+
+    if structure.len() <= index {
+        structure.resize_with(index + 1, || None);
+    }
+
+    structure[index] = Some(entry);
+}
+
+/// The standards a `conformance` value names: one name or a list of names.
+fn conformance(value: &Value) -> Option<Conformance> {
+    let names: Vec<&str> = match value {
+        Value::String(name) => vec![name.as_str()],
+        Value::Array(names) => names.iter().map(Value::as_str).collect::<Option<_>>()?,
+        _ => return None,
+    };
+    let mut result = Conformance::default();
+
+    for name in names {
+        match name {
+            "pdf-a-2b" => result.archival = true,
+            "pdf-ua-1" => result.accessible = true,
+            _ => return None,
+        }
+    }
+
+    Some(result)
+}
+
 /// A key the caller wrote, shortened so an error message stays small.
 fn quoted(key: &str) -> String {
     let short: String = key.chars().take(40).collect();
@@ -304,13 +500,17 @@ fn quoted(key: &str) -> String {
 }
 
 fn span(style: &Style, text: String, background: Option<Color>) -> Span {
-    let family = style.font_family.unwrap_or(Family::Helvetica);
+    let family = style.font_family.unwrap_or(Family::HELVETICA);
     let weight = style.font_weight.unwrap_or(400.0);
     let size = style.font_size.unwrap_or(DEFAULT_FONT_SIZE);
+    let (face, slanted) = fonts().resolve(family, weight, style.italic.unwrap_or(false));
 
     Span {
         text,
-        face: fonts().resolve(family, weight),
+        face,
+        slanted,
+        requested_weight: weight,
+        decoration: style.decoration.unwrap_or_default(),
         size,
         color: style.color.unwrap_or(Color::BLACK),
         opacity: style.opacity,
@@ -332,6 +532,10 @@ struct Builder<'a> {
     path: Vec<String>,
     /// The JSON Pointer of every node read so far, by node id, when a report will need them.
     pointers: Option<Vec<String>>,
+    /// The logical structure by node id, collected only for a tagged document.
+    structure: Option<Vec<Option<Structure>>>,
+    /// The ids named so far, which must be unique.
+    anchors: std::collections::HashSet<String>,
 }
 
 const INVALID: &str = "Invalid visual layout";
@@ -425,21 +629,89 @@ impl Builder<'_> {
             }
         }
 
-        for name in ["fixed", "wrap", "break", "keepTogether"] {
+        for name in ["fixed", "wrap", "break", "keepTogether", "keepWithNext"] {
             if properties.get(name).is_some_and(|value| !value.is_boolean()) {
                 return Err(self.at("expected a boolean", &format!("/properties/{name}")));
             }
         }
 
-        for name in ["title", "author", "pageNumberText"] {
+        for name in ["title", "author", "pageNumberText", "alt", "created"] {
             if properties.get(name).is_some_and(|value| !value.is_string()) {
                 return Err(self.at("expected a string", &format!("/properties/{name}")));
             }
         }
 
+        if properties.get("alt").and_then(Value::as_str).is_some_and(|alt| utf16_length(alt) > 2000)
+        {
+            return Err(self.at("alternative text is at most 2000 characters", "/properties/alt"));
+        }
+
+        if let Some(id) = properties.get("id") {
+            let valid = id.as_str().is_some_and(|id| {
+                (1..=64).contains(&id.len())
+                    && id
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | ':'))
+            });
+
+            if !valid {
+                return Err(
+                    self.at("an id is 1 to 64 letters, digits, _ - . or :", "/properties/id")
+                );
+            }
+
+            if !self.anchors.insert(id.as_str().unwrap_or_default().to_owned()) {
+                return Err(self.at("another node has this id", "/properties/id"));
+            }
+        }
+
+        if let Some(role) = properties.get("role")
+            && !role.as_str().is_some_and(|role| ROLES.contains(&role))
+        {
+            return Err(self.at("unknown role", "/properties/role"));
+        }
+
+        if let Some(level) = properties.get("level")
+            && !level.as_u64().is_some_and(|level| (1..=6).contains(&level))
+        {
+            return Err(self.at("a heading level is 1 to 6", "/properties/level"));
+        }
+
+        if let Some(lang) = properties.get("lang") {
+            let valid = lang.as_str().is_some_and(|lang| {
+                (2..=35).contains(&lang.len())
+                    && lang.split('-').all(|part| {
+                        !part.is_empty() && part.chars().all(|c| c.is_ascii_alphanumeric())
+                    })
+            });
+
+            if !valid {
+                return Err(
+                    self.at("lang is a language tag such as en or es-MX", "/properties/lang")
+                );
+            }
+        }
+
+        if properties
+            .get("created")
+            .and_then(Value::as_str)
+            .is_some_and(|text| crate::dates::parse(text).is_none())
+        {
+            return Err(self.at("created is an ISO 8601 date and time", "/properties/created"));
+        }
+
+        if let Some(value) = properties.get("conformance")
+            && conformance(value).is_none()
+        {
+            return Err(self.at(
+                "conformance is pdf-a-2b, pdf-ua-1 or a list of them",
+                "/properties/conformance",
+            ));
+        }
+
         let known_size = properties
             .get("size")
-            .is_none_or(|size| matches!(size.as_str(), Some("LETTER" | "A4" | "LEGAL" | "A5")));
+            .is_none_or(|size| size.as_str().and_then(|size| page_size(Some(size))).is_some());
 
         if !known_size {
             return Err(self.at("unknown page size", "/properties/size"));
@@ -492,6 +764,11 @@ impl Builder<'_> {
         style.inherit(parent_style);
 
         let flag = |name: &str| properties.get(name).and_then(Value::as_bool);
+        let level = properties.get("level").and_then(Value::as_u64).map(|level| level as u8);
+        let role = properties
+            .get("role")
+            .and_then(Value::as_str)
+            .and_then(|name| Role::parse(name, level));
 
         let mut node = Node {
             id,
@@ -505,7 +782,12 @@ impl Builder<'_> {
             // An image never splits across pages.
             wrap: kind != "image" && flag("wrap").unwrap_or(true),
             keep_together: flag("keepTogether").unwrap_or(false),
+            keep_with_next: flag("keepWithNext").unwrap_or(false),
+            role,
+            anchor: properties.get("id").and_then(Value::as_str).map(Rc::from),
             page_break: flag("break").unwrap_or(false),
+            breaks_inside: false,
+            forced_start: false,
             children: VecDeque::new(),
             window_end: 0,
             measured: false,
@@ -557,10 +839,42 @@ impl Builder<'_> {
                 }
 
                 out_of_flow_first(&mut node.children);
+                node.breaks_inside = node
+                    .children
+                    .iter()
+                    .any(|child| (child.page_break && !child.is_fixed()) || child.breaks_inside);
+
+                if let Some(structure) = self.structure.as_mut() {
+                    let mut children: Vec<&Node> = node.children.iter().collect();
+
+                    children.sort_by_key(|child| child.paint_index);
+
+                    let entry = Structure {
+                        kind: node.kind,
+                        role,
+                        alt: properties.get("alt").and_then(Value::as_str).map(str::to_owned),
+                        children: children.iter().map(|child| child.id).collect(),
+                    };
+
+                    record(structure, id, entry);
+                }
 
                 node.numbered = node.children.iter().any(|child| child.numbered);
                 node.window_end = node.children.len();
             }
+        }
+
+        if let Some(structure) = self.structure.as_mut()
+            && matches!(node.kind, Kind::Text | Kind::Image)
+        {
+            let entry = Structure {
+                kind: node.kind,
+                role,
+                alt: properties.get("alt").and_then(Value::as_str).map(str::to_owned),
+                children: Vec::new(),
+            };
+
+            record(structure, id, entry);
         }
 
         Ok(node)
@@ -673,9 +987,20 @@ fn build_with(
         pages: 0,
         path: Vec::new(),
         pointers: with_pointers.then(Vec::new),
+        structure: None,
+        anchors: std::collections::HashSet::new(),
     };
     let root = layout.ok_or_else(|| format!("{INVALID}: the request has no layout"))?;
     let (_, properties, children) = builder.inspect(root, None, 0)?;
+    let standards = properties.get("conformance").and_then(conformance).unwrap_or_default();
+
+    if standards.accessible {
+        builder.structure = Some(Vec::new());
+    }
+
+    if standards.archival && properties.get("created").is_none() {
+        return Err(builder.at("pdf-a-2b needs the document's created date", "/properties/created"));
+    }
     let text = |name: &str| properties.get(name).and_then(Value::as_str).map(str::to_owned);
     let mut pages = Vec::new();
 
@@ -690,7 +1015,7 @@ fn build_with(
             .get("properties")
             .and_then(|properties| properties.get("size"))
             .and_then(Value::as_str);
-        let (width, height) = page_size(size);
+        let (width, height) = page_size(size).unwrap_or((612.0, 792.0));
         let container = Container { width, height };
         let node = builder.within(index, |builder| {
             builder.node(child, "document", &Style::default(), container, 1)
@@ -703,7 +1028,15 @@ fn build_with(
         return Err(format!("{INVALID}: a document needs at least one page"));
     }
 
-    let document = Document { title: text("title"), author: text("author"), pages };
+    let document = Document {
+        title: text("title"),
+        author: text("author"),
+        lang: text("lang"),
+        created: text("created").as_deref().and_then(crate::dates::parse),
+        conformance: standards,
+        pages,
+        structure: builder.structure.take().unwrap_or_default(),
+    };
 
     Ok((document, builder.pointers.unwrap_or_default()))
 }

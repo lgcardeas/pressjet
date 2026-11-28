@@ -3,7 +3,7 @@
 //! A text block is shaped once with rustybuzz; breaking it into lines for a given width is then a
 //! walk over the shaped glyphs. Lines break at Unicode line-break opportunities, first fit, and a
 //! word wider than the line breaks between its characters. The tallest run sets the line
-//! height, and the baseline sits one ascent below the top.
+//! height, and the baseline sits half the leading and one ascent below the top, as in CSS.
 
 use std::ops::Range;
 
@@ -17,6 +17,10 @@ use crate::layout::style::{Color, TextAlign};
 pub struct Span {
     pub text: String,
     pub face: FaceId,
+    /// Drawn slanted because the family has no italic face.
+    pub slanted: bool,
+    /// The weight the style asked for, which the face may only approximate.
+    pub requested_weight: f32,
     pub size: f32,
     pub color: Color,
     /// Overrides the color alpha when present.
@@ -24,6 +28,14 @@ pub struct Span {
     pub letter_spacing: f32,
     pub line_height: Option<f32>,
     pub background: Option<Color>,
+    pub decoration: Decoration,
+}
+
+/// Lines drawn with the text, as CSS `text-decoration-line`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Decoration {
+    pub underline: bool,
+    pub line_through: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -157,9 +169,13 @@ impl Shaped {
             let span = &self.spans[run.span];
             let face = fonts.face(run.face);
             let natural = (face.line_gap + face.ascent - face.descent) * span.size;
+            let line_height = span.line_height.unwrap_or(natural);
+            // As in CSS, the leading (the line height less the glyphs' ascent and descent) is
+            // shared equally above and below the glyphs.
+            let leading = line_height - (face.ascent - face.descent) * span.size;
 
-            height = height.max(span.line_height.unwrap_or(natural));
-            ascent = ascent.max(face.ascent * span.size);
+            height = height.max(line_height);
+            ascent = ascent.max(leading / 2.0 + face.ascent * span.size);
         }
 
         (height, ascent)
@@ -363,7 +379,7 @@ pub fn measure(text: &str, face_id: FaceId, size: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{Shaped, Span};
+    use super::{Decoration, Shaped, Span};
     use crate::fonts::ARCHIVO_REGULAR;
     use crate::layout::style::{Color, TextAlign};
 
@@ -371,6 +387,9 @@ mod tests {
         Shaped::new(vec![Span {
             text: text.to_owned(),
             face: ARCHIVO_REGULAR,
+            slanted: false,
+            requested_weight: 400.0,
+            decoration: Decoration::default(),
             size: 10.0,
             color: Color::BLACK,
             opacity: None,

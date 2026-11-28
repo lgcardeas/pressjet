@@ -216,8 +216,16 @@ fn renders_and_describes_every_refusal() {
             .is_some_and(|operations| !operations.contains(&json!("sign")))
     );
 
-    assert!(!info["operations"].as_array().unwrap().contains(&json!("html")));
-    let disabled = server.post("/v1/html", &json!({"version":1, "html":"<p>Invoice</p>"}));
+    // HTML compiles to the native tree in the workers; only the reference service needs a socket.
+    assert!(info["operations"].as_array().unwrap().contains(&json!("html")));
+    let native = server.post("/v1/html", &json!({"version":1, "html":"<p>Invoice</p>"}));
+    assert_eq!(native.status, 200);
+    assert!(native.body.starts_with(b"%PDF-"));
+    let refused =
+        server.post("/v1/html", &json!({"version":1, "html":"<p><img src='logo.png'></p>"}));
+    assert_eq!(refused.json()["code"], "invalid_document");
+    let disabled = server
+        .post("/v1/html", &json!({"version":1, "html":"<p>Invoice</p>", "engine":"reference"}));
     assert_eq!(disabled.status, 501);
     assert_eq!(disabled.json()["code"], "html_not_configured");
 
@@ -748,7 +756,7 @@ fn html_translation_shares_the_deadline_and_recovers_from_a_lost_worker() {
         }
     });
 
-    let body = json!({"version":1, "html":"<p>Invoice</p>"});
+    let body = json!({"version":1, "html":"<p>Invoice</p>", "engine":"reference"});
     assert_eq!(server.post("/v1/html", &body).json()["code"], "render_timeout");
     assert_eq!(server.post("/v1/html", &body).json()["code"], "render_failed");
     assert_eq!(server.post("/v1/html", &body).status, 200);

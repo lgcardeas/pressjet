@@ -1,192 +1,341 @@
-//! The embedded fonts and how a family and weight resolve to one face.
+//! Fonts: the embedded faces, faces installed by the deployment and faces sent with a request,
+//! and how a family list, a weight and a style resolve to one face.
 //!
-//! The engine embeds Archivo. Helvetica, Courier and Times-Roman use embedded Liberation
-//! faces with line metrics fixed for each standard font. DejaVu Sans is embedded for the
-//! characters those lack: arrows, mathematical and technical symbols, check marks, box drawing.
+//! The engine embeds Archivo (400, 600 and 700, upright and italic). Helvetica, Courier and
+//! Times-Roman use embedded Liberation faces, regular, bold, italic and bold italic, with line
+//! metrics fixed for each standard font. DejaVu Sans is embedded for the characters those lack:
+//! arrows, mathematical and technical symbols, check marks, box drawing.
+//!
+//! A document renders with one catalog: the embedded faces, then the installed ones, then its
+//! own. Faces are matched as CSS matches them: the family list in order, then the style, then the
+//! weight. A style or weight the family lacks is reported by the layout report; a missing italic
+//! is slanted.
 
-use std::sync::{Arc, OnceLock};
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::rc::Rc;
+use std::sync::{Arc, Mutex, OnceLock};
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use krilla::text::Font;
 use rustybuzz::{Direction, GlyphBuffer, UnicodeBuffer};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
 
+self_cell::self_cell!(
+    /// A shaping face over font bytes it owns.
+    struct Shaper {
+        owner: Arc<[u8]>,
+
+        #[covariant]
+        dependent: ShapingFace,
+    }
+);
+
+type ShapingFace<'a> = rustybuzz::Face<'a>;
+
+/// A font family of the catalog a document renders with: an index into its family names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Family {
-    Archivo,
-    Helvetica,
-    Courier,
-    Times,
-    /// The face for symbols. No style can name it: it only stands in for missing characters.
-    Symbols,
-}
+pub struct Family(u16);
 
 impl Family {
-    pub fn from_name(name: &str) -> Option<Family> {
-        Some(match name {
-            "Archivo" => Family::Archivo,
-            "Helvetica" => Family::Helvetica,
-            "Courier" => Family::Courier,
-            "Times-Roman" => Family::Times,
-            _ => return None,
+    pub const HELVETICA: Family = Family(0);
+    const SYMBOLS: Family = Family(4);
+
+    /// The first family of a CSS-style list (`"Brand, Archivo, sans-serif"`) the catalog of the
+    /// current document has, matched without regard to case.
+    pub fn from_name(list: &str) -> Option<Family> {
+        let fonts = fonts();
+
+        list.split(',').map(|name| name.trim().trim_matches(['"', '\''])).find_map(|name| {
+            let key = name.to_ascii_lowercase();
+            let key = match key.as_str() {
+                "sans-serif" | "system-ui" => "helvetica",
+                "serif" => "times-roman",
+                "monospace" => "courier",
+                "times" | "times new roman" => "times-roman",
+                other => other,
+            };
+
+            fonts
+                .families
+                .iter()
+                .position(|family| *family == key)
+                .filter(|index| *index != usize::from(Family::SYMBOLS.0))
+                .map(|index| Family(index as u16))
         })
     }
 }
 
 pub struct Face {
-    pub shaper: rustybuzz::Face<'static>,
+    shaper: Shaper,
     pub font: Font,
     pub units_per_em: f32,
     /// Distances from the baseline as fractions of the font size; the descent is negative.
     pub ascent: f32,
     pub descent: f32,
     pub line_gap: f32,
+    /// The underline's offset from the baseline (negative is below) and thickness, as
+    /// fractions of the font size; and the same for a line through the text.
+    pub underline: (f32, f32),
+    pub strikeout: (f32, f32),
+    pub family: Family,
+    pub weight: f32,
+    pub italic: bool,
     /// Which ASCII characters the face has a glyph for, looked up once when it loads.
     ascii: [bool; 128],
 }
 
 impl Face {
+    pub fn shaper(&self) -> &rustybuzz::Face<'_> {
+        self.shaper.borrow_dependent()
+    }
+
     /// Whether the face has a glyph for the character.
     pub fn covers(&self, character: char) -> bool {
         match self.ascii.get(character as usize) {
             Some(covered) => *covered,
-            None => self.shaper.glyph_index(character).is_some(),
+            None => self.shaper().glyph_index(character).is_some(),
         }
+    }
+
+    fn load(
+        data: Arc<[u8]>,
+        family: Family,
+        weight: f32,
+        italic: bool,
+        standard_metrics: Option<(f32, f32)>,
+    ) -> Option<Face> {
+        let shaper =
+            Shaper::try_new(data.clone(), |data| rustybuzz::Face::from_slice(data, 0).ok_or(()))
+                .ok()?;
+        let face = shaper.borrow_dependent();
+        let units_per_em = face.units_per_em() as f32;
+
+        let (ascent, descent, line_gap) = match standard_metrics {
+            Some((ascent, descent)) => (ascent / 1000.0, descent / 1000.0, 0.0),
+            None => {
+                let table = face.tables().hhea;
+
+                (
+                    f32::from(table.ascender) / units_per_em,
+                    f32::from(table.descender) / units_per_em,
+                    f32::from(table.line_gap) / units_per_em,
+                )
+            }
+        };
+
+        let metrics = |found: Option<rustybuzz::ttf_parser::LineMetrics>, fallback: (f32, f32)| {
+            found.map_or(fallback, |line| {
+                (
+                    f32::from(line.position) / units_per_em,
+                    f32::from(line.thickness).max(1.0) / units_per_em,
+                )
+            })
+        };
+        let underline = metrics(face.underline_metrics(), (-0.1, 0.05));
+        let strikeout = metrics(face.strikeout_metrics(), (0.3, 0.05));
+        let ascii = std::array::from_fn(|code| {
+            char::from_u32(code as u32)
+                .is_some_and(|character| face.glyph_index(character).is_some())
+        });
+        let bytes: Arc<dyn AsRef<[u8]> + Send + Sync> = Arc::new(data);
+        let font = Font::new(bytes.into(), 0)?;
+
+        Some(Face {
+            shaper,
+            font,
+            units_per_em,
+            ascent,
+            descent,
+            line_gap,
+            underline,
+            strikeout,
+            family,
+            weight,
+            italic,
+            ascii,
+        })
     }
 }
 
 struct Source {
     family: Family,
     weight: f32,
+    italic: bool,
     data: &'static [u8],
-    /// Standard font ascent, descent and line gap, in thousandths of an em.
+    /// Standard font ascent and descent, in thousandths of an em.
     standard_metrics: Option<(f32, f32)>,
 }
 
-const SOURCES: [Source; 9] = [
-    Source {
-        family: Family::Archivo,
-        weight: 400.0,
-        data: include_bytes!("../fonts/Archivo_400Regular.ttf"),
-        standard_metrics: None,
-    },
-    Source {
-        family: Family::Archivo,
-        weight: 600.0,
-        data: include_bytes!("../fonts/Archivo_600SemiBold.ttf"),
-        standard_metrics: None,
-    },
-    Source {
-        family: Family::Helvetica,
-        weight: 400.0,
-        data: include_bytes!("../fonts/LiberationSans-Regular.ttf"),
-        standard_metrics: Some((900.0, -200.0)),
-    },
-    Source {
-        family: Family::Helvetica,
-        weight: 700.0,
-        data: include_bytes!("../fonts/LiberationSans-Bold.ttf"),
-        standard_metrics: Some((900.0, -200.0)),
-    },
-    Source {
-        family: Family::Courier,
-        weight: 400.0,
-        data: include_bytes!("../fonts/LiberationMono-Regular.ttf"),
-        standard_metrics: Some((900.0, -230.0)),
-    },
-    Source {
-        family: Family::Courier,
-        weight: 700.0,
-        data: include_bytes!("../fonts/LiberationMono-Bold.ttf"),
-        standard_metrics: Some((900.0, -230.0)),
-    },
-    Source {
-        family: Family::Times,
-        weight: 400.0,
-        data: include_bytes!("../fonts/LiberationSerif-Regular.ttf"),
-        standard_metrics: Some((900.0, -220.0)),
-    },
-    Source {
-        family: Family::Times,
-        weight: 700.0,
-        data: include_bytes!("../fonts/LiberationSerif-Bold.ttf"),
-        standard_metrics: Some((900.0, -220.0)),
-    },
+/// The embedded family names, in the order of [`Family`] indices.
+const BUILT_IN_FAMILIES: [&str; 5] = ["helvetica", "times-roman", "courier", "archivo", "symbols"];
+const TIMES: Family = Family(1);
+const COURIER: Family = Family(2);
+const ARCHIVO: Family = Family(3);
+
+macro_rules! source {
+    ($family:expr, $weight:expr, $italic:expr, $file:literal, $metrics:expr) => {
+        Source {
+            family: $family,
+            weight: $weight,
+            italic: $italic,
+            data: include_bytes!(concat!("../fonts/", $file)),
+            standard_metrics: $metrics,
+        }
+    };
+}
+
+const SANS: Option<(f32, f32)> = Some((900.0, -200.0));
+const MONO: Option<(f32, f32)> = Some((900.0, -230.0));
+const SERIF: Option<(f32, f32)> = Some((900.0, -220.0));
+
+const SOURCES: [Source; 19] = [
+    source!(ARCHIVO, 400.0, false, "Archivo_400Regular.ttf", None),
+    source!(ARCHIVO, 600.0, false, "Archivo_600SemiBold.ttf", None),
+    source!(Family::HELVETICA, 400.0, false, "LiberationSans-Regular.ttf", SANS),
+    source!(Family::HELVETICA, 700.0, false, "LiberationSans-Bold.ttf", SANS),
+    source!(COURIER, 400.0, false, "LiberationMono-Regular.ttf", MONO),
+    source!(COURIER, 700.0, false, "LiberationMono-Bold.ttf", MONO),
+    source!(TIMES, 400.0, false, "LiberationSerif-Regular.ttf", SERIF),
+    source!(TIMES, 700.0, false, "LiberationSerif-Bold.ttf", SERIF),
     // Given the line metrics of Helvetica, so a symbol never makes its line taller.
-    Source {
-        family: Family::Symbols,
-        weight: 400.0,
-        data: include_bytes!("../fonts/DejaVuSans.ttf"),
-        standard_metrics: Some((900.0, -200.0)),
-    },
+    source!(Family::SYMBOLS, 400.0, false, "DejaVuSans.ttf", SANS),
+    source!(ARCHIVO, 700.0, false, "Archivo_700Bold.ttf", None),
+    source!(ARCHIVO, 400.0, true, "Archivo_400Regular_Italic.ttf", None),
+    source!(ARCHIVO, 600.0, true, "Archivo_600SemiBold_Italic.ttf", None),
+    source!(ARCHIVO, 700.0, true, "Archivo_700Bold_Italic.ttf", None),
+    source!(Family::HELVETICA, 400.0, true, "LiberationSans-Italic.ttf", SANS),
+    source!(Family::HELVETICA, 700.0, true, "LiberationSans-BoldItalic.ttf", SANS),
+    source!(COURIER, 400.0, true, "LiberationMono-Italic.ttf", MONO),
+    source!(COURIER, 700.0, true, "LiberationMono-BoldItalic.ttf", MONO),
+    source!(TIMES, 400.0, true, "LiberationSerif-Italic.ttf", SERIF),
+    source!(TIMES, 700.0, true, "LiberationSerif-BoldItalic.ttf", SERIF),
 ];
 
-/// An index into the loaded faces.
+/// An index into the faces of a document's catalog.
 pub type FaceId = usize;
 
 /// The regular and bold faces the flow drawing uses.
 pub const ARCHIVO_REGULAR: FaceId = 0;
 pub const ARCHIVO_SEMIBOLD: FaceId = 1;
-/// The faces tried, in this order, for a character missing from the selected face: Liberation
-/// Sans, then DejaVu Sans for symbols.
-const FALLBACKS: [FaceId; 2] = [2, 8];
+/// DejaVu Sans, the last face tried for a character.
+const SYMBOLS_FACE: FaceId = 8;
 
+/// The faces one document renders with.
 pub struct Fonts {
-    faces: Vec<Face>,
+    faces: Vec<Arc<Face>>,
+    families: Vec<String>,
 }
 
-static FONTS: OnceLock<Fonts> = OnceLock::new();
+fn built_in() -> &'static [Arc<Face>] {
+    static FACES: OnceLock<Vec<Arc<Face>>> = OnceLock::new();
 
-pub fn fonts() -> &'static Fonts {
-    FONTS.get_or_init(|| Fonts {
-        faces: SOURCES
+    FACES.get_or_init(|| {
+        SOURCES
             .iter()
             .map(|source| {
-                let shaper =
-                    rustybuzz::Face::from_slice(source.data, 0).expect("embedded fonts parse");
-                let units_per_em = shaper.units_per_em() as f32;
+                let data: Arc<[u8]> = Arc::from(source.data);
+                let face = Face::load(
+                    data,
+                    source.family,
+                    source.weight,
+                    source.italic,
+                    source.standard_metrics,
+                );
 
-                let (ascent, descent, line_gap) = match source.standard_metrics {
-                    Some((ascent, descent)) => (ascent / 1000.0, descent / 1000.0, 0.0),
-                    None => {
-                        let table = shaper.tables().hhea;
-
-                        (
-                            f32::from(table.ascender) / units_per_em,
-                            f32::from(table.descender) / units_per_em,
-                            f32::from(table.line_gap) / units_per_em,
-                        )
-                    }
-                };
-
-                let data: Arc<dyn AsRef<[u8]> + Send + Sync> = Arc::new(source.data);
-                let font = Font::new(data.into(), 0).expect("embedded fonts load");
-
-                let ascii = std::array::from_fn(|code| {
-                    char::from_u32(code as u32)
-                        .is_some_and(|character| shaper.glyph_index(character).is_some())
-                });
-
-                Face { shaper, font, units_per_em, ascent, descent, line_gap, ascii }
+                Arc::new(face.expect("embedded fonts load"))
             })
-            .collect(),
+            .collect()
     })
 }
 
+/// A face read from font bytes that are not embedded, before it joins a catalog.
+struct Added {
+    family: String,
+    weight: f32,
+    italic: bool,
+    data: Arc<[u8]>,
+}
+
+/// Faces the deployment installed, with their family names. Set once, before any rendering.
+static INSTALLED: OnceLock<Vec<Added>> = OnceLock::new();
+
+thread_local! {
+    static CURRENT: RefCell<Option<Rc<Fonts>>> = const { RefCell::new(None) };
+}
+
+/// The catalog of the document being rendered on this thread, or of the embedded and installed
+/// faces outside a render.
+pub fn fonts() -> Rc<Fonts> {
+    CURRENT.with(|current| {
+        current
+            .borrow_mut()
+            .get_or_insert_with(|| Rc::new(Fonts::new(&[]).expect("embedded fonts")))
+            .clone()
+    })
+}
+
+/// Runs `render` with a catalog that adds `extra` (a request's `fonts`) to the embedded and
+/// installed faces, then restores the previous one.
+pub fn with_request_fonts<T>(
+    extra: Option<&Value>,
+    render: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    let added = read_request_fonts(extra)?;
+    let catalog = Rc::new(Fonts::new(&added)?);
+    let previous = CURRENT.with(|current| current.replace(Some(catalog)));
+    let result = render();
+
+    CURRENT.with(|current| current.replace(previous));
+
+    result
+}
+
 impl Fonts {
-    pub fn face(&self, id: FaceId) -> &Face {
-        &self.faces[id]
+    fn new(request: &[Added]) -> Result<Fonts, String> {
+        let mut families: Vec<String> =
+            BUILT_IN_FAMILIES.iter().map(|name| (*name).to_owned()).collect();
+        let mut faces: Vec<Arc<Face>> = built_in().to_vec();
+        let installed = INSTALLED.get().map_or(&[][..], Vec::as_slice);
+
+        for added in installed.iter().chain(request) {
+            let key = added.family.to_ascii_lowercase();
+            let index = families.iter().position(|family| *family == key).unwrap_or_else(|| {
+                families.push(key);
+                families.len() - 1
+            });
+            let family = Family(u16::try_from(index).map_err(|_| "too many font families")?);
+
+            faces.push(cached_face(&added.data, family, added.weight, added.italic)?);
+        }
+
+        Ok(Fonts { faces, families })
+    }
+
+    pub fn face(&self, id: FaceId) -> Arc<Face> {
+        self.faces[id].clone()
     }
 
     /// The face that draws `character` for text set in `face`: that face when it has the glyph,
-    /// or else the first fallback that has it. `None` when no embedded face can draw it.
+    /// or else Helvetica's face of the same weight and style, then the symbol face. `None` when
+    /// no face can draw it.
     pub fn face_for(&self, face: FaceId, character: char) -> Option<FaceId> {
-        std::iter::once(face)
-            .chain(FALLBACKS)
-            .find(|candidate| self.faces[*candidate].covers(character))
+        let wanted = &self.faces[face];
+
+        if wanted.covers(character) {
+            return Some(face);
+        }
+
+        let (sans, _) = self.resolve(Family::HELVETICA, wanted.weight, wanted.italic);
+
+        [sans, SYMBOLS_FACE].into_iter().find(|candidate| self.faces[*candidate].covers(character))
     }
 
     /// The weight the face was registered with.
     pub fn weight(&self, id: FaceId) -> f32 {
-        SOURCES[id].weight
+        self.faces[id].weight
     }
 
     /// Shapes left-to-right text in one face.
@@ -196,37 +345,270 @@ impl Fonts {
         buffer.push_str(text);
         buffer.set_direction(Direction::LeftToRight);
 
-        rustybuzz::shape(&self.faces[face_id].shaper, &[], buffer)
+        rustybuzz::shape(self.faces[face_id].shaper(), &[], buffer)
     }
 
-    /// Selects a registered weight using the CSS fallback rules.
-    pub fn resolve(&self, family: Family, weight: f32) -> FaceId {
-        let candidates: Vec<(FaceId, f32)> = SOURCES
-            .iter()
-            .enumerate()
-            .filter(|(_, source)| source.family == family)
-            .map(|(id, source)| (id, source.weight))
+    /// Selects a face as CSS font matching does: the style first (an italic face, else an
+    /// upright one to slant), then the weight by the CSS fallback rules. Also says whether the
+    /// face must be slanted because the family has no italic.
+    pub fn resolve(&self, family: Family, weight: f32, italic: bool) -> (FaceId, bool) {
+        let of_family = || self.faces.iter().enumerate().filter(|(_, face)| face.family == family);
+        let has_italic = of_family().any(|(_, face)| face.italic);
+        let style = italic && has_italic;
+        let mut candidates: Vec<(FaceId, f32)> = of_family()
+            .filter(|(_, face)| face.italic == style)
+            .map(|(id, face)| (id, face.weight))
             .collect();
 
-        if let Some((id, _)) = candidates.iter().find(|(_, candidate)| *candidate == weight) {
-            return *id;
+        // Later faces of the same weight (installed or sent with the request) win.
+        candidates.reverse();
+        candidates.sort_by(|a, b| a.1.total_cmp(&b.1));
+        candidates.dedup_by(|later, earlier| later.1 == earlier.1);
+
+        let chosen = choose_weight(&candidates, weight).unwrap_or(2);
+
+        (chosen, italic && !has_italic)
+    }
+}
+
+/// The CSS weight-matching rule over faces sorted by weight.
+fn choose_weight(candidates: &[(FaceId, f32)], weight: f32) -> Option<FaceId> {
+    if let Some((id, _)) = candidates.iter().find(|(_, candidate)| *candidate == weight) {
+        return Some(*id);
+    }
+
+    let lighter = candidates.iter().rfind(|(_, candidate)| *candidate < weight);
+    let heavier = candidates.iter().find(|(_, candidate)| *candidate > weight);
+
+    let chosen = if (400.0..=500.0).contains(&weight) {
+        candidates
+            .iter()
+            .find(|(_, candidate)| *candidate >= weight && *candidate <= 500.0)
+            .or(lighter)
+            .or_else(|| candidates.iter().find(|(_, candidate)| *candidate > 500.0))
+    } else if weight < 400.0 {
+        lighter.or(heavier)
+    } else {
+        heavier.or(lighter)
+    };
+
+    chosen.or(candidates.first()).map(|(id, _)| *id)
+}
+
+const MAXIMUM_REQUEST_FACES: usize = 32;
+const MAXIMUM_FACE_BYTES: usize = 8 * 1024 * 1024;
+const MAXIMUM_REQUEST_FONT_BYTES: usize = 24 * 1024 * 1024;
+const CACHED_FACES: usize = 64;
+
+/// A face by the digest of its bytes and the family, weight and style it is registered under.
+type FaceKey = ([u8; 32], u16, u32, bool);
+
+/// Parsed faces by the digest of their bytes, so a font sent with every request is read once.
+fn cached_face(
+    data: &Arc<[u8]>,
+    family: Family,
+    weight: f32,
+    italic: bool,
+) -> Result<Arc<Face>, String> {
+    static CACHE: Mutex<VecDeque<(FaceKey, Arc<Face>)>> = Mutex::new(VecDeque::new());
+
+    let digest: [u8; 32] = Sha256::digest(data.as_ref()).into();
+    let key = (digest, family.0, weight.to_bits(), italic);
+    let mut cache = CACHE.lock().map_err(|_| "font cache unavailable")?;
+
+    if let Some((_, found)) = cache.iter().find(|(found, _)| *found == key) {
+        return Ok(found.clone());
+    }
+
+    let face = Arc::new(
+        Face::load(data.clone(), family, weight, italic, None).ok_or("a font could not be read")?,
+    );
+
+    if cache.len() == CACHED_FACES {
+        cache.pop_front();
+    }
+
+    cache.push_back((key, face.clone()));
+
+    Ok(face)
+}
+
+/// What a font file says about itself: its family name, weight and whether it is italic. Fonts
+/// whose license forbids embedding them in a document are refused.
+fn describe(data: &[u8]) -> Result<(String, f32, bool), String> {
+    let face =
+        rustybuzz::ttf_parser::Face::parse(data, 0).map_err(|_| "a font could not be read")?;
+
+    if face.permissions() == Some(rustybuzz::ttf_parser::Permissions::Restricted) {
+        return Err("a font's license does not allow embedding it".into());
+    }
+
+    let name = |id: u16| {
+        face.names()
+            .into_iter()
+            .filter(|name| name.name_id == id && name.is_unicode())
+            .find_map(|name| name.to_string())
+    };
+    let family = name(rustybuzz::ttf_parser::name_id::TYPOGRAPHIC_FAMILY)
+        .or_else(|| name(rustybuzz::ttf_parser::name_id::FAMILY))
+        .ok_or("a font has no family name")?;
+
+    Ok((family, f32::from(face.weight().to_number()), face.is_italic()))
+}
+
+fn read_added(
+    data: Vec<u8>,
+    family: Option<&str>,
+    weight: Option<f32>,
+    italic: Option<bool>,
+) -> Result<Added, String> {
+    if data.len() > MAXIMUM_FACE_BYTES {
+        return Err("a font exceeds 8 MiB".into());
+    }
+
+    let (own_family, own_weight, own_italic) = describe(&data)?;
+    let family = family.map_or(own_family, str::to_owned);
+
+    if family.is_empty()
+        || family.len() > 64
+        || family.contains(',')
+        || family.chars().any(char::is_control)
+    {
+        return Err("a font family name must be 1 to 64 characters without commas".into());
+    }
+
+    Ok(Added {
+        family,
+        weight: weight.unwrap_or(own_weight),
+        italic: italic.unwrap_or(own_italic),
+        data: Arc::from(data),
+    })
+}
+
+/// Reads a request's `fonts`: `[{ "family", "weight", "style", "src" }]`, where `src` is the
+/// font file in base64 and the other keys default to what the file says.
+fn read_request_fonts(value: Option<&Value>) -> Result<Vec<Added>, String> {
+    let Some(value) = value.filter(|value| !value.is_null()) else { return Ok(Vec::new()) };
+    let entries = value.as_array().ok_or("fonts must be a list")?;
+
+    if entries.len() > MAXIMUM_REQUEST_FACES {
+        return Err(format!("at most {MAXIMUM_REQUEST_FACES} fonts per request"));
+    }
+
+    let mut total = 0;
+
+    entries
+        .iter()
+        .map(|entry| {
+            let fields = entry.as_object().ok_or("each font is an object")?;
+
+            if let Some(key) = fields
+                .keys()
+                .find(|key| !["family", "weight", "style", "src"].contains(&key.as_str()))
+            {
+                let short: String = key.chars().take(40).collect();
+
+                return Err(format!("unknown font field \"{short}\""));
+            }
+
+            let text = |key: &str| {
+                fields
+                    .get(key)
+                    .map(|value| value.as_str().ok_or(format!("font {key} must be a string")))
+                    .transpose()
+            };
+            let source = text("src")?.ok_or("each font needs a src")?;
+            let source = source.split_once("base64,").map_or(source, |(_, data)| data);
+            let data = STANDARD.decode(source.trim()).map_err(|_| "a font src is not base64")?;
+            let weight = fields
+                .get("weight")
+                .map(|value| {
+                    value
+                        .as_f64()
+                        .filter(|weight| (1.0..=1000.0).contains(weight))
+                        .ok_or("font weight is a number from 1 to 1000")
+                })
+                .transpose()?;
+            let italic = match text("style")? {
+                None => None,
+                Some("normal") => Some(false),
+                Some("italic" | "oblique") => Some(true),
+                Some(_) => return Err("font style is normal or italic".into()),
+            };
+
+            total += data.len();
+
+            if total > MAXIMUM_REQUEST_FONT_BYTES {
+                return Err("fonts exceed 24 MiB".into());
+            }
+
+            read_added(data, text("family")?, weight.map(|weight| weight as f32), italic)
+        })
+        .collect()
+}
+
+/// Installs fonts for every later render in this process, typically read from the deployment's
+/// fonts directory at startup. Returns the family names, as the files name them. Only the first
+/// call installs; a later one is refused.
+pub fn install_fonts(files: Vec<Vec<u8>>) -> Result<Vec<String>, String> {
+    let added = files
+        .into_iter()
+        .map(|data| read_added(data, None, None, None))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut names: Vec<String> = added.iter().map(|added| added.family.clone()).collect();
+
+    // Every face must also load for shaping and PDF writing.
+    for added in &added {
+        Face::load(added.data.clone(), Family(0), added.weight, added.italic, None)
+            .ok_or("a font could not be read")?;
+    }
+
+    INSTALLED.set(added).map_err(|_| "fonts are already installed")?;
+    names.sort();
+    names.dedup();
+
+    Ok(names)
+}
+
+/// The families every document can name: the embedded ones and those installed.
+pub fn font_families() -> Vec<String> {
+    let mut names: Vec<String> =
+        ["Helvetica", "Times-Roman", "Courier", "Archivo"].map(str::to_owned).to_vec();
+
+    for added in INSTALLED.get().map_or(&[][..], Vec::as_slice) {
+        if !names.iter().any(|name| name.eq_ignore_ascii_case(&added.family)) {
+            names.push(added.family.clone());
         }
+    }
 
-        let lighter = candidates.iter().rfind(|(_, candidate)| *candidate < weight);
-        let heavier = candidates.iter().find(|(_, candidate)| *candidate > weight);
+    names
+}
 
-        let chosen = if (400.0..=500.0).contains(&weight) {
-            candidates
-                .iter()
-                .find(|(_, candidate)| *candidate >= weight && *candidate <= 500.0)
-                .or(lighter)
-                .or_else(|| candidates.iter().find(|(_, candidate)| *candidate > 500.0))
-        } else if weight < 400.0 {
-            lighter.or(heavier)
-        } else {
-            heavier.or(lighter)
+#[cfg(test)]
+mod tests {
+    use super::{Family, choose_weight, fonts};
+
+    #[test]
+    fn weights_and_styles_resolve_as_in_css() {
+        let fonts = fonts();
+        let archivo = Family::from_name("Archivo").expect("Archivo");
+        let weight = |weight: f32, italic: bool| {
+            let (id, slanted) = fonts.resolve(archivo, weight, italic);
+            (fonts.face(id).weight, fonts.face(id).italic, slanted)
         };
 
-        chosen.or(candidates.first()).map_or(FALLBACKS[0], |(id, _)| *id)
+        assert_eq!(weight(700.0, false), (700.0, false, false));
+        assert_eq!(weight(500.0, false), (400.0, false, false));
+        assert_eq!(weight(800.0, true), (700.0, true, false));
+        assert_eq!(weight(300.0, true), (400.0, true, false));
+        assert_eq!(choose_weight(&[(1, 300.0), (2, 600.0)], 450.0), Some(1));
+    }
+
+    #[test]
+    fn a_family_list_takes_the_first_known_name_and_generic_names() {
+        assert_eq!(Family::from_name("Brand, 'archivo', serif"), Family::from_name("Archivo"));
+        assert_eq!(Family::from_name("Unknown, sans-serif"), Some(Family::HELVETICA));
+        assert_eq!(Family::from_name("Comic Sans"), None);
+        assert_eq!(Family::from_name("symbols"), None);
     }
 }

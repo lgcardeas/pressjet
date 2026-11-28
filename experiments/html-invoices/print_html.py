@@ -23,6 +23,7 @@ from print_input import (
     ProfileError,
     check_css,
     check_size,
+    collecting,
     inspect_tree,
 )
 
@@ -42,8 +43,31 @@ def color(value):
     return f"rgba({r},{g},{b},{rgb.alpha})"
 
 
+GENERIC = {"serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui"}
+# Families fontconfig deliberately serves with a metric-compatible Liberation face.
+METRIC_ALIASES = {
+    "helvetica": "liberation sans",
+    "arial": "liberation sans",
+    "times": "liberation serif",
+    "times new roman": "liberation serif",
+    "times-roman": "liberation serif",
+    "courier": "liberation mono",
+    "courier new": "liberation mono",
+}
+
+
 @lru_cache(maxsize=64)
 def native_font(families):
+    first = families[0] if families else "serif"
+    if first.lower() not in GENERIC:
+        installed = subprocess.check_output(
+            ["fc-match", "--format=%{family}", "--", first], timeout=2, text=True
+        )
+        served = [name.strip().lower() for name in installed.split(",")]
+        if first.lower() not in served and METRIC_ALIASES.get(first.lower()) not in served:
+            # Never print in another typeface than the one asked for.
+            shown = first if first.isascii() and len(first) <= 48 else "the first family"
+            raise ProfileError(f"the font {shown} is not installed in the HTML service")
     found = subprocess.check_output(
         ["fc-match", "--format=%{family}", "--", ",".join(families)], timeout=2, text=True
     )
@@ -263,13 +287,15 @@ def layout_html(
     doc = print_parser(data, BASE, assets) if print_parser else None
     if doc is None:
         doc = HTML(file_obj=io.BytesIO(data), encoding="utf-8", base_url=BASE, url_fetcher=assets)
-    inspect_tree(doc.etree_element, assets, warnings, cell_limit)
+    with collecting():
+        inspect_tree(doc.etree_element, assets, warnings, cell_limit)
+        for source in stylesheets:
+            check_css(source, warnings)
     if sum(1 for _ in doc.etree_element.iter()) > node_limit:
         raise ProfileError("document node budget exceeded")
     with css_diagnostics(assets.omissions):
         styles = []
         for source in stylesheets:
-            check_css(source, warnings)
             styles.append(CSS(string=source, base_url=BASE, url_fetcher=assets))
         if font is not None:
             styles.append(CSS(string=f'html {{font-family:"{font}"}}'))

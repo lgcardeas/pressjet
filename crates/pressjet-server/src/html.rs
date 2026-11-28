@@ -38,13 +38,24 @@ pub async fn layout(config: &Config, body: &[u8], deadline: Instant) -> Result<O
         }
         socket.write_all(body).await.map_err(|_| failed.clone())?;
         let status = socket.read_u8().await.map_err(|_| failed.clone())?;
-        match status {
-            0 | 4 => (),
+        let refusal = match status {
+            0 | 4 => None,
             1 => return Err(Failure::new(400, "invalid_request")),
-            2 => return Err(Failure::new(422, "invalid_document")),
-            3 => return Err(Failure::new(422, "limit_exceeded")),
+            2 => Some(Failure::new(422, "invalid_document")),
+            3 => Some(Failure::new(422, "limit_exceeded")),
             5 => return Err(Failure::new(504, "render_timeout")),
             _ => return Err(failed),
+        };
+        if let Some(mut refusal) = refusal {
+            // The service says why: every element, property and font it refused, at once.
+            let length = socket.read_u32().await.unwrap_or(0) as usize;
+            if (1..=4096).contains(&length) {
+                let mut reason = vec![0; length];
+                if socket.read_exact(&mut reason).await.is_ok() {
+                    refusal.detail = Some(String::from_utf8_lossy(&reason).into());
+                }
+            }
+            return Err(refusal);
         }
         let length = socket.read_u32().await.map_err(|_| failed.clone())? as usize;
         let max = if status == 0 { 8 * 1024 * 1024 } else { config.limits.maximum_response_bytes };

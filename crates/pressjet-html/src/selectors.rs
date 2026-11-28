@@ -1,0 +1,261 @@
+//! Selectors simplecss does not read, rewritten into ones it does: structural pseudo-classes
+//! become attributes the DOM is given, and `::before` and `::after` rules are set apart so their
+//! `content` can be generated.
+
+use crate::diagnostics::Diagnostics;
+use crate::dom::Element;
+
+/// Which siblings an `an+b` pseudo-class counts, and from which end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Count {
+    Child,
+    LastChild,
+    OfType,
+    LastOfType,
+}
+
+/// One `:nth-*(an+b)` the style sheets use; elements it matches get `data-pj-n<index>`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Nth {
+    pub count: Count,
+    pub a: i32,
+    pub b: i32,
+}
+
+/// The rules of a style sheet, by what they style.
+#[derive(Default)]
+pub struct Rewritten {
+    pub element: String,
+    pub before: String,
+    pub after: String,
+}
+
+fn parse_nth(text: &str) -> Option<(i32, i32)> {
+    let text: String =
+        text.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_ascii_lowercase();
+
+    match text.as_str() {
+        "odd" => return Some((2, 1)),
+        "even" => return Some((2, 0)),
+        _ => {}
+    }
+
+    match text.split_once('n') {
+        None => Some((0, text.parse().ok()?)),
+        Some((a, b)) => {
+            let a = match a {
+                "" | "+" => 1,
+                "-" => -1,
+                number => number.parse().ok()?,
+            };
+            let b = if b.is_empty() { 0 } else { b.trim_start_matches('+').parse().ok()? };
+
+            Some((a, b))
+        }
+    }
+}
+
+/// Rewrites one selector; `None` when it uses something that cannot be matched.
+fn selector(text: &str, nths: &mut Vec<Nth>) -> Option<String> {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text.trim();
+
+    if let Some(after) = rest.strip_prefix(":root") {
+        out.push_str("html");
+        rest = after;
+    }
+
+    while let Some(colon) = rest.find(':') {
+        out.push_str(&rest[..colon]);
+
+        let after = &rest[colon + 1..];
+        let name: String =
+            after.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
+        let mut consumed = name.len();
+        let argument = if after[consumed..].starts_with('(') {
+            let end = after[consumed..].find(')')?;
+            let inside = after[consumed + 1..consumed + end].to_owned();
+
+            consumed += end + 1;
+            Some(inside)
+        } else {
+            None
+        };
+        let mut nth = |count: Count| -> Option<String> {
+            let (a, b) = parse_nth(argument.as_deref()?)?;
+            let wanted = Nth { count, a, b };
+            let index = nths.iter().position(|nth| *nth == wanted).unwrap_or_else(|| {
+                nths.push(wanted);
+                nths.len() - 1
+            });
+
+            Some(format!("[data-pj-n{index}]"))
+        };
+
+        let replacement = match name.as_str() {
+            "first-child" => ":first-child".to_owned(),
+            "last-child" => "[data-pj-last]".to_owned(),
+            "only-child" => "[data-pj-only]".to_owned(),
+            "first-of-type" => "[data-pj-first-of-type]".to_owned(),
+            "last-of-type" => "[data-pj-last-of-type]".to_owned(),
+            "nth-child" => nth(Count::Child)?,
+            "nth-last-child" => nth(Count::LastChild)?,
+            "nth-of-type" => nth(Count::OfType)?,
+            "nth-last-of-type" => nth(Count::LastOfType)?,
+            "link" | "visited" => String::new(),
+            _ => return None,
+        };
+
+        out.push_str(&replacement);
+        rest = &after[consumed..];
+    }
+
+    out.push_str(rest);
+
+    Some(out)
+}
+
+/// Splits a selector list at its top-level commas.
+fn selector_list(text: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut depth = 0;
+    let mut start = 0;
+
+    for (index, character) in text.char_indices() {
+        match character {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth -= 1,
+            ',' if depth == 0 => {
+                parts.push(&text[start..index]);
+                start = index + 1;
+            }
+            _ => {}
+        }
+    }
+
+    parts.push(&text[start..]);
+    parts
+}
+
+/// Rewrites the ordinary rules of a style sheet (at-rules already removed).
+pub fn rewrite(rules: &str, nths: &mut Vec<Nth>, diagnostics: &mut Diagnostics) -> Rewritten {
+    let mut rewritten = Rewritten::default();
+    let mut rest = rules;
+
+    while let Some(open) = rest.find('{') {
+        let prelude = &rest[..open];
+        let close = rest[open..].find('}').map_or(rest.len(), |close| open + close);
+        let block = &rest[open..(close + 1).min(rest.len())];
+
+        rest = &rest[(close + 1).min(rest.len())..];
+
+        let mut groups: [Vec<String>; 3] = Default::default();
+
+        for part in selector_list(prelude) {
+            let part = part.trim();
+
+            if part.is_empty() {
+                continue;
+            }
+
+            let (base, bucket) = [("::before", 1), (":before", 1), ("::after", 2), (":after", 2)]
+                .iter()
+                .find_map(|(suffix, bucket)| part.strip_suffix(suffix).map(|base| (base, *bucket)))
+                .unwrap_or((part, 0));
+            let base = if base.is_empty() || base.ends_with(' ') {
+                format!("{base}*")
+            } else {
+                base.to_owned()
+            };
+
+            match selector(&base, nths) {
+                Some(selector) => groups[bucket].push(selector),
+                None => diagnostics.warn(
+                    "ignored_css",
+                    format!("the selector {} is not supported; its rule is ignored", part.chars().take(60).collect::<String>()),
+                    "Use type, class, id, attribute, descendant and child selectors, and the structural pseudo-classes.",
+                ),
+            }
+        }
+
+        let targets = [&mut rewritten.element, &mut rewritten.before, &mut rewritten.after];
+
+        for (selectors, target) in groups.iter().zip(targets) {
+            if !selectors.is_empty() {
+                target.push_str(&selectors.join(", "));
+                target.push_str(block);
+                target.push('\n');
+            }
+        }
+    }
+
+    rewritten
+}
+
+/// Whether position `index` (from 1) matches `an+b`.
+fn matches(a: i32, b: i32, index: i32) -> bool {
+    if a == 0 {
+        return index == b;
+    }
+
+    let steps = index - b;
+
+    steps % a == 0 && steps / a >= 0
+}
+
+/// Gives every element the attributes its structural pseudo-classes stand for.
+pub fn mark(elements: &mut [Element], nths: &[Nth]) {
+    for parent in 0..elements.len() {
+        let children: Vec<usize> = elements[parent]
+            .children
+            .iter()
+            .filter_map(|child| match child {
+                crate::dom::Child::Element(index) => Some(*index),
+                crate::dom::Child::Text(_) => None,
+            })
+            .collect();
+        let count = children.len() as i32;
+
+        for (position, child) in children.iter().enumerate() {
+            let position = position as i32 + 1;
+            let name = elements[*child].name.clone();
+            let same: Vec<usize> =
+                children.iter().copied().filter(|other| elements[*other].name == name).collect();
+            let type_position =
+                same.iter().position(|other| other == child).unwrap_or(0) as i32 + 1;
+            let types = same.len() as i32;
+            let mut added = Vec::new();
+
+            if position == count {
+                added.push("data-pj-last".to_owned());
+            }
+
+            if count == 1 {
+                added.push("data-pj-only".to_owned());
+            }
+
+            if type_position == 1 {
+                added.push("data-pj-first-of-type".to_owned());
+            }
+
+            if type_position == types {
+                added.push("data-pj-last-of-type".to_owned());
+            }
+
+            for (index, nth) in nths.iter().enumerate() {
+                let place = match nth.count {
+                    Count::Child => position,
+                    Count::LastChild => count - position + 1,
+                    Count::OfType => type_position,
+                    Count::LastOfType => types - type_position + 1,
+                };
+
+                if matches(nth.a, nth.b, place) {
+                    added.push(format!("data-pj-n{index}"));
+                }
+            }
+
+            elements[*child].attributes.extend(added.into_iter().map(|name| (name, String::new())));
+        }
+    }
+}

@@ -12,6 +12,7 @@ from conftest import FakeServer, Reply, problem
 
 import pressjet
 from pressjet import (
+    Anchor,
     APIError,
     AsyncClient,
     CheckedPage,
@@ -400,3 +401,123 @@ def test_invalid_key_is_refused_without_echoing_it() -> None:
     with Client(api_key="private-key-marker\nsecond") as client, pytest.raises(ValueError) as error:
         client.health()
     assert str(error.value) == "Invalid request header value"
+
+
+def report(**fields: object) -> bytes:
+    return json.dumps(
+        {"ok": True, "pageCount": 1, "pages": [], "diagnostics": [], **fields}
+    ).encode()
+
+
+def test_fonts_are_sent_with_generate_preview_and_check(server: FakeServer) -> None:
+    server.reply(
+        Reply(200, PDF),
+        Reply(200, json.dumps({"pdfBase64": "", "totalPages": 1, "pages": []}).encode()),
+        Reply(200, report()),
+    )
+    fonts: list[pressjet.FontFace] = [
+        {"family": "Brand", "weight": 700, "style": "italic", "src": b"ttf"},
+        {"src": "b3Rm"},
+    ]
+    sent = [{"family": "Brand", "weight": 700, "style": "italic", "src": "dHRm"}, {"src": "b3Rm"}]
+    client = client_for(server)
+    client.generate(HELLO, fonts=fonts)
+    client.preview(HELLO, {"scale": 2}, fonts=fonts)
+    client.check(HELLO, fonts=fonts)
+    generate, preview, check = (request.json() for request in server.received)
+    assert generate == {"version": 1, "layout": HELLO, "fonts": sent}
+    assert preview == {"version": 1, "layout": HELLO, "options": {"scale": 2}, "fonts": sent}
+    assert check == {"version": 1, "layout": HELLO, "fonts": sent}
+    assert fonts[0]["src"] == b"ttf"
+
+
+def test_html_sends_engine_conformance_and_fonts(server: FakeServer) -> None:
+    server.reply(Reply(200, PDF))
+    settings: pressjet.HtmlOptions = {
+        "engine": "reference",
+        "profile": "pdf-a-2b",
+        "conformance": ("pdf-a-2b", "pdf-ua-1"),
+        "created": "2026-01-02T03:04:05Z",
+        "lang": "en",
+        "fonts": [{"src": b"otf"}],
+    }
+    client_for(server).html("<p>Hi</p>", settings)
+    assert server.received[0].json() == {
+        "version": 1,
+        "html": "<p>Hi</p>",
+        "engine": "reference",
+        "profile": "pdf-a-2b",
+        "conformance": ["pdf-a-2b", "pdf-ua-1"],
+        "created": "2026-01-02T03:04:05Z",
+        "lang": "en",
+        "fonts": [{"src": "b3Rm"}],
+    }
+
+
+def test_check_html_posts_html_to_check_and_reads_anchors(server: FakeServer) -> None:
+    diagnostic = {
+        "code": "ignored_css",
+        "severity": "warning",
+        "pointer": "",
+        "message": "float is not supported",
+        "fix": "Use flexbox.",
+    }
+    anchor = {"id": "total", "page": 2, "x": 40, "y": 100.5, "width": 515.3, "height": 14}
+    server.reply(Reply(200, report(diagnostics=[diagnostic], anchors=[anchor])))
+    result = client_for(server).check_html(
+        "<p id=total>Total</p>",
+        {"stylesheets": ["p { float: left }"], "images": {"logo": b"abc"}, "lang": "en"},
+    )
+    [request] = server.received
+    assert request.path == "/v1/check"
+    assert request.json() == {
+        "version": 1,
+        "html": "<p id=total>Total</p>",
+        "stylesheets": ["p { float: left }"],
+        "images": {"logo": "YWJj"},
+        "lang": "en",
+    }
+    assert result.ok
+    assert result.diagnostics[0].code == DiagnosticCode.IGNORED_CSS
+    assert result.anchors == [Anchor(id="total", page=2, x=40.0, y=100.5, width=515.3, height=14.0)]
+
+
+def test_check_without_anchors_has_an_empty_list(server: FakeServer) -> None:
+    server.reply(Reply(200, report()))
+    assert client_for(server).check(HELLO).anchors == []
+
+
+def test_check_refuses_malformed_anchors(server: FakeServer) -> None:
+    server.reply(Reply(200, report(anchors=[{"id": "a", "page": 1, "x": 0, "y": 0}])))
+    with pytest.raises(PressjetError, match="width is not a number"):
+        client_for(server).check(HELLO)
+
+
+def test_new_diagnostic_codes() -> None:
+    assert [
+        DiagnosticCode.FONT_SUBSTITUTED,
+        DiagnosticCode.INVALID_REQUEST,
+        DiagnosticCode.IGNORED_CSS,
+        DiagnosticCode.IGNORED_HTML,
+        DiagnosticCode.MISSING_RESOURCE,
+    ] == [
+        "font_substituted",
+        "invalid_request",
+        "ignored_css",
+        "ignored_html",
+        "missing_resource",
+    ]
+
+
+def test_async_check_html_and_fonts(server: FakeServer) -> None:
+    server.reply(Reply(200, report()), Reply(200, PDF))
+
+    async def run() -> bytes:
+        async with AsyncClient(api_key="k", base_url=server.url) as client:
+            assert (await client.check_html("<p>Hi</p>")).ok
+            return await client.generate(HELLO, fonts=[{"src": b"ttf"}])
+
+    assert asyncio.run(run()) == PDF
+    check, generate = (request.json() for request in server.received)
+    assert check == {"version": 1, "html": "<p>Hi</p>"}
+    assert generate["fonts"] == [{"src": "dHRm"}]

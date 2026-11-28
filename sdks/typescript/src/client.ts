@@ -14,7 +14,9 @@ import type {
   CheckResult,
   DocumentNode,
   Flow,
+  FontFile,
   HealthResult,
+  HtmlCheckOptions,
   HtmlOptions,
   PreviewResult,
   RasterOptions,
@@ -60,6 +62,42 @@ export interface PressjetOptions {
 
 /** A document to render: a {@link DocumentNode} from the builders, or a `<Document>` JSX element. */
 export type DocumentInput = DocumentNode | PressjetElement;
+
+/** Per-call options of {@link Pressjet.generate}, {@link Pressjet.preview} and {@link Pressjet.check}. */
+export interface RenderOptions extends RequestOptions {
+  /** Font files the document may name in `fontFamily`, besides the built-in and installed ones; up to 32. */
+  fonts?: readonly FontFile[] | undefined;
+}
+
+function encodeFonts(fonts: readonly FontFile[]): Record<string, unknown>[] {
+  return fonts.map((font) => {
+    const encoded: Record<string, unknown> = {};
+    if (font.family !== undefined) encoded.family = font.family;
+    if (font.weight !== undefined) encoded.weight = font.weight;
+    if (font.style !== undefined) encoded.style = font.style;
+    encoded.src = toBase64Input(font.src);
+    return encoded;
+  });
+}
+
+function documentBody(document: unknown, fonts: readonly FontFile[] | undefined): Record<string, unknown> {
+  const body: Record<string, unknown> = { version: PROTOCOL_VERSION, layout: document };
+  if (fonts !== undefined) body.fonts = encodeFonts(fonts);
+  return body;
+}
+
+function htmlBody(html: string, settings: HtmlOptions): Record<string, unknown> {
+  const { images, fonts, created, ...rest } = settings;
+  const body: Record<string, unknown> = { ...rest, version: PROTOCOL_VERSION, html };
+  if (images !== undefined) {
+    body.images = Object.fromEntries(
+      Object.entries(images).map(([url, value]) => [url, toBase64Input(value)]),
+    );
+  }
+  if (fonts !== undefined) body.fonts = encodeFonts(fonts);
+  if (created !== undefined) body.created = created instanceof Date ? created.toISOString() : created;
+  return body;
+}
 
 function positive(name: string, value: number): number {
   if (!Number.isFinite(value) || value <= 0) {
@@ -128,32 +166,39 @@ export class Pressjet {
     return { value: parseJson(answer.body, answer.requestId), requestId: answer.requestId };
   }
 
-  /** Renders a document to PDF bytes (`POST /v1/generate`). */
-  generate(document: DocumentInput, options?: RequestOptions): Promise<Uint8Array> {
-    return this.#bytes("/v1/generate", { version: PROTOCOL_VERSION, layout: document }, options);
+  async #check(body: Record<string, unknown>, options?: RequestOptions): Promise<CheckResult> {
+    const { value, requestId } = await this.#json(
+      { method: "POST", path: "/v1/check", accept: JSON_TYPE, body },
+      options,
+    );
+    return readCheck(value, requestId);
   }
 
-  /** Prints populated HTML with the server's optional isolated layout service. */
+  /** Renders a document to PDF bytes (`POST /v1/generate`), with the request's `fonts` if given. */
+  generate(document: DocumentInput, options: RenderOptions = {}): Promise<Uint8Array> {
+    const { fonts, ...request } = options;
+    return this.#bytes("/v1/generate", documentBody(document, fonts), request);
+  }
+
+  /**
+   * Prints populated HTML and its print CSS (`POST /v1/html`) with the same engine as
+   * `generate`, or with the server's optional reference service when `engine` is `"reference"`.
+   */
   html(html: string, settings: HtmlOptions = {}, options?: RequestOptions): Promise<Uint8Array> {
-    const images =
-      settings.images === undefined
-        ? undefined
-        : Object.fromEntries(
-            Object.entries(settings.images).map(([url, value]) => [url, toBase64Input(value)]),
-          );
-    return this.#bytes("/v1/html", { ...settings, version: PROTOCOL_VERSION, html, images }, options);
+    return this.#bytes("/v1/html", htmlBody(html, settings), options);
   }
 
   /** Renders a document and returns the PDF with one PNG per page (`POST /v1/preview`). */
   async preview(
     document: DocumentInput,
     rasterOptions: RasterOptions = {},
-    options?: RequestOptions,
+    options: RenderOptions = {},
   ): Promise<PreviewResult> {
-    const body = { version: PROTOCOL_VERSION, layout: document, options: rasterOptions };
+    const { fonts, ...request } = options;
+    const body = { ...documentBody(document, fonts), options: rasterOptions };
     const { value, requestId } = await this.#json(
       { method: "POST", path: "/v1/preview", accept: JSON_TYPE, body },
-      options,
+      request,
     );
     return readPreview(value, requestId);
   }
@@ -164,17 +209,18 @@ export class Pressjet {
    * rendered is a report whose `ok` is false, not an error, so the document may be any JSON value,
    * such as one written by a model.
    */
-  async check(document: DocumentInput | unknown, options?: RequestOptions): Promise<CheckResult> {
-    const { value, requestId } = await this.#json(
-      {
-        method: "POST",
-        path: "/v1/check",
-        accept: JSON_TYPE,
-        body: { version: PROTOCOL_VERSION, layout: document },
-      },
-      options,
-    );
-    return readCheck(value, requestId);
+  check(document: DocumentInput | unknown, options: RenderOptions = {}): Promise<CheckResult> {
+    const { fonts, ...request } = options;
+    return this.#check(documentBody(document, fonts), request);
+  }
+
+  /**
+   * Reports what is wrong with HTML printed as by {@link Pressjet.html} (`POST /v1/check`): the
+   * HTML compiler's findings, such as CSS left out or a resource not attached, come first, then
+   * the layout's. Answers the same report as {@link Pressjet.check}.
+   */
+  checkHtml(html: string, settings: HtmlCheckOptions = {}, options?: RequestOptions): Promise<CheckResult> {
+    return this.#check(htmlBody(html, settings), options);
   }
 
   /** Draws a flow on fixed pages, optionally followed by the pages of other PDFs (`POST /v1/draw`). */

@@ -9,7 +9,19 @@ namespace Pressjet;
  */
 final class Text extends Node
 {
-    public const PROPERTIES = ['style', 'fixed', 'wrap', 'break', 'pageNumberText'];
+    public const PROPERTIES = [
+        'style',
+        'fixed',
+        'wrap',
+        'break',
+        'pageNumberText',
+        'keepWithNext',
+        'keepTogether',
+        'role',
+        'level',
+        'alt',
+        'id',
+    ];
 
     /**
      * @param array<mixed> $properties

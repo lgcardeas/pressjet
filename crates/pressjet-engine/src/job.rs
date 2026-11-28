@@ -14,8 +14,18 @@ use crate::operation::Operation;
 use crate::raster::rasterize;
 use crate::sign::{Signer, read_signature_details, sign_document};
 
-const REQUEST_KEYS: [&str; 9] =
-    ["version", "layout", "bytes", "options", "flow", "appendPdfs", "pdfs", "pdf", "signature"];
+const REQUEST_KEYS: [&str; 10] = [
+    "version",
+    "layout",
+    "fonts",
+    "bytes",
+    "options",
+    "flow",
+    "appendPdfs",
+    "pdfs",
+    "pdf",
+    "signature",
+];
 
 const PROTOCOL_VERSION: f64 = 1.0;
 
@@ -69,10 +79,10 @@ fn render(
             Ok(rasterize(&bytes, fields.get("options"), limits)?.finish(None))
         }
         Operation::Html => Err("HTML requires a configured layout service".into()),
-        Operation::Generate => generate(fields.get("layout"), limits),
-        Operation::Check => Ok(check(fields.get("layout"), limits)),
+        Operation::Generate => generate(fields.get("layout"), fields.get("fonts"), limits),
+        Operation::Check => Ok(check(fields.get("layout"), fields.get("fonts"), limits)),
         Operation::Preview => {
-            let pdf = generate(fields.get("layout"), limits)?;
+            let pdf = generate(fields.get("layout"), fields.get("fonts"), limits)?;
             let preview = rasterize(&pdf, fields.get("options"), limits)?;
 
             Ok(preview.finish(Some(&STANDARD.encode(&pdf))))

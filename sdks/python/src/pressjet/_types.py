@@ -15,7 +15,15 @@ Color = str
 Spacing: TypeAlias = float | str
 """A number of points, or one to four lengths separated by spaces in CSS order."""
 
-FontFamily = Literal["Helvetica", "Times-Roman", "Courier", "Archivo"]
+BuiltInFontFamily = Literal["Helvetica", "Times-Roman", "Courier", "Archivo"]
+"""The families every server embeds."""
+
+FontFamily: TypeAlias = BuiltInFontFamily | str
+"""A family or a CSS-style list such as ``"Brand, Archivo, sans-serif"``; the first available
+wins. Besides the built-in families: ``sans-serif``, ``serif``, ``monospace``, a family installed
+on the server, or one sent in the request's ``fonts``."""
+
+FontStyle = Literal["normal", "italic", "oblique"]
 FontWeightName = Literal[
     "thin",
     "hairline",
@@ -32,12 +40,48 @@ FontWeightName = Literal[
     "heavy",
     "black",
 ]
-PageSize = Literal["LETTER", "A4", "LEGAL", "A5"]
+PageSizeName = Literal["LETTER", "A4", "LEGAL", "A5"]
+
+PageSize: TypeAlias = PageSizeName | str
+"""A named size, optionally followed by an orientation (``"A4 landscape"``,
+``"LETTER portrait"``), or a width and a height with units (``"210mm 297mm"``)."""
+
+BorderStyle = Literal["solid", "dashed", "dotted", "none", "hidden"]
+
+Conformance = Literal["pdf-a-2b", "pdf-ua-1"]
+"""A standard the PDF is written to and validated against."""
+
+Role = Literal[
+    "heading",
+    "paragraph",
+    "list",
+    "listItem",
+    "label",
+    "listBody",
+    "table",
+    "tableHead",
+    "tableBody",
+    "row",
+    "headerCell",
+    "cell",
+    "figure",
+    "caption",
+    "section",
+    "quote",
+    "artifact",
+]
+"""A node's place in the logical structure of a tagged (PDF/UA) document; ``artifact`` leaves
+decoration out of it."""
 
 
 class Style(TypedDict, total=False):
     """Every style property of ``spec/document.schema.json`` with its allowed values."""
 
+    display: Literal["flex", "block"]
+    """``flex`` (the default) lays children out with flexbox, column first; ``block`` stacks
+    them as CSS block flow, where adjoining vertical margins collapse."""
+    boxSizing: Literal["border-box", "content-box"]
+    """Whether width and height include padding and border (``border-box``, the default)."""
     flex: float | str
     flexDirection: Literal["column", "row", "column-reverse", "row-reverse"]
     flexWrap: Literal["nowrap", "wrap", "wrap-reverse"]
@@ -69,31 +113,74 @@ class Style(TypedDict, total=False):
     marginBottom: Length
     marginLeft: Length
     marginRight: Length
+    marginVertical: Length
+    """Top and bottom margins: one length, or a string of two."""
+    marginHorizontal: Length
+    """Right and left margins: one length, or a string of two."""
     fontFamily: FontFamily
     fontSize: Length
     fontWeight: float | FontWeightName
+    fontStyle: FontStyle
+    """``italic`` selects the family's italic face, or slants the upright one when it has none."""
     letterSpacing: Length
     lineHeight: float | str
     textAlign: Literal["left", "right", "center", "justify"]
+    textDecoration: str
+    """``none``, ``underline``, ``line-through`` or ``underline line-through``; nested text
+    inherits it."""
+    orphans: int
+    """The fewest lines of a paragraph left at the bottom of a page, 1 to 1000 (default 2).
+    Inherited."""
+    widows: int
+    """The fewest lines of a paragraph carried to the top of the next page, 1 to 1000 (default
+    2). Inherited."""
     color: Color
     backgroundColor: Color
     position: Literal["relative", "absolute"]
     borderRadius: Length
     borderWidth: float | str
     borderColor: Color
-    borderStyle: Literal["solid", "dashed", "dotted"]
+    borderStyle: BorderStyle
+    borderTop: float | str
+    """The top border: a width, or ``"<width> <style> <color>"`` such as ``"1 solid #ddd"``."""
+    borderRight: float | str
+    """The right border: a width, or ``"<width> <style> <color>"``."""
+    borderBottom: float | str
+    """The bottom border: a width, or ``"<width> <style> <color>"``."""
+    borderLeft: float | str
+    """The left border: a width, or ``"<width> <style> <color>"``."""
     borderTopWidth: Length
+    borderRightWidth: Length
     borderBottomWidth: Length
+    borderLeftWidth: Length
     borderTopColor: Color
+    borderRightColor: Color
     borderBottomColor: Color
+    borderLeftColor: Color
+    borderTopStyle: BorderStyle
+    borderRightStyle: BorderStyle
+    borderBottomStyle: BorderStyle
+    borderLeftStyle: BorderStyle
     objectFit: Literal["fill", "contain", "cover", "none", "scale-down"]
     objectPosition: str
     opacity: float
+    transform: str
+    """``rotate()``, ``scale()``, ``translate()`` and ``skew()`` functions, such as
+    ``"rotate(-30deg) scale(1.2)"``, applied when painting about ``transformOrigin``. Layout
+    ignores it, as in CSS."""
+    transformOrigin: str
+    """One or two positions (keywords, lengths or percentages); the centre by default."""
 
 
 class DocumentProperties(TypedDict, total=False):
     title: str
     author: str
+    lang: str
+    """The document's language, such as ``en`` or ``es-MX``. Needed for PDF/UA-1."""
+    created: str
+    """When the document was made, ISO 8601. Needed for PDF/A-2b; the engine reads no clock."""
+    conformance: Conformance | list[Conformance]
+    """Standards the PDF is written to and validated against."""
 
 
 class PageProperties(TypedDict, total=False):
@@ -104,17 +191,36 @@ class PageProperties(TypedDict, total=False):
 # "break" is a Python keyword, so these use the functional TypedDict syntax.
 BlockProperties = TypedDict(
     "BlockProperties",
-    {"style": Style, "fixed": bool, "wrap": bool, "break": bool},
+    {
+        "style": Style,
+        "fixed": bool,
+        "wrap": bool,
+        "break": bool,
+        "keepWithNext": bool,
+        "role": Role,
+        "alt": str,
+        "id": str,
+    },
     total=False,
 )
+"""What views, text and images share. ``keepWithNext`` allows no page break before the next
+node, ``alt`` is the alternative text of an image or figure, and ``id`` (unique, matching
+``^[A-Za-z0-9_.:-]{1,64}$``) names the node in the layout report's anchors and as a named
+destination in the PDF."""
 
 
 class ViewProperties(BlockProperties, total=False):
     keepTogether: bool
+    level: int
+    """A heading's level, 1 to 6."""
 
 
 class TextProperties(BlockProperties, total=False):
     pageNumberText: str
+    keepTogether: bool
+    """Keep the paragraph on one page when it fits; taller ones still break."""
+    level: int
+    """A heading's level, 1 to 6."""
 
 
 class _ImageSource(TypedDict):

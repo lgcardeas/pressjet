@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { document, image, page as nativePage, view, type PressjetNode } from "pressjet";
+import { document, image, page as nativePage, text, view, type PressjetNode } from "pressjet";
 import { renderLocal } from "pressjet/local";
 import { expandTemplate } from "pressjet/template";
 import { describe, expect, it } from "vitest";
@@ -21,13 +21,102 @@ describe("document templates", () => {
     );
   });
 
-  it("keeps the native view grouping flag in builders and templates", () => {
+  it("keeps the native grouping flag on views and text in builders and templates", () => {
     const properties = { keepTogether: true };
     expect(view(properties).properties).toEqual(properties);
     expect(expandTemplate(page(["view", properties]))).toEqual(
       document({}, nativePage({}, view(properties))),
     );
+    expect(expandTemplate(page(["text", properties, "x"]))).toEqual(
+      document({}, nativePage({}, text(properties, "x"))),
+    );
     expect(() => expandTemplate(page(["view", { keepTogether: "yes" }]))).toThrow();
+  });
+
+  it("expands the lease fixture, which uses the structure and conformance properties", () => {
+    function compact(node: unknown): unknown {
+      if (
+        typeof node !== "object" ||
+        node === null ||
+        !("type" in node) ||
+        !("properties" in node) ||
+        !("children" in node) ||
+        !Array.isArray(node.children)
+      ) {
+        return node;
+      }
+      return [node.type, node.properties, ...node.children.map(compact)];
+    }
+    const lease = readFixtureJson("lease.document.json");
+    expect(expandTemplate({ v: 1, root: compact(lease) })).toStrictEqual(lease);
+  });
+
+  it("accepts every native property of every node kind", () => {
+    const schema = JSON.parse(
+      readFileSync(new URL("../../../spec/document.schema.json", import.meta.url), "utf8"),
+    );
+    const samples: Record<string, unknown> = {
+      style: {},
+      src: INVOICE_PNG_BASE64,
+      size: "A4 landscape",
+      conformance: ["pdf-a-2b", "pdf-ua-1"],
+      id: "terms.title",
+      level: 2,
+    };
+    const nodes = Object.fromEntries(
+      ["document", "page", "view", "text", "image"].map((kind) => {
+        const rules: Record<string, { type?: string; enum?: unknown[] }> =
+          schema.$defs[kind].properties.properties.properties;
+        const properties = Object.fromEntries(
+          Object.entries(rules).map(([key, rule]) => [
+            key,
+            key in samples ? samples[key] : (rule.enum?.[0] ?? (rule.type === "boolean" ? true : "x")),
+          ]),
+        );
+        return [kind, properties];
+      }),
+    );
+    const t = {
+      v: 1,
+      root: [
+        "document",
+        nodes.document,
+        ["page", nodes.page, ["view", nodes.view], ["text", nodes.text, "x"], ["image", nodes.image]],
+      ],
+    };
+    const expanded = expandTemplate(t);
+    expect(expanded.properties).toEqual(nodes.document);
+    expect(expanded.children[0]?.properties).toEqual(nodes.page);
+    expect(expanded.children[0]?.children.map((child) => child.properties)).toEqual([
+      nodes.view,
+      nodes.text,
+      nodes.image,
+    ]);
+  });
+
+  it("checks the shape of page sizes, heading levels and conformance", () => {
+    for (const size of ["A4", "LETTER portrait", " A5 landscape ", "210mm 297mm", "612 792"]) {
+      expect(
+        expandTemplate({ v: 1, root: ["document", ["page", { size }]] }).children[0]?.properties,
+      ).toEqual({
+        size,
+      });
+    }
+    for (const size of ["A9", "A4 sideways", "210mm", "wide tall"]) {
+      expect(() => expandTemplate({ v: 1, root: ["document", ["page", { size }]] })).toThrow("page size");
+    }
+    for (const level of [0, 7, 1.5, "1"]) {
+      expect(() => expandTemplate(page(["text", { level }]))).toThrow("level");
+    }
+    expect(() => expandTemplate(page(["image", { src: INVOICE_PNG_BASE64, level: 1 }]))).toThrow(
+      "unknown image property level",
+    );
+    expect(() => expandTemplate(page(["text", { keepWithNext: "yes" }]))).toThrow("must be a boolean");
+    for (const conformance of [[1], ["pdf-a-2b", "pdf-ua-1", "pdf-a-2b"], {}]) {
+      expect(() => expandTemplate({ v: 1, root: ["document", { conformance }, ["page"]] })).toThrow(
+        "conformance",
+      );
+    }
   });
 
   it("binds embedded images from the current row without interpolating arbitrary properties", () => {

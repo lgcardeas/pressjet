@@ -19,7 +19,7 @@ use axum::http::header::{
 };
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use axum::response::Response;
-use pressjet_engine::{FONT_FAMILIES, Operation, PAGE_SIZES, PROTOCOL_VERSION};
+use pressjet_engine::{Operation, PAGE_SIZES, PROTOCOL_VERSION, font_families};
 
 use crate::config::{Authentication, Config};
 use crate::keys::{Key, KeyRing, Kind, RateLimit, operation_name};
@@ -216,7 +216,6 @@ impl App {
         Operation::ALL
             .into_iter()
             .filter(|operation| *operation != Operation::Sign || self.config.signer.is_some())
-            .filter(|operation| *operation != Operation::Html || self.config.html_socket.is_some())
             .map(operation_name)
             .collect()
     }
@@ -228,7 +227,7 @@ impl App {
             "version": VERSION,
             "protocolVersion": PROTOCOL_VERSION,
             "operations": self.operations(),
-            "fonts": FONT_FAMILIES,
+            "fonts": font_families(),
             "pageSizes": PAGE_SIZES,
             "limits": {
                 "maxPages": config.limits.maximum_pages,
@@ -353,10 +352,6 @@ impl App {
 
         self.rate_limit(&key, exchange)?;
 
-        if operation == Operation::Html && self.config.html_socket.is_none() {
-            return Err(Failure::new(501, "html_not_configured"));
-        }
-
         if operation == Operation::Sign && self.config.signer.is_none() {
             return Err(Failure::new(501, "signing_not_configured"));
         }
@@ -400,12 +395,35 @@ impl App {
 
         exchange.bytes_in = body.len();
 
-        let bytes =
-            self.pool.submit(operation, &key.cache_scope, body, (admission, key_admission)).await?;
+        if operation == Operation::Html
+            && self.config.html_socket.is_none()
+            && crate::pool::reference_engine(&body)
+        {
+            return Err(Failure::new(501, "html_not_configured"));
+        }
+
+        let engine = (operation == Operation::Html)
+            .then(|| if crate::pool::reference_engine(&body) { "reference" } else { "native" });
+        let (bytes, served) = self
+            .pool
+            .submit_served(operation, &key.cache_scope, body, (admission, key_admission))
+            .await?;
 
         exchange.bytes_out = Some(bytes.len());
 
-        Ok(with_body(StatusCode::OK, operation.content_type(), bytes))
+        let mut response = with_body(StatusCode::OK, operation.content_type(), bytes);
+
+        // Whether this answer was rendered for the request, shared with an identical request in
+        // flight, or cached: benchmarks must send distinct documents to measure rendering.
+        response.headers_mut().insert("x-pressjet-served", HeaderValue::from_static(served.name()));
+
+        if let Some(engine) = engine {
+            // Which layout engine printed an HTML document: the native compiler or the reference
+            // service.
+            response.headers_mut().insert("x-pressjet-engine", HeaderValue::from_static(engine));
+        }
+
+        Ok(response)
     }
 
     /// Takes one of the key's admission slots, or refuses when it has all its share in use.

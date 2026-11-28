@@ -18,6 +18,7 @@ path = "src/main.rs"
 
 [dependencies]
 pressjet-engine.workspace = true
+pressjet-html.workspace = true
 axum = "0.8"
 base64.workspace = true
 getrandom = { version = "0.4", features = ["sys_rng"] }

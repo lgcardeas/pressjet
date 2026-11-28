@@ -18,7 +18,7 @@ use std::collections::HashSet;
 use serde_json::{Map, Value, json};
 
 use crate::fonts::fonts;
-use crate::layout::style::{BOTTOM, Color, Direction, LEFT, RIGHT, TOP};
+use crate::layout::style::{BOTTOM, Color, LEFT, RIGHT, TOP};
 use crate::layout::tree::{self, Kind, Node, STYLE_KEYS};
 use crate::layout::{Laid, lay_out};
 use crate::limits::Limits;
@@ -54,6 +54,8 @@ struct Report {
     seen: HashSet<(&'static str, String)>,
     errors: usize,
     dropped: usize,
+    /// Where each named node was placed.
+    anchors: Vec<Value>,
 }
 
 struct Finding<'a> {
@@ -122,6 +124,11 @@ impl Report {
         report.insert("ok".into(), json!(self.errors == 0));
         report.insert("pageCount".into(), json!(pages.len()));
         report.insert("pages".into(), Value::Array(pages));
+
+        if !self.anchors.is_empty() {
+            report.insert("anchors".into(), Value::Array(self.anchors));
+        }
+
         report.insert("diagnostics".into(), Value::Array(self.diagnostics));
 
         if self.dropped > 0 {
@@ -182,16 +189,7 @@ fn nearest<'a>(key: &str, candidates: &[&'a str]) -> Option<&'a str> {
 /// What to write instead of a style key the format does not have.
 fn style_advice(key: &str) -> String {
     let known = match key {
-        "marginVertical" | "marginHorizontal" => {
-            "Use margin: \"vertical horizontal\", or marginTop, marginBottom, marginLeft and marginRight."
-        }
         "border" => "Use borderWidth: \"1 solid #dddddd\".",
-        "borderTop" | "borderTopStyle" => "Use borderTopWidth and borderTopColor.",
-        "borderBottom" | "borderBottomStyle" => "Use borderBottomWidth and borderBottomColor.",
-        "borderLeft" | "borderRight" | "borderLeftWidth" | "borderRightWidth"
-        | "borderLeftColor" | "borderRightColor" => {
-            "Only the top and bottom borders can differ from borderWidth. Draw a side rule as a view with width: 1 and a backgroundColor."
-        }
         "borderTopLeftRadius"
         | "borderTopRightRadius"
         | "borderBottomLeftRadius"
@@ -206,9 +204,7 @@ fn style_advice(key: &str) -> String {
             "Underlines are not drawn. Wrap the text in a view with borderBottomWidth."
         }
         "textTransform" => "Write the text in the case you need.",
-        "display" => {
-            "Every view is a flex container. Remove display; to hide a node, leave it out."
-        }
+        "visibility" => "To hide a node, leave it out.",
         "overflow" | "textOverflow" => "Nothing is clipped. Size the content so it fits.",
         "zIndex" => "Nodes are painted in the order written; write the one on top last.",
         "verticalAlign" | "textAlignVertical" => {
@@ -218,10 +214,10 @@ fn style_advice(key: &str) -> String {
         "whiteSpace" | "wordBreak" | "wordWrap" | "hyphens" => {
             "Line breaking is not configurable. Use \"\\n\" in a string for a forced break."
         }
-        "boxShadow" | "transform" | "aspectRatio" | "filter" | "backgroundImage" => {
+        "boxShadow" | "aspectRatio" | "filter" | "backgroundImage" => {
             "The format has no such style. Remove it."
         }
-        "fixed" | "wrap" | "break" | "keepTogether" | "pageNumberText" | "src" => {
+        "fixed" | "wrap" | "break" | "keepTogether" | "keepWithNext" | "pageNumberText" | "src" => {
             "It is a property, not a style: move it out of \"style\", beside it in \"properties\"."
         }
         "size" | "orientation" => {
@@ -234,7 +230,7 @@ fn style_advice(key: &str) -> String {
         return known.to_owned();
     }
 
-    match nearest(key, &STYLE_KEYS) {
+    match nearest(key, STYLE_KEYS) {
         Some(candidate) => format!("Did you mean \"{candidate}\"?"),
         None => "Remove it. The supported style keys are listed by `pressjet guide`.".to_owned(),
     }
@@ -275,8 +271,8 @@ fn kind_advice(kind: &str) -> String {
 /// What to do with a key written beside `type`, `properties` and `children`.
 fn node_key_advice(key: &str) -> String {
     let known = match key {
-        "style" | "fixed" | "wrap" | "break" | "keepTogether" | "src" | "size" | "title"
-        | "author" | "pageNumberText" => "Move it inside \"properties\".",
+        "style" | "fixed" | "wrap" | "break" | "keepTogether" | "keepWithNext" | "src" | "size"
+        | "title" | "author" | "pageNumberText" => "Move it inside \"properties\".",
         "props" | "attributes" | "attrs" | "property" => "Rename it to \"properties\".",
         "content" | "text" | "value" | "child" | "items" => "Put it in the \"children\" array.",
         "kind" | "name" | "tag" | "node" => "Rename it to \"type\".",
@@ -326,6 +322,7 @@ fn property_advice(key: &str, kind: &str, allowed: &[&str]) -> String {
 /// The values a keyword style accepts; any other is ignored when rendering.
 fn keywords(key: &str) -> Option<&'static [&'static str]> {
     Some(match key {
+        "display" => &["flex", "block"],
         "flexDirection" => &["column", "row", "column-reverse", "row-reverse"],
         "flexWrap" => &["nowrap", "wrap", "wrap-reverse"],
         "justifyContent" => {
@@ -334,7 +331,8 @@ fn keywords(key: &str) -> Option<&'static [&'static str]> {
         "alignItems" | "alignSelf" => &["flex-start", "flex-end", "center", "stretch", "baseline"],
         "textAlign" => &["left", "right", "center", "justify"],
         "position" => &["relative", "absolute"],
-        "borderStyle" => &["solid", "dashed", "dotted"],
+        "borderStyle" | "borderTopStyle" | "borderRightStyle" | "borderBottomStyle"
+        | "borderLeftStyle" => &["solid", "dashed", "dotted", "none", "hidden"],
         "objectFit" => &["fill", "contain", "cover", "none", "scale-down"],
         _ => return None,
     })
@@ -344,6 +342,8 @@ fn keywords(key: &str) -> Option<&'static [&'static str]> {
 struct Lint<'a> {
     report: &'a mut Report,
     path: Vec<String>,
+    /// Whether the document asks for PDF/UA-1, whose requirements are checked as it is read.
+    accessible: bool,
 }
 
 impl Lint<'_> {
@@ -393,6 +393,44 @@ impl Lint<'_> {
         }
     }
 
+    /// What PDF/UA-1 needs from a node: a title and a language on the document, and alternative
+    /// text on every image and figure that is not decoration.
+    fn accessibility(&mut self, kind: Option<&str>, properties: Option<&Map<String, Value>>) {
+        let has = |key: &str| {
+            properties
+                .and_then(|properties| properties.get(key))
+                .and_then(Value::as_str)
+                .is_some_and(|text| !text.trim().is_empty())
+        };
+        let role = properties.and_then(|properties| properties.get("role")).and_then(Value::as_str);
+
+        match kind {
+            Some("document") => {
+                for (key, what) in [("title", "a title"), ("lang", "a language, such as \"en\"")] {
+                    if !has(key) {
+                        self.report.refuse(
+                            &self.at(&format!("/properties/{key}")),
+                            format!("pdf-ua-1 needs {what}"),
+                            format!("Set the document's {key}."),
+                        );
+                    }
+                }
+            }
+            Some("image" | "view" | "text")
+                if (kind == Some("image") || role == Some("figure"))
+                    && role != Some("artifact")
+                    && !has("alt") =>
+            {
+                self.report.refuse(
+                    &self.at("/properties/alt"),
+                    "pdf-ua-1 needs alternative text for every image and figure",
+                    "Describe it in alt, or give a purely decorative image role: \"artifact\".",
+                );
+            }
+            _ => {}
+        }
+    }
+
     fn node(&mut self, value: &Value, parent: Option<&str>, depth: usize) {
         let Some(node) = value.as_object() else {
             self.report.refuse(
@@ -425,6 +463,10 @@ impl Lint<'_> {
                 self.report.refuse(&self.at("/type"), message, kind_advice(kind));
             }
             _ => {}
+        }
+
+        if self.accessible {
+            self.accessibility(kind, node.get("properties").and_then(Value::as_object));
         }
 
         match node.get("properties").map(Value::as_object) {
@@ -484,7 +526,10 @@ impl Lint<'_> {
 /// The fix for a refusal the validator or the layout made.
 fn refusal_fix(reason: &str) -> &'static str {
     const FIXES: [(&str, &str); 14] = [
-        ("unknown font family", "Use Helvetica, Times-Roman, Courier or Archivo."),
+        (
+            "unknown font family",
+            "Use Helvetica, Times-Roman, Courier or Archivo, a family installed on the server, or one sent in the request's fonts. A list such as \"Brand, Archivo, sans-serif\" takes the first it has.",
+        ),
         ("Unsupported font weight", "Use 100 to 900, or normal, bold, semibold."),
         (
             "invalid style value",
@@ -690,6 +735,34 @@ impl Inspector<'_> {
             );
         }
 
+        let substituted = text.spans.iter().find_map(|span| {
+            let face = fonts.face(span.face);
+            let weight = (face.weight - span.requested_weight).abs() >= 100.0;
+
+            (weight || span.slanted).then_some((span.requested_weight, face.weight, span.slanted))
+        });
+
+        if let Some((asked, drawn, slanted)) = substituted {
+            let mut problems = Vec::new();
+
+            if (asked - drawn).abs() >= 100.0 {
+                problems.push(format!("weight {asked:.0} is drawn with the family's {drawn:.0}"));
+            }
+
+            if slanted {
+                problems.push("italic is the upright face slanted".to_owned());
+            }
+
+            self.find(
+                "font_substituted",
+                Severity::Warning,
+                node,
+                format!("The font family lacks the face the text asks for: {}", problems.join(" and ")),
+                "Use a weight and style the family has, or send the face with the request's fonts or install it on the server.",
+                vec![("requestedWeight", json!(asked)), ("weight", json!(drawn)), ("slanted", json!(slanted))],
+            );
+        }
+
         if reversed > 0 {
             self.find(
                 "unsupported_script",
@@ -870,7 +943,7 @@ fn closing_text(node: &Node) -> Option<&Node> {
         Kind::Text => Some(node),
         Kind::Image => None,
         Kind::Page | Kind::View => {
-            if matches!(node.style.direction, Direction::Row | Direction::RowReverse) {
+            if node.style.is_row() {
                 return None;
             }
 
@@ -973,7 +1046,7 @@ fn inspect(laid: &Laid, pointers: &[String], report: &mut Report) -> Vec<Value> 
                     Severity::Warning,
                     heading,
                     "a heading is the last thing on the page and what it introduces starts on the next".to_owned(),
-                    "Set break: true on the heading, or wrap the heading and the block after it in a view with wrap: false.",
+                    "Set keepWithNext: true on the heading, so it moves to the next page with the first lines of what it introduces.",
                     Vec::new(),
                 );
             }
@@ -992,7 +1065,17 @@ fn inspect(laid: &Laid, pointers: &[String], report: &mut Report) -> Vec<Value> 
 
 /// Reports what is wrong with the layout tree of a request, as JSON. A document that cannot be
 /// rendered is a report with errors, not a failure.
-pub fn check(layout: Option<&Value>, limits: &Limits) -> Vec<u8> {
+pub fn check(layout: Option<&Value>, fonts: Option<&Value>, limits: &Limits) -> Vec<u8> {
+    crate::fonts::with_request_fonts(fonts, || Ok(check_with_fonts(layout, limits))).unwrap_or_else(|reason| {
+        let mut report = Report::default();
+
+        report.refuse("/fonts", reason, "Send each font as { family, weight, style, src } with src a TrueType or OpenType file in base64.");
+
+        report.finish(Vec::new())
+    })
+}
+
+fn check_with_fonts(layout: Option<&Value>, limits: &Limits) -> Vec<u8> {
     let mut report = Report::default();
 
     let Some(root) = layout else {
@@ -1001,7 +1084,13 @@ pub fn check(layout: Option<&Value>, limits: &Limits) -> Vec<u8> {
         return report.finish(Vec::new());
     };
 
-    Lint { report: &mut report, path: Vec::new() }.node(root, None, 0);
+    let accessible = root.pointer("/properties/conformance").is_some_and(|value| match value {
+        Value::String(name) => name == "pdf-ua-1",
+        Value::Array(names) => names.iter().any(|name| name == "pdf-ua-1"),
+        _ => false,
+    });
+
+    Lint { report: &mut report, path: Vec::new(), accessible }.node(root, None, 0);
 
     if report.errors > 0 {
         return report.finish(Vec::new());
@@ -1013,6 +1102,20 @@ pub fn check(layout: Option<&Value>, limits: &Limits) -> Vec<u8> {
     match laid {
         Ok((laid, pointers)) => {
             let pages = inspect(&laid, &pointers, &mut report);
+
+            report.anchors = super::anchors(&laid.pages)
+                .into_iter()
+                .map(|anchor| {
+                    json!({
+                        "id": anchor.name.as_ref(),
+                        "page": anchor.page + 1,
+                        "x": points(anchor.left),
+                        "y": points(anchor.top),
+                        "width": points(anchor.width),
+                        "height": points(anchor.height),
+                    })
+                })
+                .collect();
 
             report.finish(pages)
         }
@@ -1057,7 +1160,7 @@ mod tests {
     }
 
     fn report(layout: &Value) -> Value {
-        serde_json::from_slice(&check(Some(layout), &LIMITS)).expect("a JSON report")
+        serde_json::from_slice(&check(Some(layout), None, &LIMITS)).expect("a JSON report")
     }
 
     /// The `(code, pointer)` of every diagnostic, in order.
@@ -1091,11 +1194,7 @@ mod tests {
     #[test]
     fn every_unknown_key_is_reported_at_once_with_its_replacement() {
         let mut layout = document(vec![
-            node(
-                "view",
-                json!({ "style": { "marginVertical": 4, "flexDirecton": "row" } }),
-                vec![],
-            ),
+            node("view", json!({ "style": { "flexGrow": 1, "flexDirecton": "row" } }), vec![]),
             node("table", json!({}), vec![]),
             json!({ "type": "text", "style": {}, "children": ["x"] }),
         ]);
@@ -1116,7 +1215,7 @@ mod tests {
             findings(&report),
             [
                 ("invalid_document", "/children/0/properties"),
-                ("invalid_document", "/children/0/children/0/properties/style/marginVertical"),
+                ("invalid_document", "/children/0/children/0/properties/style/flexGrow"),
                 ("invalid_document", "/children/0/children/0/properties/style/flexDirecton"),
                 ("invalid_document", "/children/0/children/1/type"),
                 ("invalid_document", "/children/0/children/2"),
@@ -1125,10 +1224,54 @@ mod tests {
             .map(|(code, pointer)| (code.to_owned(), pointer.to_owned()))
         );
         assert!(fixes[0].contains("portrait"));
-        assert!(fixes[1].contains("margin:"));
+        assert!(fixes[1].contains("flex:"));
         assert!(fixes[2].contains("\"flexDirection\""));
         assert!(fixes[3].contains("Build tables from views"));
         assert!(fixes[4].contains("inside \"properties\""));
+    }
+
+    #[test]
+    fn pdf_ua_needs_a_title_a_language_and_alternative_text() {
+        let mut layout = document(vec![node("image", json!({ "src": "AAAA" }), vec![])]);
+
+        layout["properties"] = json!({ "conformance": "pdf-ua-1" });
+
+        let report = report(&layout);
+        let places: Vec<&str> = report["diagnostics"]
+            .as_array()
+            .expect("diagnostics")
+            .iter()
+            .map(|entry| entry["pointer"].as_str().expect("a pointer"))
+            .collect();
+
+        assert_eq!(
+            places,
+            ["/properties/title", "/properties/lang", "/children/0/children/0/properties/alt"]
+        );
+    }
+
+    #[test]
+    fn named_nodes_are_reported_where_they_were_placed() {
+        let line = node(
+            "view",
+            json!({ "id": "sig:t1", "style": { "width": 200, "height": 30 } }),
+            vec![],
+        );
+        let placed = report(&document(vec![
+            node("view", json!({ "style": { "height": 40 } }), vec![]),
+            line,
+        ]));
+
+        assert_eq!(placed["anchors"][0]["id"], json!("sig:t1"));
+        assert_eq!(placed["anchors"][0]["page"], json!(1));
+        assert_eq!(placed["anchors"][0]["width"], json!(200.0));
+
+        let twice = document(vec![
+            node("view", json!({ "id": "a" }), vec![]),
+            node("view", json!({ "id": "a" }), vec![]),
+        ]);
+
+        assert_eq!(codes(&report(&twice)), ["invalid_document"]);
     }
 
     #[test]
@@ -1334,7 +1477,8 @@ mod tests {
 
     #[test]
     fn a_request_without_a_layout_is_a_report() {
-        let report: Value = serde_json::from_slice(&check(None, &LIMITS)).expect("a JSON report");
+        let report: Value =
+            serde_json::from_slice(&check(None, None, &LIMITS)).expect("a JSON report");
 
         assert_eq!(report["ok"], json!(false));
         assert_eq!(codes(&report), ["invalid_document"]);

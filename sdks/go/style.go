@@ -153,15 +153,60 @@ const (
 	JustifySpaceEvenly  JustifyContent = "space-evenly"
 )
 
-// FontFamily is one of the fonts every Pressjet server embeds.
+// FontFamily is a family or a CSS-style list such as "Brand, Archivo, sans-serif"; the first
+// available wins. Any family works: the ones every server embeds (the constants below),
+// sans-serif, serif, monospace, a family installed on the server, or one sent with [WithFonts].
 type FontFamily string
 
-// Font families.
+// Font families every Pressjet server embeds.
 const (
 	FontHelvetica  FontFamily = "Helvetica"
 	FontTimesRoman FontFamily = "Times-Roman"
 	FontCourier    FontFamily = "Courier"
 	FontArchivo    FontFamily = "Archivo"
+)
+
+// FontStyle selects an upright or slanted face. Italic uses the family's italic face, or slants
+// the upright one when it has none.
+type FontStyle string
+
+// Font styles.
+const (
+	FontStyleNormal  FontStyle = "normal"
+	FontStyleItalic  FontStyle = "italic"
+	FontStyleOblique FontStyle = "oblique"
+)
+
+// TextDecoration is none, or one or both of underline and line-through separated by a space,
+// such as "underline line-through". Nested text inherits it.
+type TextDecoration string
+
+// Text decorations.
+const (
+	TextDecorationNone        TextDecoration = "none"
+	TextDecorationUnderline   TextDecoration = "underline"
+	TextDecorationLineThrough TextDecoration = "line-through"
+)
+
+// Display decides how a node lays out its children.
+type Display string
+
+// Display values.
+const (
+	// DisplayFlex, the default, lays children out with flexbox, column first.
+	DisplayFlex Display = "flex"
+	// DisplayBlock stacks children as CSS block flow, where adjoining vertical margins collapse.
+	DisplayBlock Display = "block"
+)
+
+// BoxSizing decides whether width and height include padding and border.
+type BoxSizing string
+
+// Box sizing values.
+const (
+	// BoxSizingBorderBox, the default, includes padding and border in width and height.
+	BoxSizingBorderBox  BoxSizing = "border-box"
+	BoxSizingContentBox BoxSizing = "content-box"
 )
 
 // TextAlign aligns lines of text.
@@ -192,6 +237,8 @@ const (
 	BorderSolid  BorderStyle = "solid"
 	BorderDashed BorderStyle = "dashed"
 	BorderDotted BorderStyle = "dotted"
+	BorderNone   BorderStyle = "none"
+	BorderHidden BorderStyle = "hidden"
 )
 
 // ObjectFit decides how an image fills its box.
@@ -209,6 +256,9 @@ const (
 // Style lists every style property of spec/document.schema.json. Unset fields are omitted.
 // Colors are CSS colors: a name, #rgb, #rrggbb, #rrggbbaa, rgb(), rgba() or hsl().
 type Style struct {
+	Display Display `json:"display,omitempty"`
+	// BoxSizing decides whether width and height include padding and border.
+	BoxSizing BoxSizing `json:"boxSizing,omitempty"`
 	// Flex is a number n (grow n, shrink 1, basis 0) or "auto", "none", "initial" or
 	// "<grow> <shrink> <basis>".
 	Flex           *Length        `json:"flex,omitempty"`
@@ -247,16 +297,28 @@ type Style struct {
 	MarginBottom *Length `json:"marginBottom,omitempty"`
 	MarginLeft   *Length `json:"marginLeft,omitempty"`
 	MarginRight  *Length `json:"marginRight,omitempty"`
+	// MarginVertical is the top and bottom margins: one length, or two ("4 8").
+	MarginVertical *Length `json:"marginVertical,omitempty"`
+	// MarginHorizontal is the right and left margins: one length, or two.
+	MarginHorizontal *Length `json:"marginHorizontal,omitempty"`
 
 	FontFamily    FontFamily `json:"fontFamily,omitempty"`
 	FontSize      *Length    `json:"fontSize,omitempty"`
 	FontWeight    FontWeight `json:"fontWeight,omitempty"`
+	FontStyle     FontStyle  `json:"fontStyle,omitempty"`
 	LetterSpacing *Length    `json:"letterSpacing,omitempty"`
 	// LineHeight as a bare number ([Num]) multiplies the font size; a length is absolute.
-	LineHeight      *Length   `json:"lineHeight,omitempty"`
-	TextAlign       TextAlign `json:"textAlign,omitempty"`
-	Color           string    `json:"color,omitempty"`
-	BackgroundColor string    `json:"backgroundColor,omitempty"`
+	LineHeight     *Length        `json:"lineHeight,omitempty"`
+	TextAlign      TextAlign      `json:"textAlign,omitempty"`
+	TextDecoration TextDecoration `json:"textDecoration,omitempty"`
+	// Orphans is the fewest lines of a paragraph left at the bottom of a page, 1 to 1000. The
+	// server default is 2; it is inherited.
+	Orphans int `json:"orphans,omitempty"`
+	// Widows is the fewest lines of a paragraph carried to the top of the next page, 1 to 1000.
+	// The server default is 2; it is inherited.
+	Widows          int    `json:"widows,omitempty"`
+	Color           string `json:"color,omitempty"`
+	BackgroundColor string `json:"backgroundColor,omitempty"`
 
 	Position Position `json:"position,omitempty"`
 
@@ -269,6 +331,20 @@ type Style struct {
 	BorderBottomWidth *Length     `json:"borderBottomWidth,omitempty"`
 	BorderTopColor    string      `json:"borderTopColor,omitempty"`
 	BorderBottomColor string      `json:"borderBottomColor,omitempty"`
+	// BorderTop, BorderRight, BorderBottom and BorderLeft are one side's border: a width ([Pt])
+	// or the shorthand "<width> <style> <color>" ([Len]).
+	BorderTop         *Length     `json:"borderTop,omitempty"`
+	BorderRight       *Length     `json:"borderRight,omitempty"`
+	BorderBottom      *Length     `json:"borderBottom,omitempty"`
+	BorderLeft        *Length     `json:"borderLeft,omitempty"`
+	BorderRightWidth  *Length     `json:"borderRightWidth,omitempty"`
+	BorderLeftWidth   *Length     `json:"borderLeftWidth,omitempty"`
+	BorderRightColor  string      `json:"borderRightColor,omitempty"`
+	BorderLeftColor   string      `json:"borderLeftColor,omitempty"`
+	BorderTopStyle    BorderStyle `json:"borderTopStyle,omitempty"`
+	BorderRightStyle  BorderStyle `json:"borderRightStyle,omitempty"`
+	BorderBottomStyle BorderStyle `json:"borderBottomStyle,omitempty"`
+	BorderLeftStyle   BorderStyle `json:"borderLeftStyle,omitempty"`
 
 	ObjectFit ObjectFit `json:"objectFit,omitempty"`
 	// ObjectPosition is keywords (left, center, right, top, bottom) or lengths, horizontal then
@@ -276,6 +352,14 @@ type Style struct {
 	ObjectPosition string `json:"objectPosition,omitempty"`
 	// Opacity from 0 to 1; use [Float] to set it.
 	Opacity *float64 `json:"opacity,omitempty"`
+
+	// Transform is rotate(), scale(), translate() and skew() functions, such as
+	// "rotate(-30deg) scale(1.2)", applied when painting about TransformOrigin. Layout ignores
+	// it, as in CSS.
+	Transform string `json:"transform,omitempty"`
+	// TransformOrigin is one or two positions (keywords, lengths or percentages); the centre by
+	// default.
+	TransformOrigin string `json:"transformOrigin,omitempty"`
 }
 
 // Bool returns a pointer to v, for the optional Fixed, Wrap and Break properties.

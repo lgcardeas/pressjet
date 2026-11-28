@@ -8,10 +8,13 @@ pub mod style;
 pub mod text;
 mod tree;
 
+use std::collections::HashSet;
+use std::rc::Rc;
+
 use serde_json::Value;
 
 use crate::layout::paginate::LaidPage;
-use crate::layout::tree::PageSource;
+use crate::layout::tree::{Node, PageSource};
 use crate::limits::Limits;
 
 pub use check::check;
@@ -20,6 +23,57 @@ pub use check::check;
 struct Laid {
     pages: Vec<LaidPage>,
     sources: Vec<usize>,
+}
+
+/// Where a named node was placed: the page it first appears on (from 0) and its box there, in
+/// points from the page's top left corner.
+pub(crate) struct Anchor {
+    pub name: Rc<str>,
+    pub page: usize,
+    pub left: f32,
+    pub top: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+/// The named nodes of the laid-out pages, each where it first appears, in page order.
+pub(crate) fn anchors(pages: &[LaidPage]) -> Vec<Anchor> {
+    fn visit(
+        node: &Node,
+        x: f32,
+        y: f32,
+        page: usize,
+        seen: &mut HashSet<Rc<str>>,
+        found: &mut Vec<Anchor>,
+    ) {
+        let (left, top) = (x + node.frame.left, y + node.frame.top);
+
+        if let Some(name) = &node.anchor
+            && seen.insert(name.clone())
+        {
+            found.push(Anchor {
+                name: name.clone(),
+                page,
+                left,
+                top,
+                width: node.frame.width,
+                height: node.frame.height,
+            });
+        }
+
+        for child in &node.children {
+            visit(child, left, top, page, seen, found);
+        }
+    }
+
+    let mut seen = HashSet::new();
+    let mut found = Vec::new();
+
+    for (page, laid) in pages.iter().enumerate() {
+        visit(&laid.node, 0.0, 0.0, page, &mut seen, &mut found);
+    }
+
+    found
 }
 
 /// Lays out and paginates every page node, then fills in the page numbers.
@@ -40,10 +94,20 @@ fn lay_out(sources: Vec<PageSource>, limits: &Limits) -> Result<Laid, String> {
 }
 
 /// Renders the layout tree of a request into a PDF.
-pub fn generate(layout: Option<&Value>, limits: &Limits) -> Result<Vec<u8>, String> {
-    let document = tree::build(layout, limits)?;
-    let pages = lay_out(document.pages, limits)?.pages;
-    let pdf = paint::write(document.title, document.author, &pages)?;
+pub fn generate(
+    layout: Option<&Value>,
+    fonts: Option<&Value>,
+    limits: &Limits,
+) -> Result<Vec<u8>, String> {
+    crate::fonts::with_request_fonts(fonts, || generate_with_fonts(layout, limits))
+}
+
+fn generate_with_fonts(layout: Option<&Value>, limits: &Limits) -> Result<Vec<u8>, String> {
+    let tree::Document { title, author, lang, created, conformance, pages, structure } =
+        tree::build(layout, limits)?;
+    let pages = lay_out(pages, limits)?.pages;
+    let info = paint::Info { title, author, lang, created, conformance };
+    let pdf = paint::write(info, &structure, &pages)?;
 
     if pdf.len() > limits.maximum_response_bytes {
         return Err("PDF byte budget exceeded".into());
@@ -88,6 +152,7 @@ mod tests {
     fn renders_a_readable_document() {
         let pdf = generate(
             Some(&document(vec![node("text", json!({}), vec![json!("Readable envío 123")])])),
+            None,
             &LIMITS,
         )
         .expect("a PDF");
@@ -101,14 +166,14 @@ mod tests {
         let layout = document(vec![node("text", json!({}), vec![json!("Stable output")])]);
 
         assert_eq!(
-            generate(Some(&layout), &LIMITS).expect("a PDF"),
-            generate(Some(&layout), &LIMITS).expect("a PDF")
+            generate(Some(&layout), None, &LIMITS).expect("a PDF"),
+            generate(Some(&layout), None, &LIMITS).expect("a PDF")
         );
     }
 
     #[test]
     fn refuses_what_the_contract_does_not_name() {
-        let refused = |layout: Value| generate(Some(&layout), &LIMITS).is_err();
+        let refused = |layout: Value| generate(Some(&layout), None, &LIMITS).is_err();
         let mut executable = document(vec![]);
 
         executable["children"][0]["properties"]["render"] = json!("arbitrary code");
@@ -138,7 +203,7 @@ mod tests {
         assert!(refused(document(vec![node("page", json!({}), vec![])])));
         assert!(refused(node("document", json!({}), vec![])));
         assert!(refused(node("page", json!({}), vec![])));
-        assert!(generate(None, &LIMITS).is_err());
+        assert!(generate(None, None, &LIMITS).is_err());
     }
 
     #[test]
@@ -149,8 +214,8 @@ mod tests {
             (0..12).map(|_| node("view", json!({ "style": { "height": 700 } }), vec![])).collect(),
         );
 
-        assert!(generate(Some(&many_nodes), &LIMITS).is_err());
-        assert!(generate(Some(&many_pages), &LIMITS).is_err());
+        assert!(generate(Some(&many_nodes), None, &LIMITS).is_err());
+        assert!(generate(Some(&many_pages), None, &LIMITS).is_err());
     }
 
     #[test]
@@ -160,7 +225,7 @@ mod tests {
             json!({ "style": { "width": 220, "height": 54, "borderBottomWidth": 0.75 } }),
             vec![],
         );
-        let pdf = generate(Some(&document(vec![rule])), &LIMITS).expect("a PDF");
+        let pdf = generate(Some(&document(vec![rule])), None, &LIMITS).expect("a PDF");
         let doc = lopdf::Document::load_mem(&pdf).expect("a readable PDF");
         let content = doc.get_and_decode_page_content(doc.get_pages()[&1]).expect("page content");
         // A full-area clip with coincident edges can leave hairlines in PDF readers.
@@ -173,6 +238,146 @@ mod tests {
             .collect();
         assert!(ys.contains(&85.25) && ys.contains(&86.0));
         assert!(ys.iter().all(|&y| (85.25..=86.0).contains(&y)));
+    }
+
+    #[test]
+    fn a_border_on_one_side_paints_inside_that_side_only() {
+        // The view sits at (32, 32), 200 by 100 points.
+        for (side, key) in
+            [(0, "borderTop"), (1, "borderRight"), (2, "borderBottom"), (3, "borderLeft")]
+        {
+            let rule = node(
+                "view",
+                json!({ "style": { "width": 200, "height": 100, key: "2 solid #333333" } }),
+                vec![],
+            );
+            let pdf = generate(Some(&document(vec![rule])), None, &LIMITS).expect("a PDF");
+            let doc = lopdf::Document::load_mem(&pdf).expect("a readable PDF");
+            let content = doc.get_and_decode_page_content(doc.get_pages()[&1]).expect("content");
+            let points: Vec<(f32, f32)> = content
+                .operations
+                .iter()
+                .filter(|op| matches!(op.operator.as_str(), "m" | "l"))
+                .map(|op| {
+                    let coordinate =
+                        |index: usize| op.operands[index].as_float().expect("a number");
+                    (coordinate(0), coordinate(1))
+                })
+                .collect();
+            let inside = |(x, y): (f32, f32)| match side {
+                0 => (32.0..=34.0).contains(&y),
+                1 => (230.0..=232.0).contains(&x),
+                2 => (130.0..=132.0).contains(&y),
+                _ => (32.0..=34.0).contains(&x),
+            };
+
+            assert!(
+                !content.operations.iter().any(|op| matches!(op.operator.as_str(), "W" | "W*"))
+            );
+            assert!(!points.is_empty() && points.into_iter().all(inside), "{key}");
+        }
+    }
+
+    #[test]
+    fn a_request_font_is_matched_by_family_weight_and_style() {
+        use base64::Engine;
+
+        let bold = base64::engine::general_purpose::STANDARD
+            .encode(include_bytes!("../../fonts/Archivo_700Bold.ttf"));
+        let fonts = json!([{ "family": "Brand", "src": bold }]);
+        let text = |style: Value| node("text", json!({ "style": style }), vec![json!("Brand")]);
+        let layout = document(vec![
+            text(json!({ "fontFamily": "Brand", "fontWeight": "bold" })),
+            text(
+                json!({ "fontFamily": "Missing, Brand", "fontWeight": 300, "fontStyle": "italic" }),
+            ),
+        ]);
+        let pdf = generate(Some(&layout), Some(&fonts), &LIMITS).expect("a PDF");
+
+        assert!(pdf.windows(12).any(|window| window == b"Archivo-Bold"));
+        assert!(generate(Some(&layout), None, &LIMITS).is_err());
+        assert!(
+            generate(Some(&layout), Some(&json!([{ "family": "Brand", "src": "AAAA" }])), &LIMITS)
+                .is_err()
+        );
+        assert!(
+            generate(Some(&layout), Some(&json!([{ "src": bold, "url": "x" }])), &LIMITS).is_err()
+        );
+    }
+
+    #[test]
+    fn a_transform_turns_the_painting_about_the_origin_and_leaves_layout_alone() {
+        let stamp = |transform: &str| {
+            node(
+                "text",
+                json!({ "style": { "width": 100, "height": 20, "transform": transform } }),
+                vec![json!("DRAFT")],
+            )
+        };
+        let turned =
+            generate(Some(&document(vec![stamp("rotate(90deg)"), stamp("none")])), None, &LIMITS)
+                .expect("a PDF");
+        let doc = lopdf::Document::load_mem(&turned).expect("a readable PDF");
+        let content = doc.get_and_decode_page_content(doc.get_pages()[&1]).expect("content");
+        let quarter_turn = content.operations.iter().any(|op| {
+            op.operator == "cm"
+                && op
+                    .operands
+                    .iter()
+                    .take(4)
+                    .map(|operand| operand.as_float().unwrap_or(9.0).round())
+                    .eq([0.0, -1.0, -1.0, 0.0])
+        });
+
+        // A quarter turn clockwise on the page, combined with the page's flip of the y axis.
+        assert!(quarter_turn);
+        assert!(generate(Some(&document(vec![stamp("spin(3)")])), None, &LIMITS).is_err());
+        assert!(generate(Some(&document(vec![stamp("rotate(10px)")])), None, &LIMITS).is_err());
+    }
+
+    #[test]
+    fn conformance_writes_archival_and_tagged_pdfs_and_says_what_is_missing() {
+        let heading = node("text", json!({ "role": "heading", "level": 1 }), vec![json!("Lease")]);
+        let body = node("text", json!({}), vec![json!("The Tenant shall pay the Rent.")]);
+        let footer = node(
+            "text",
+            json!({ "fixed": true, "pageNumberText": "Page {pageNumber}", "style": { "position": "absolute", "bottom": 10 } }),
+            vec![],
+        );
+        let mut layout = document(vec![footer, heading, body]);
+
+        layout["properties"] = json!({ "title": "Lease", "lang": "en", "created": "2026-11-01", "conformance": ["pdf-a-2b", "pdf-ua-1"] });
+
+        let pdf = generate(Some(&layout), None, &LIMITS).expect("a PDF");
+        let has = |needle: &[u8]| pdf.windows(needle.len()).any(|window| window == needle);
+
+        assert!(has(b"StructTreeRoot") && has(b"Outlines") && has(b"pdfaid") && has(b"pdfuaid"));
+
+        layout["properties"]["title"] = json!(null);
+        layout["properties"].as_object_mut().expect("properties").remove("title");
+        let refusal = generate(Some(&layout), None, &LIMITS).expect_err("no title");
+
+        assert!(refusal.contains("conformance"), "{refusal}");
+
+        layout["properties"] = json!({ "conformance": "pdf-a-2b" });
+        assert!(generate(Some(&layout), None, &LIMITS).expect_err("no date").contains("created"));
+        layout["properties"] = json!({ "conformance": "pdf-x" });
+        assert!(generate(Some(&layout), None, &LIMITS).is_err());
+    }
+
+    #[test]
+    fn headings_become_bookmarks_without_tagging() {
+        let heading = |level: u8, text: &str| {
+            node("text", json!({ "role": "heading", "level": level }), vec![json!(text)])
+        };
+        let layout =
+            document(vec![heading(1, "Lease"), heading(2, "1. Parties"), heading(2, "2. Rent")]);
+        let pdf = generate(Some(&layout), None, &LIMITS).expect("a PDF");
+        let doc = lopdf::Document::load_mem(&pdf).expect("a readable PDF");
+        let catalog = doc.catalog().expect("a catalog");
+
+        assert!(catalog.get(b"Outlines").is_ok());
+        assert!(catalog.get(b"StructTreeRoot").is_err());
     }
 
     #[test]
@@ -219,6 +424,6 @@ mod tests {
             ),
         ]);
 
-        assert_eq!(page_count(&generate(Some(&layout), &LIMITS).expect("a PDF")), 1);
+        assert_eq!(page_count(&generate(Some(&layout), None, &LIMITS).expect("a PDF")), 1);
     }
 }

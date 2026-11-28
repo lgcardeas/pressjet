@@ -114,7 +114,7 @@ curl -s http://localhost:8080/v1/generate \
 
 ### Print an existing HTML invoice
 
-Enable the optional HTML service and call `await pressjet.html(populatedHtml)`. Repeated invoice rows can use Rust layout automatically. The service also supports print CSS, tables with repeated headers, attached logos, deployment-installed fonts and a PDF/UA-1 profile. The native JSON API continues to run in a single Rust container. [Deployment, supported inputs and examples](docs/self-hosting.md#print-existing-html-invoices)
+Call `await pressjet.html(populatedHtml)`: the HTML and its print CSS compile into the native format and render with the same engine, so leases and invoices print page for page as Chrome prints them ([lease benchmark](bench/leases/README.md)), with `@page` margin boxes, running headers, tables with repeated headers, `@font-face` and PDF/A-2b or PDF/UA-1 output. A WeasyPrint reference service can be added with `engine: "reference"`. [What the compiler reads](docs/html.md) · [Deployment](docs/self-hosting.md#print-existing-html)
 
 ## SDKs
 

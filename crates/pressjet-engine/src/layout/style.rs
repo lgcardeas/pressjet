@@ -3,6 +3,7 @@
 use serde_json::{Map, Value};
 
 use crate::fonts::Family;
+use crate::layout::text::Decoration;
 
 /// Default font size in points.
 pub const DEFAULT_FONT_SIZE: f32 = 18.0;
@@ -38,6 +39,27 @@ pub enum Length {
 
 impl Length {
     pub const ZERO: Length = Length::Points(0.0);
+}
+
+/// One function of a CSS `transform` list.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TransformStep {
+    /// Radians, clockwise on the page.
+    Rotate(f32),
+    Scale(f32, f32),
+    Translate(Length, Length),
+    /// Radians along each axis.
+    Skew(f32, f32),
+}
+
+/// How a view lays out its children.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Display {
+    /// A flex container, column by default: the format's own model.
+    Flex,
+    /// CSS block flow: children stack and fill the width, and adjoining vertical margins
+    /// collapse into the larger one.
+    Block,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -124,6 +146,10 @@ impl LineHeight {
 
 #[derive(Clone, Debug)]
 pub struct Style {
+    pub display: Display,
+    /// Whether width and height include padding and border (the default) or only the content,
+    /// as CSS `content-box`.
+    pub content_box: bool,
     pub direction: Direction,
     pub wrap: Wrap,
     pub align_items: Align,
@@ -150,23 +176,37 @@ pub struct Style {
     pub radius: [Length; 4],
     pub background: Option<Color>,
     pub object_fit: ObjectFit,
+    /// Applied when painting, about `transform_origin`; layout ignores it, as CSS does.
+    pub transform: Vec<TransformStep>,
+    pub transform_origin: [Length; 2],
     pub object_position: [Option<Length>; 2],
     // Inherited by descendants when they do not set their own.
     pub color: Option<Color>,
     pub font_family: Option<Family>,
     pub font_size: Option<f32>,
     pub font_weight: Option<f32>,
+    /// Whether text is italic; inherited.
+    pub italic: Option<bool>,
+    /// Lines drawn with the text; carried to nested text, as CSS draws a parent's decoration
+    /// across its inline children.
+    pub decoration: Option<Decoration>,
     pub letter_spacing: Option<f32>,
     /// A multiple of the font size or a height in points. A multiple is inherited as a multiple,
     /// as in CSS, so each text resolves it against its own font size.
     pub line_height: Option<LineHeight>,
     pub text_align: Option<TextAlign>,
     pub opacity: Option<f32>,
+    /// The fewest lines of a paragraph left at the bottom of a page and carried to the top of
+    /// the next; inherited, 2 when no ancestor sets them.
+    pub orphans: Option<u16>,
+    pub widows: Option<u16>,
 }
 
 impl Default for Style {
     fn default() -> Self {
         Style {
+            display: Display::Flex,
+            content_box: false,
             direction: Direction::Column,
             wrap: Wrap::Single,
             align_items: Align::Stretch,
@@ -193,15 +233,21 @@ impl Default for Style {
             radius: [Length::ZERO; 4],
             background: None,
             object_fit: ObjectFit::Fill,
+            transform: Vec::new(),
+            transform_origin: [Length::Fraction(0.5); 2],
             object_position: [None; 2],
             color: None,
             font_family: None,
             font_size: None,
             font_weight: None,
+            italic: None,
+            decoration: None,
             letter_spacing: None,
             line_height: None,
             text_align: None,
             opacity: None,
+            orphans: None,
+            widows: None,
         }
     }
 }
@@ -378,6 +424,20 @@ impl Style {
 
         match key {
             "flex" => self.apply_flex(value, container),
+            "boxSizing" => {
+                self.content_box = match text {
+                    Some("border-box") => false,
+                    Some("content-box") => true,
+                    _ => return Err("boxSizing is border-box or content-box".into()),
+                }
+            }
+            "display" => {
+                self.display = match text {
+                    Some("flex") => Display::Flex,
+                    Some("block") => Display::Block,
+                    _ => return Err("display is flex or block".into()),
+                }
+            }
             "flexDirection" => {
                 self.direction = match text {
                     Some("row") => Direction::Row,
@@ -437,6 +497,30 @@ impl Style {
                     self.margin = expand(&sides);
                 }
             }
+            "marginVertical" => {
+                if let Some(sides) = box_sides(value, container, true, 2) {
+                    self.margin[TOP] = sides[0];
+                    self.margin[BOTTOM] = *sides.get(1).unwrap_or(&sides[0]);
+                }
+            }
+            "marginHorizontal" => {
+                if let Some(sides) = box_sides(value, container, true, 2) {
+                    self.margin[RIGHT] = sides[0];
+                    self.margin[LEFT] = *sides.get(1).unwrap_or(&sides[0]);
+                }
+            }
+            "orphans" | "widows" => {
+                let count = value
+                    .as_f64()
+                    .filter(|count| count.fract() == 0.0 && (1.0..=1000.0).contains(count))
+                    .ok_or("orphans and widows are whole numbers from 1 to 1000")?;
+
+                if key == "orphans" {
+                    self.orphans = Some(count as u16);
+                } else {
+                    self.widows = Some(count as u16);
+                }
+            }
             "marginTop" | "marginRight" | "marginBottom" | "marginLeft" => {
                 if let Some(sides) = box_sides(value, container, true, 1) {
                     self.margin[side_of(key)] = sides[0];
@@ -446,6 +530,27 @@ impl Style {
             "fontSize" => self.font_size = points(value, container),
             "fontWeight" => {
                 self.font_weight = Some(font_weight(value).ok_or("Unsupported font weight")?);
+            }
+            "fontStyle" => {
+                self.italic = match text {
+                    Some("normal") => Some(false),
+                    Some("italic" | "oblique") => Some(true),
+                    _ => return Err("fontStyle is normal or italic".into()),
+                }
+            }
+            "textDecoration" | "textDecorationLine" => {
+                let mut lines = Decoration::default();
+
+                for word in text.unwrap_or_default().split_whitespace() {
+                    match word {
+                        "underline" => lines.underline = true,
+                        "line-through" => lines.line_through = true,
+                        "none" => {}
+                        _ => return Err("textDecoration is none, underline or line-through".into()),
+                    }
+                }
+
+                self.decoration = Some(lines);
             }
             "letterSpacing" => self.letter_spacing = points(value, container),
             "lineHeight" => self.line_height = line_height(value, container),
@@ -472,17 +577,26 @@ impl Style {
                 }
             }
             "borderWidth" | "borderColor" | "borderStyle" => {
-                self.apply_border(key, value, container)
+                self.apply_border(key, value, container, &[TOP, RIGHT, BOTTOM, LEFT])
             }
-            "borderTopWidth" => self.border_width[TOP] = points(value, container).unwrap_or(0.0),
-            "borderBottomWidth" => {
-                self.border_width[BOTTOM] = points(value, container).unwrap_or(0.0)
+            "borderTop" | "borderRight" | "borderBottom" | "borderLeft" => {
+                self.apply_border(key, value, container, &[side_of(key)])
             }
-            "borderTopColor" => {
-                self.border_color[TOP] = text.and_then(Color::parse).unwrap_or(Color::BLACK)
+            "borderTopWidth" | "borderRightWidth" | "borderBottomWidth" | "borderLeftWidth" => {
+                self.border_width[side_of(key.trim_end_matches("Width"))] =
+                    points(value, container).unwrap_or(0.0)
             }
-            "borderBottomColor" => {
-                self.border_color[BOTTOM] = text.and_then(Color::parse).unwrap_or(Color::BLACK)
+            "borderTopColor" | "borderRightColor" | "borderBottomColor" | "borderLeftColor" => {
+                self.border_color[side_of(key.trim_end_matches("Color"))] =
+                    text.and_then(Color::parse).unwrap_or(Color::BLACK)
+            }
+            "borderTopStyle" | "borderRightStyle" | "borderBottomStyle" | "borderLeftStyle" => {
+                let side = side_of(key.trim_end_matches("Style"));
+
+                match border_style(text.unwrap_or_default()) {
+                    Some(style) => self.border_style[side] = style,
+                    None => self.border_width[side] = 0.0,
+                }
             }
             "objectFit" => {
                 self.object_fit = match text {
@@ -494,6 +608,25 @@ impl Style {
                 }
             }
             "objectPosition" => self.apply_object_position(value, container),
+            "transform" => {
+                self.transform = transform(text.unwrap_or_default(), container)
+                    .ok_or("transform is a list of rotate, scale, translate and skew functions")?
+            }
+            "transformOrigin" => {
+                let parts = parts(value);
+                let resolve =
+                    |part: &String| position_keyword(part).or_else(|| length_text(part, container));
+                let horizontal = parts
+                    .first()
+                    .and_then(resolve)
+                    .ok_or("transformOrigin is one or two positions")?;
+                let vertical = parts
+                    .get(1)
+                    .map_or(Some(Length::Fraction(0.5)), resolve)
+                    .ok_or("transformOrigin is one or two positions")?;
+
+                self.transform_origin = [horizontal, vertical];
+            }
             "opacity" => self.opacity = number(value),
             _ => {}
         }
@@ -527,8 +660,8 @@ impl Style {
     }
 
     /// `borderWidth`, `borderColor` and `borderStyle` take one value, or the whole
-    /// `<width> <style> <color>` shorthand.
-    fn apply_border(&mut self, key: &str, value: &Value, container: Container) {
+    /// `<width> <style> <color>` shorthand, which `borderTop` and the other sides also take.
+    fn apply_border(&mut self, key: &str, value: &Value, container: Container, sides: &[usize]) {
         let all = parts(value);
 
         let (width, style, color) = if all.len() >= 3 && length_text(&all[0], container).is_some() {
@@ -541,27 +674,28 @@ impl Style {
             };
 
             match key {
-                "borderWidth" => (Some(single), None, None),
+                "borderColor" => (None, None, Some(single)),
                 "borderStyle" => (None, Some(single), None),
-                _ => (None, None, Some(single)),
+                _ => (Some(single), None, None),
             }
         };
 
-        if let Some(Length::Points(width)) = width.and_then(|width| length_text(&width, container))
-        {
-            self.border_width = [width; 4];
-        }
+        for &side in sides {
+            if let Some(Length::Points(width)) =
+                width.as_ref().and_then(|width| length_text(width, container))
+            {
+                self.border_width[side] = width;
+            }
 
-        if let Some(style) = style {
-            self.border_style = [match style.as_str() {
-                "dashed" => BorderStyle::Dashed,
-                "dotted" => BorderStyle::Dotted,
-                _ => BorderStyle::Solid,
-            }; 4];
-        }
+            match style.as_deref().map(border_style) {
+                Some(Some(style)) => self.border_style[side] = style,
+                Some(None) => self.border_width[side] = 0.0,
+                None => {}
+            }
 
-        if let Some(color) = color.and_then(|color| Color::parse(&color)) {
-            self.border_color = [color; 4];
+            if let Some(color) = color.as_deref().and_then(Color::parse) {
+                self.border_color[side] = color;
+            }
         }
     }
 
@@ -586,14 +720,24 @@ impl Style {
         self.font_family = self.font_family.or(parent.font_family);
         self.font_size = self.font_size.or(parent.font_size);
         self.font_weight = self.font_weight.or(parent.font_weight);
+        self.italic = self.italic.or(parent.italic);
+        self.decoration = self.decoration.or(parent.decoration);
         self.letter_spacing = self.letter_spacing.or(parent.letter_spacing);
         self.line_height = self.line_height.or(parent.line_height);
         self.text_align = self.text_align.or(parent.text_align);
         self.opacity = self.opacity.or(parent.opacity);
+        self.orphans = self.orphans.or(parent.orphans);
+        self.widows = self.widows.or(parent.widows);
     }
 
     pub fn is_row(&self) -> bool {
-        matches!(self.direction, Direction::Row | Direction::RowReverse)
+        self.display == Display::Flex
+            && matches!(self.direction, Direction::Row | Direction::RowReverse)
+    }
+
+    /// Whether the children stack top to bottom in the order written.
+    pub fn stacks(&self) -> bool {
+        self.display == Display::Block || self.direction == Direction::Column
     }
 }
 
@@ -604,6 +748,93 @@ fn expand(sides: &[Length]) -> [Length; 4] {
     let fourth = *sides.get(3).unwrap_or(&second);
 
     [first, second, third, fourth]
+}
+
+/// A border style keyword, or `None` for `none` and `hidden`, which remove the border.
+/// An angle in degrees, radians or turns, as radians.
+fn angle(text: &str) -> Option<f32> {
+    let (number, unit) = number_prefix(text.trim())?;
+
+    Some(match unit.trim() {
+        "deg" => number.to_radians(),
+        "rad" => number,
+        "turn" => number * std::f32::consts::TAU,
+        "" if number == 0.0 => 0.0,
+        _ => return None,
+    })
+}
+
+/// A CSS transform list such as `rotate(-30deg) scale(1.2)`, or `none`.
+fn transform(text: &str, container: Container) -> Option<Vec<TransformStep>> {
+    let mut steps = Vec::new();
+    let mut rest = text.trim();
+
+    if rest == "none" {
+        return Some(steps);
+    }
+
+    while !rest.is_empty() {
+        let open = rest.find('(')?;
+        let close = rest.find(')')?;
+        let name = rest[..open].trim();
+        let arguments: Vec<&str> = rest[open + 1..close].split(',').map(str::trim).collect();
+        let number = |index: usize| {
+            arguments
+                .get(index)
+                .and_then(|part| part.parse::<f32>().ok())
+                .filter(|value| value.is_finite())
+        };
+        let distance =
+            |index: usize| arguments.get(index).and_then(|part| length_text(part, container));
+
+        steps.push(match (name, arguments.len()) {
+            ("rotate", 1) => TransformStep::Rotate(angle(arguments[0])?),
+            ("scale", 1) => TransformStep::Scale(number(0)?, number(0)?),
+            ("scale", 2) => TransformStep::Scale(number(0)?, number(1)?),
+            ("scaleX", 1) => TransformStep::Scale(number(0)?, 1.0),
+            ("scaleY", 1) => TransformStep::Scale(1.0, number(0)?),
+            ("translate", 1) => TransformStep::Translate(distance(0)?, Length::ZERO),
+            ("translate", 2) => TransformStep::Translate(distance(0)?, distance(1)?),
+            ("translateX", 1) => TransformStep::Translate(distance(0)?, Length::ZERO),
+            ("translateY", 1) => TransformStep::Translate(Length::ZERO, distance(0)?),
+            ("skew", 1) => TransformStep::Skew(angle(arguments[0])?, 0.0),
+            ("skew", 2) => TransformStep::Skew(angle(arguments[0])?, angle(arguments[1])?),
+            ("skewX", 1) => TransformStep::Skew(angle(arguments[0])?, 0.0),
+            ("skewY", 1) => TransformStep::Skew(0.0, angle(arguments[0])?),
+            _ => return None,
+        });
+
+        if steps.len() > 8 {
+            return None;
+        }
+
+        rest = rest[close + 1..].trim_start();
+    }
+
+    Some(steps)
+}
+
+/// A length with a unit (pt, px, in, cm, mm) or a bare number of points, in points.
+pub(crate) fn length_in_points(text: &str) -> Option<f32> {
+    let (number, unit) = number_prefix(text.trim())?;
+
+    Some(match unit {
+        "" | "pt" => number,
+        "px" => number * 0.75,
+        "in" => number * 72.0,
+        "cm" => number * 72.0 / 2.54,
+        "mm" => number * 72.0 / 25.4,
+        _ => return None,
+    })
+}
+
+fn border_style(name: &str) -> Option<BorderStyle> {
+    match name {
+        "dashed" => Some(BorderStyle::Dashed),
+        "dotted" => Some(BorderStyle::Dotted),
+        "none" | "hidden" => None,
+        _ => Some(BorderStyle::Solid),
+    }
 }
 
 fn side_of(key: &str) -> usize {

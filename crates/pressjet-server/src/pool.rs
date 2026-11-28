@@ -46,11 +46,38 @@ impl Failure {
     }
 }
 
+/// Whether an HTML request asks for the reference layout service instead of the native
+/// compiler, which every worker runs.
+pub fn reference_engine(body: &[u8]) -> bool {
+    serde_json::from_slice::<serde_json::Value>(body).is_ok_and(|request| {
+        request.get("engine").and_then(serde_json::Value::as_str) == Some("reference")
+    })
+}
+
 const SHUTTING_DOWN: Failure = Failure::new(503, "shutting_down");
 const BUSY: Failure = Failure::new(503, "server_busy");
 const TIMEOUT: Failure = Failure::new(504, "render_timeout");
 const WORKER_FAILED: Failure = Failure::new(502, "render_failed");
 const LOST: Failure = Failure::new(500, "internal_error");
+
+/// How an answer was produced: rendered for this request, shared with an identical request
+/// that was rendering at the same time, or taken from the result cache.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Served {
+    Rendered,
+    Shared,
+    Cache,
+}
+
+impl Served {
+    pub fn name(self) -> &'static str {
+        match self {
+            Served::Rendered => "rendered",
+            Served::Shared => "shared",
+            Served::Cache => "cache",
+        }
+    }
+}
 
 /// A finished job: the output bytes, or why there are none.
 pub type Outcome = Result<Bytes, Failure>;
@@ -163,10 +190,15 @@ fn check_result_frame(status: u8, length: usize, maximum: usize) -> std::io::Res
 
 impl Worker {
     fn start(executable: &PathBuf, heap_mb: usize) -> std::io::Result<Worker> {
-        let mut child = Command::new(executable)
-            .arg("worker")
-            .arg(heap_mb.to_string())
-            .env_clear()
+        let mut command = Command::new(executable);
+
+        command.arg("worker").arg(heap_mb.to_string()).env_clear();
+
+        if let Some(directory) = std::env::var_os(crate::fonts::VARIABLE) {
+            command.env(crate::fonts::VARIABLE, directory);
+        }
+
+        let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -284,6 +316,7 @@ impl Pool {
     }
 
     /// Runs `body` as `operation` for the caller `scope` (its credential digest), or answers from the cache.
+    #[cfg(test)]
     pub async fn submit(
         &self,
         operation: Operation,
@@ -291,6 +324,17 @@ impl Pool {
         body: Bytes,
         admission: impl Send + 'static,
     ) -> Outcome {
+        self.submit_served(operation, scope, body, admission).await.map(|(bytes, _)| bytes)
+    }
+
+    /// Runs a job as [`Pool::submit`] does and says how its answer was produced.
+    pub async fn submit_served(
+        &self,
+        operation: Operation,
+        scope: &[u8; 32],
+        body: Bytes,
+        admission: impl Send + 'static,
+    ) -> Result<(Bytes, Served), Failure> {
         let shared = &self.shared;
         let key: Key = Sha256::new()
             .chain_update(scope)
@@ -299,6 +343,7 @@ impl Pool {
             .finalize()
             .into();
 
+        let mut served = Served::Rendered;
         let mut receiver = {
             let mut state = shared.state.lock().expect("pool state");
 
@@ -309,11 +354,12 @@ impl Pool {
             if let Some(bytes) = state.cache.get(&key, Instant::now()) {
                 shared.cache_hits.fetch_add(1, Ordering::Relaxed);
 
-                return Ok(bytes);
+                return Ok((bytes, Served::Cache));
             }
 
             // An identical job already in flight answers this request too.
             if let Some(receiver) = state.pending.get(&key) {
+                served = Served::Shared;
                 receiver.clone()
             } else {
                 if state.pending.len() >= shared.config.maximum_queue + shared.config.workers {
@@ -353,7 +399,7 @@ impl Pool {
             Err(_) => None,
         };
 
-        outcome.unwrap_or(Err(LOST))
+        outcome.unwrap_or(Err(LOST)).map(|bytes| (bytes, served))
     }
 
     /// Waits for a worker and runs the job; the deadline covers the wait in the queue too.
@@ -369,7 +415,7 @@ impl Pool {
 
         shared.active.fetch_add(1, Ordering::Relaxed);
 
-        let outcome = if operation == Operation::Html {
+        let outcome = if operation == Operation::Html && reference_engine(&body) {
             match crate::html::layout(config, &body, deadline).await {
                 Ok(crate::html::Output::Layout(layout)) => {
                     self.run_on_worker(Operation::Generate, &layout, deadline).await

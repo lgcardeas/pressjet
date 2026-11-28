@@ -41,16 +41,71 @@ export type FontWeightName =
 export type FontWeight = number | FontWeightName;
 
 /** The fonts every Pressjet server ships. */
-export type FontFamily = "Helvetica" | "Times-Roman" | "Courier" | "Archivo";
+export type FontFamilyName = "Helvetica" | "Times-Roman" | "Courier" | "Archivo";
 
-/** The page sizes a page accepts. */
-export type PageSize = "LETTER" | "A4" | "LEGAL" | "A5";
+/**
+ * A family or a CSS-style list such as `"Brand, Archivo, sans-serif"`, where the first available
+ * wins: a built-in font, `sans-serif`, `serif`, `monospace`, a family installed on the server, or
+ * one sent in the request's `fonts`.
+ */
+export type FontFamily = FontFamilyName | (string & {});
+
+/** The named page sizes. */
+export type PageSizeName = "LETTER" | "A4" | "LEGAL" | "A5";
+
+/**
+ * A named size, optionally followed by `landscape` or `portrait` (`"A4 landscape"`), or a width
+ * and a height with optional units `pt`, `px`, `in`, `cm` or `mm` (`"210mm 297mm"`).
+ */
+export type PageSize = PageSizeName | `${PageSizeName} ${"landscape" | "portrait"}` | (string & {});
+
+/** A border style. `none` and `hidden` draw no border. */
+export type BorderStyle = "solid" | "dashed" | "dotted" | "none" | "hidden";
+
+/** Lines drawn with text. */
+export type TextDecoration = "none" | "underline" | "line-through" | "underline line-through" | (string & {});
+
+/** A standard the PDF is written to and validated against. */
+export type PdfStandard = "pdf-a-2b" | "pdf-ua-1";
+
+/**
+ * A node's place in the logical structure of a tagged (PDF/UA) document. `artifact` leaves
+ * decoration out of it.
+ */
+export type StructureRole =
+  | "heading"
+  | "paragraph"
+  | "list"
+  | "listItem"
+  | "label"
+  | "listBody"
+  | "table"
+  | "tableHead"
+  | "tableBody"
+  | "row"
+  | "headerCell"
+  | "cell"
+  | "figure"
+  | "caption"
+  | "section"
+  | "quote"
+  | "artifact";
+
+/** A heading's level. */
+export type HeadingLevel = 1 | 2 | 3 | 4 | 5 | 6;
 
 /**
  * The style of a page, view, text or image. Every property is optional; the server refuses
  * unknown ones. Layout follows flexbox; the default direction is `column`.
  */
 export interface Style {
+  /**
+   * `flex` (the default) lays children out with flexbox, column first; `block` stacks them as
+   * CSS block flow, where adjoining vertical margins collapse.
+   */
+  display?: "flex" | "block";
+  /** Whether width and height include padding and border (`border-box`, the default). */
+  boxSizing?: "border-box" | "content-box";
   /** A number n means grow n, shrink 1, basis 0. Also `"auto"`, `"none"`, `"initial"` or `"<grow> <shrink> <basis>"`. */
   flex?: NumberOrShorthand;
   /** The main axis. Defaults to `"column"`. */
@@ -109,18 +164,30 @@ export interface Style {
   marginLeft?: Length;
   /** Right margin. */
   marginRight?: Length;
-  /** The font. Inherited by descendants. */
+  /** Top and bottom margins: one length, or two (`"8 16"`). */
+  marginVertical?: NumberOrShorthand;
+  /** Right and left margins: one length, or two. */
+  marginHorizontal?: NumberOrShorthand;
+  /** The font: a family or a list of them, the first available wins. Inherited by descendants. */
   fontFamily?: FontFamily;
   /** The font size. Inherited by descendants. */
   fontSize?: Length;
   /** The font weight. Inherited by descendants. */
   fontWeight?: FontWeight;
+  /** `italic` selects the family's italic face, or slants the upright one when it has none. */
+  fontStyle?: "normal" | "italic" | "oblique";
   /** Extra space between letters. */
   letterSpacing?: Length;
   /** A bare number multiplies the font size set in the same style; a length is an absolute height. */
   lineHeight?: NumberOrShorthand;
   /** Horizontal alignment of text lines. */
   textAlign?: "left" | "right" | "center" | "justify";
+  /** `none`, `underline`, `line-through`, or both lines. Nested text inherits them. */
+  textDecoration?: TextDecoration;
+  /** The fewest lines of a paragraph left at the bottom of a page, from 1 to 1000. Defaults to 2. Inherited. */
+  orphans?: number;
+  /** The fewest lines of a paragraph carried to the top of the next page, from 1 to 1000. Defaults to 2. Inherited. */
+  widows?: number;
   /** The text color. Inherited by descendants. */
   color?: Color;
   /** The background color. */
@@ -134,21 +201,52 @@ export interface Style {
   /** The border color. */
   borderColor?: Color;
   /** The border style. */
-  borderStyle?: "solid" | "dashed" | "dotted";
+  borderStyle?: BorderStyle;
+  /** The top border: a width, or `"<width> <style> <color>"`. */
+  borderTop?: NumberOrShorthand;
+  /** The right border: a width, or `"<width> <style> <color>"`. */
+  borderRight?: NumberOrShorthand;
+  /** The bottom border: a width, or `"<width> <style> <color>"`. */
+  borderBottom?: NumberOrShorthand;
+  /** The left border: a width, or `"<width> <style> <color>"`. */
+  borderLeft?: NumberOrShorthand;
   /** Top border width. */
   borderTopWidth?: Length;
+  /** Right border width. */
+  borderRightWidth?: Length;
   /** Bottom border width. */
   borderBottomWidth?: Length;
+  /** Left border width. */
+  borderLeftWidth?: Length;
   /** Top border color. */
   borderTopColor?: Color;
+  /** Right border color. */
+  borderRightColor?: Color;
   /** Bottom border color. */
   borderBottomColor?: Color;
+  /** Left border color. */
+  borderLeftColor?: Color;
+  /** Top border style. */
+  borderTopStyle?: BorderStyle;
+  /** Right border style. */
+  borderRightStyle?: BorderStyle;
+  /** Bottom border style. */
+  borderBottomStyle?: BorderStyle;
+  /** Left border style. */
+  borderLeftStyle?: BorderStyle;
   /** How an image fills its box. */
   objectFit?: "fill" | "contain" | "cover" | "none" | "scale-down";
   /** Keywords (`left`, `center`, `right`, `top`, `bottom`) or lengths, horizontal then vertical. */
   objectPosition?: string;
   /** Opacity from 0 to 1. */
   opacity?: number;
+  /**
+   * `rotate()`, `scale()`, `translate()` and `skew()` functions (`"rotate(-30deg) scale(1.2)"`),
+   * applied when painting about `transformOrigin`. Layout ignores it, as in CSS.
+   */
+  transform?: string;
+  /** One or two positions (keywords, lengths or percentages); the centre by default. */
+  transformOrigin?: string;
 }
 
 /** Properties of the {@link DocumentNode}. */
@@ -157,6 +255,12 @@ export interface DocumentProperties {
   title?: string;
   /** The PDF author. */
   author?: string;
+  /** The document's language, such as `en` or `es-MX`. Needed for PDF/UA-1. */
+  lang?: string;
+  /** When the document was made, ISO 8601. Needed for PDF/A-2b; the engine reads no clock. */
+  created?: string;
+  /** The standards the PDF is written to and validated against: one, or both. */
+  conformance?: PdfStandard | PdfStandard[];
 }
 
 /** Properties of a {@link PageNode}. */
@@ -177,16 +281,33 @@ export interface BoxProperties {
   break?: boolean;
   /** The node's style. */
   style?: Style;
+  /** No page break between this node and the start of the next one (CSS `break-after: avoid`). */
+  keepWithNext?: boolean;
+  /** The node's place in the logical structure of a tagged (PDF/UA) document. */
+  role?: StructureRole;
+  /** Alternative text of an image or figure, up to 2000 characters. */
+  alt?: string;
+  /**
+   * A unique name of 1 to 64 letters, digits, `_`, `.`, `:` or `-`. The layout report lists where
+   * the node was placed ({@link CheckResult.anchors}), and the PDF carries it as a named destination.
+   */
+  id?: string;
 }
 
 /** Properties of a {@link ViewNode}. */
 export interface ViewProperties extends BoxProperties {
   /** Move the view together when it fits on a page. Taller views may split. */
   keepTogether?: boolean;
+  /** A heading's level. */
+  level?: HeadingLevel;
 }
 
 /** Properties of a {@link TextNode}. */
 export interface TextProperties extends BoxProperties {
+  /** Keep the text on one page when it fits; taller text still breaks. */
+  keepTogether?: boolean;
+  /** A heading's level. */
+  level?: HeadingLevel;
   /** Replaces the children with this template; `{pageNumber}` and `{totalPages}` are filled in. */
   pageNumberText?: string;
 }
@@ -428,6 +549,16 @@ export const DiagnosticCode = {
   StrandedHeading: "stranded_heading",
   /** An image is drawn larger than its pixels allow. */
   LowResolutionImage: "low_resolution_image",
+  /** The font family lacks the weight or style asked for, or a family is not available. */
+  FontSubstituted: "font_substituted",
+  /** An HTML request field is unknown or malformed. */
+  InvalidRequest: "invalid_request",
+  /** CSS the print profile cannot honour; it is left out. */
+  IgnoredCss: "ignored_css",
+  /** HTML that is not rendered, such as scripts. */
+  IgnoredHtml: "ignored_html",
+  /** An image, style sheet or font file that is not attached. */
+  MissingResource: "missing_resource",
 } as const;
 
 /** A known diagnostic code, or one added by a newer server. */
@@ -487,6 +618,22 @@ export interface CheckedPage {
   filled: number;
 }
 
+/** Where a node with an `id` was placed: the page it first appears on and its box there. */
+export interface Anchor {
+  /** The node's `id`. */
+  id: string;
+  /** The page, from 1. */
+  page: number;
+  /** Points from the page's left edge. */
+  x: number;
+  /** Points from the page's top edge. */
+  y: number;
+  /** Width in points. */
+  width: number;
+  /** Height in points. */
+  height: number;
+}
+
 /** The answer of check: what is wrong with a document's layout. */
 export interface CheckResult {
   /** True when no diagnostic is an error. */
@@ -499,6 +646,8 @@ export interface CheckResult {
   diagnostics: Diagnostic[];
   /** Problems found beyond the 50 listed; 0 when none were left out. */
   dropped: number;
+  /** Where each node with an `id` was placed; present when nodes have one. */
+  anchors?: Anchor[];
 }
 
 /** The server's limits, as reported by {@link ServerInfo}. */
@@ -553,11 +702,41 @@ export interface SignatureOptions {
   signingTime: Date | string;
 }
 
-/** Attachments and print profile for an HTML request. */
-export interface HtmlOptions {
-  stylesheets?: readonly string[];
-  images?: Readonly<Record<string, BinaryInput>>;
-  omitImages?: readonly string[];
-  profile?: "standard" | "pdf-ua-1";
-  fontFamily?: string;
+/** A TrueType or OpenType font a request may name in `fontFamily`, besides the built-in and installed ones. */
+export interface FontFile {
+  /** The family name, up to 64 characters. Defaults to the family the font file names. */
+  family?: string | undefined;
+  /** The weight this face is, from 1 to 1000. */
+  weight?: number | undefined;
+  /** The style this face is. */
+  style?: "normal" | "italic" | "oblique" | undefined;
+  /** The font file: bytes, base64 or a `data:` URL. Faces whose license forbids embedding are refused. */
+  src: BinaryInput;
 }
+
+/** Attachments and print settings for an HTML request. */
+export interface HtmlOptions {
+  /** Print style sheets, as CSS text; up to 8. */
+  stylesheets?: readonly string[] | undefined;
+  /** Resource names mapped to PNG or JPEG bytes; up to 16. No URL is fetched. */
+  images?: Readonly<Record<string, BinaryInput>> | undefined;
+  /** Image names the HTML refers to that are left out on purpose; up to 16. */
+  omitImages?: readonly string[] | undefined;
+  /** The print profile. Server default `standard`. */
+  profile?: "standard" | "pdf-ua-1" | "pdf-a-2b" | undefined;
+  /** The standards the PDF is written to and validated against: one, or both. */
+  conformance?: PdfStandard | readonly PdfStandard[] | undefined;
+  /** When the document was made; needed for PDF/A-2b. A `Date` is sent as RFC 3339 in UTC; a string is sent unchanged. */
+  created?: Date | string | undefined;
+  /** The document's language when the HTML has no `lang` attribute. */
+  lang?: string | undefined;
+  /** The default family when the CSS names none. */
+  fontFamily?: string | undefined;
+  /** Font files the CSS may name, up to 32. */
+  fonts?: readonly FontFile[] | undefined;
+  /** `native` (the default) prints with the Pressjet engine; `reference` uses the server's optional WeasyPrint service. */
+  engine?: "native" | "reference" | undefined;
+}
+
+/** Attachments and print settings for checking HTML: those of {@link HtmlOptions} except `engine`. */
+export type HtmlCheckOptions = Omit<HtmlOptions, "engine">;

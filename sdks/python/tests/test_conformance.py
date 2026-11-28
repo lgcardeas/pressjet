@@ -4,9 +4,9 @@ import base64
 import json
 from typing import Any
 
-from conftest import load_fixture
+from conftest import SPEC, load_fixture
 
-from pressjet import DocumentNode, document, image, page, page_number, text, view
+from pressjet import DiagnosticCode, DocumentNode, document, image, page, page_number, text, view
 
 
 def build_invoice(logo: bytes) -> DocumentNode:
@@ -71,3 +71,9 @@ def test_bytes_are_encoded_as_standard_padded_base64() -> None:
     logo = header["children"][0]
     assert logo["type"] == "image"
     assert logo["properties"]["src"] == src
+
+
+def test_diagnostic_codes_match_the_check_schema() -> None:
+    schema = json.loads((SPEC / "check.schema.json").read_text(encoding="utf-8"))
+    codes = schema["$defs"]["diagnostic"]["properties"]["code"]["enum"]
+    assert sorted(DiagnosticCode) == sorted(codes)

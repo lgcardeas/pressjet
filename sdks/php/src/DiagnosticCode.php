@@ -36,4 +36,14 @@ enum DiagnosticCode: string
     case StrandedHeading = 'stranded_heading';
     /** An image is drawn larger than its pixels allow. */
     case LowResolutionImage = 'low_resolution_image';
+    /** The font family lacks the weight or style asked for, or a family is not available. */
+    case FontSubstituted = 'font_substituted';
+    /** An HTML request field is unknown or malformed. */
+    case InvalidRequest = 'invalid_request';
+    /** CSS the print profile cannot honour; it is left out. */
+    case IgnoredCss = 'ignored_css';
+    /** HTML that is not rendered, such as scripts. */
+    case IgnoredHtml = 'ignored_html';
+    /** An image, style sheet or font file that is not attached. */
+    case MissingResource = 'missing_resource';
 }

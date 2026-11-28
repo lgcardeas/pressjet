@@ -3,6 +3,7 @@ package pressjet
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"strconv"
@@ -20,16 +21,75 @@ const (
 	NodeImage    NodeType = "image"
 )
 
-// PageSize is a named paper size.
+// PageSize is a named paper size, optionally followed by landscape or portrait
+// ("A4 landscape"), or a width and a height with units ("210mm 297mm").
 type PageSize string
 
-// Page sizes.
+// Named page sizes.
 const (
 	A4     PageSize = "A4"
 	A5     PageSize = "A5"
 	Letter PageSize = "LETTER"
 	Legal  PageSize = "LEGAL"
 )
+
+// Role is a node's place in the logical structure of a tagged (PDF/UA) document.
+type Role string
+
+// Roles.
+const (
+	RoleHeading    Role = "heading"
+	RoleParagraph  Role = "paragraph"
+	RoleList       Role = "list"
+	RoleListItem   Role = "listItem"
+	RoleLabel      Role = "label"
+	RoleListBody   Role = "listBody"
+	RoleTable      Role = "table"
+	RoleTableHead  Role = "tableHead"
+	RoleTableBody  Role = "tableBody"
+	RoleRow        Role = "row"
+	RoleHeaderCell Role = "headerCell"
+	RoleCell       Role = "cell"
+	RoleFigure     Role = "figure"
+	RoleCaption    Role = "caption"
+	RoleSection    Role = "section"
+	RoleQuote      Role = "quote"
+	// RoleArtifact leaves decoration out of the logical structure.
+	RoleArtifact Role = "artifact"
+)
+
+// Standard is a PDF standard a document is written to and validated against.
+type Standard string
+
+// Standards.
+const (
+	// StandardPDFA2B is PDF/A-2b, for archiving; it needs a creation date.
+	StandardPDFA2B Standard = "pdf-a-2b"
+	// StandardPDFUA1 is PDF/UA-1, for accessibility; it needs a title and a language.
+	StandardPDFUA1 Standard = "pdf-ua-1"
+)
+
+// Conformance lists the standards a PDF is written to and validated against. It is sent as an
+// array and read from a single standard or an array.
+type Conformance []Standard
+
+// UnmarshalJSON reads one standard or an array of them.
+func (c *Conformance) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		return nil
+	}
+	var one Standard
+	if err := json.Unmarshal(data, &one); err == nil {
+		*c = Conformance{one}
+		return nil
+	}
+	var list []Standard
+	if err := json.Unmarshal(data, &list); err != nil {
+		return errors.New("pressjet: conformance must be a standard or an array of standards")
+	}
+	*c = list
+	return nil
+}
 
 // DefaultPageNumberTemplate is the template [PageNumber] uses when given an empty one.
 const DefaultPageNumberTemplate = "{pageNumber} / {totalPages}"
@@ -49,6 +109,13 @@ type Properties struct {
 	// Title and Author apply to the document.
 	Title  string `json:"title,omitempty"`
 	Author string `json:"author,omitempty"`
+	// Lang is the document's language, such as en or es-MX. PDF/UA-1 needs it.
+	Lang string `json:"lang,omitempty"`
+	// Created is when the document was made, ISO 8601 such as "2026-11-01T09:00:00Z".
+	// PDF/A-2b needs it; the engine reads no clock.
+	Created string `json:"created,omitempty"`
+	// Conformance lists the standards the PDF is written to and validated against.
+	Conformance Conformance `json:"conformance,omitempty"`
 	// Size applies to a page.
 	Size  PageSize `json:"size,omitempty"`
 	Style *Style   `json:"style,omitempty"`
@@ -58,12 +125,24 @@ type Properties struct {
 	Wrap *bool `json:"wrap,omitempty"`
 	// Break starts the node on a new page.
 	Break *bool `json:"break,omitempty"`
-	// KeepTogether moves a view whole when it fits on a page. Taller views can split.
+	// KeepTogether moves a view or text whole when it fits on a page. Taller ones can split.
 	KeepTogether *bool `json:"keepTogether,omitempty"`
 	// PageNumberText replaces a text node's children; {pageNumber} and {totalPages} are filled in.
 	PageNumberText string `json:"pageNumberText,omitempty"`
 	// Src is an image's PNG or JPEG bytes as base64, or a data: URL.
 	Src string `json:"src,omitempty"`
+	// KeepWithNext allows no page break between the node and the start of the next one (CSS
+	// break-after: avoid).
+	KeepWithNext *bool `json:"keepWithNext,omitempty"`
+	// Role is the node's place in the logical structure of a tagged (PDF/UA) document.
+	Role Role `json:"role,omitempty"`
+	// Level is a heading's level, 1 to 6.
+	Level int `json:"level,omitempty"`
+	// Alt is the alternative text of an image or figure.
+	Alt string `json:"alt,omitempty"`
+	// ID is a unique name matching ^[A-Za-z0-9_.:-]{1,64}$: the layout report lists where the
+	// node was placed ([CheckResult].Anchors), and the PDF carries it as a named destination.
+	ID string `json:"id,omitempty"`
 }
 
 // MarshalJSON always writes children as an array, never null.
@@ -79,6 +158,12 @@ func (n Node) MarshalJSON() ([]byte, error) {
 type DocumentProps struct {
 	Title  string
 	Author string
+	// Lang is the document's language, such as en or es-MX. PDF/UA-1 needs it.
+	Lang string
+	// Created is when the document was made, ISO 8601; PDF/A-2b needs it. A [time.Time]
+	// formatted with [time.RFC3339] fits.
+	Created     string
+	Conformance Conformance
 }
 
 // PageProps are the properties of [Page].
@@ -87,21 +172,34 @@ type PageProps struct {
 	Style *Style
 }
 
-// ViewProps are the properties of [View]. Use [Bool] for Fixed, Wrap and Break.
+// ViewProps are the properties of [View]. Use [Bool] for Fixed, Wrap, Break, KeepTogether and
+// KeepWithNext. Role, Level, Alt and ID are described at [Properties].
 type ViewProps struct {
 	Style        *Style
 	Fixed        *bool
 	Wrap         *bool
 	Break        *bool
 	KeepTogether *bool
+	KeepWithNext *bool
+	Role         Role
+	Level        int
+	Alt          string
+	ID           string
 }
 
-// TextProps are the properties of [Text]. Use [Bool] for Fixed, Wrap and Break.
+// TextProps are the properties of [Text]. Use [Bool] for Fixed, Wrap, Break, KeepTogether and
+// KeepWithNext. Role, Level, Alt and ID are described at [Properties].
 type TextProps struct {
-	Style *Style
-	Fixed *bool
-	Wrap  *bool
-	Break *bool
+	Style        *Style
+	Fixed        *bool
+	Wrap         *bool
+	Break        *bool
+	KeepTogether *bool
+	KeepWithNext *bool
+	Role         Role
+	Level        int
+	Alt          string
+	ID           string
 }
 
 // ImageProps are the properties of [Image].
@@ -113,6 +211,11 @@ type ImageProps struct {
 	Fixed *bool
 	Wrap  *bool
 	Break *bool
+	// KeepWithNext, Role, Alt and ID are described at [Properties].
+	KeepWithNext *bool
+	Role         Role
+	Alt          string
+	ID           string
 }
 
 // PageNumberProps are the properties of [PageNumber]. Fixed defaults to true.
@@ -125,9 +228,12 @@ type PageNumberProps struct {
 // flattened.
 func Document(props DocumentProps, pages ...any) *Node {
 	return &Node{
-		Type:       NodeDocument,
-		Properties: Properties{Title: props.Title, Author: props.Author},
-		Children:   children(pages),
+		Type: NodeDocument,
+		Properties: Properties{
+			Title: props.Title, Author: props.Author, Lang: props.Lang, Created: props.Created,
+			Conformance: props.Conformance,
+		},
+		Children: children(pages),
 	}
 }
 
@@ -147,7 +253,8 @@ func View(props ViewProps, nodes ...any) *Node {
 		Type: NodeView,
 		Properties: Properties{
 			Style: props.Style, Fixed: props.Fixed, Wrap: props.Wrap, Break: props.Break,
-			KeepTogether: props.KeepTogether,
+			KeepTogether: props.KeepTogether, KeepWithNext: props.KeepWithNext,
+			Role: props.Role, Level: props.Level, Alt: props.Alt, ID: props.ID,
 		},
 		Children: children(nodes),
 	}
@@ -160,6 +267,8 @@ func Text(props TextProps, content ...any) *Node {
 		Type: NodeText,
 		Properties: Properties{
 			Style: props.Style, Fixed: props.Fixed, Wrap: props.Wrap, Break: props.Break,
+			KeepTogether: props.KeepTogether, KeepWithNext: props.KeepWithNext,
+			Role: props.Role, Level: props.Level, Alt: props.Alt, ID: props.ID,
 		},
 		Children: children(content),
 	}
@@ -172,6 +281,7 @@ func Image(props ImageProps) *Node {
 		Properties: Properties{
 			Src:   encodeSource(props.Src),
 			Style: props.Style, Fixed: props.Fixed, Wrap: props.Wrap, Break: props.Break,
+			KeepWithNext: props.KeepWithNext, Role: props.Role, Alt: props.Alt, ID: props.ID,
 		},
 		Children: []any{},
 	}

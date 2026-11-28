@@ -103,6 +103,7 @@ nothing untrusted can reach; the server warns at start.
 | `PRESSJET_WORKER_HEAP_MB` | `512` | Memory cap of each worker process. |
 | `PRESSJET_CACHE_BYTES` | 64 MiB | Result cache size; `0` disables it. |
 | `PRESSJET_CACHE_TTL_MS` | `60000` | How long a cached result is kept. |
+| `PRESSJET_FONTS_DIR` | | A folder of `.ttf` and `.otf` files (64 at most) installed for every document at startup, in the server, its workers and the CLI. `/v1/info` lists their families. Fonts whose license forbids embedding stop the start. |
 | `PRESSJET_ACCESS_LOG` | `true` | One JSON line per request on standard output. |
 | `PRESSJET_LOG_FAILURES` | `false` | Also write each refusal's reason to standard error. |
 | `PRESSJET_METRICS_TOKEN` | | Enables `GET /metrics` behind this bearer token (32+ characters). |
@@ -112,6 +113,10 @@ nothing untrusted can reach; the server warns at start.
 | `PRESSJET_SIGNING_CONTACT` | | Contact shown by PDF readers. |
 
 A value out of range stops the start with a message naming the variable.
+
+Every successful response says how it was produced in `x-pressjet-served`: `rendered`, `shared`
+(an identical request was rendering at the same moment and its result answered both) or `cache`.
+Benchmarks should send distinct documents, or read this header, to measure rendering.
 
 ## Sizing and scaling
 
@@ -182,9 +187,16 @@ cargo build --release -p pressjet-server
 `pressjet render document.json -o document.pdf` renders a file without a server, which is handy for
 scripts and for checking a document.
 
-## Print existing HTML invoices
+## Print existing HTML
 
-The optional HTML service listens on a private Unix socket shared with the Rust server. From the repository root, configure the key file as described above and build both images from the same checkout.
+`POST /v1/html` needs nothing extra: the workers compile the HTML and its CSS into the native
+format and render it with the engine ([what the compiler reads](html.md)). The response header
+`x-pressjet-engine: native` says so.
+
+### The optional reference service
+
+A deployment may also run the WeasyPrint service and send `"engine": "reference"` to compare
+with it. It listens on a private Unix socket shared with the Rust server. From the repository root, configure the key file as described above and build both images from the same checkout.
 
 ```sh
 docker compose -f deploy/docker-compose.yml -f deploy/html.compose.yml up -d --build
@@ -200,7 +212,7 @@ curl --fail-with-body http://localhost:8080/v1/html \
 
 The print profile accepts paragraphs, headings, tables, repeated table headers, running headers and footers, inline print CSS and attached stylesheets. Supply PNG/JPEG bytes under `images` keyed by the exact resource name used in the document. External stylesheet links, scripts, event attributes, CSS imports and unattached resources are refused. See the [tested templates and fidelity measurements](../experiments/html-invoices/COMMON.md).
 
-Set `PRESSJET_HTML_MAX_BYTES` for Compose to select an HTML source limit between 16,384 (default) and 262,144 bytes. The JSON envelope is limited to the smaller of 4 MiB and the configured HTTP body limit. Up to eight stylesheets share 16 KiB. Up to 16 image attachments or explicit omissions share a 2 MB attachment budget. Images share four million pixels or the configured pixel limit, whichever is smaller. Admission, key permissions, tenant cache partitioning, page and node limits and the render deadline also apply. Publishable keys require an allowed origin and explicit permission for the HTML operation.
+Set `PRESSJET_HTML_MAX_BYTES` for Compose to select an HTML source limit between 16,384 (default) and 4,194,304 bytes, and `PRESSJET_HTML_CONCURRENCY` (1 to 64, default 2) for the conversions it runs at once. A refusal names every element, property and font the reference profile refused, in the problem's `detail`; `profile` may be `pdf-ua-1` or `pdf-a-2b`. A font that is not installed is refused rather than replaced. The JSON envelope is limited to the smaller of 4 MiB and the configured HTTP body limit. Up to eight stylesheets share 16 KiB. Up to 16 image attachments or explicit omissions share a 2 MB attachment budget. Images share four million pixels or the configured pixel limit, whichever is smaller. Admission, key permissions, tenant cache partitioning, page and node limits and the render deadline also apply. Publishable keys require an allowed origin and explicit permission for the HTML operation.
 
 Each conversion runs in a fresh subprocess with a ceiling of 512 MiB of virtual memory, lowered by `PRESSJET_WORKER_HEAP_MB`. One service instance can run two conversions concurrently. Compose gives it a read-only root filesystem, private writable temporary storage, a process cap and no network interface for external connections. Mount the socket volume only in its matching API container. Build and restart the pair together whenever updating the protocol, renderer or fonts.
 

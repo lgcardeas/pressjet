@@ -1,6 +1,7 @@
 package pressjet_test
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"os"
@@ -121,4 +122,40 @@ func TestConformanceInvoiceDocument(t *testing.T) {
 
 func TestConformanceTermsFlow(t *testing.T) {
 	assertSameJSON(t, termsFlow(), readFixture(t, "terms.flow.json"))
+}
+
+// decodeNode reads a document tree into nodes, refusing any property or style key the SDK has
+// no field for.
+func decodeNode(t *testing.T, data []byte) *pressjet.Node {
+	t.Helper()
+	var raw struct {
+		Type       pressjet.NodeType `json:"type"`
+		Properties json.RawMessage   `json:"properties"`
+		Children   []json.RawMessage `json:"children"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		t.Fatal(err)
+	}
+	node := &pressjet.Node{Type: raw.Type, Children: []any{}}
+	decoder := json.NewDecoder(bytes.NewReader(raw.Properties))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&node.Properties); err != nil {
+		t.Fatalf("%s properties %s: %v", raw.Type, raw.Properties, err)
+	}
+	for _, child := range raw.Children {
+		var text string
+		if json.Unmarshal(child, &text) == nil {
+			node.Children = append(node.Children, text)
+			continue
+		}
+		node.Children = append(node.Children, decodeNode(t, child))
+	}
+	return node
+}
+
+// TestConformanceLeaseDocument reads spec/fixtures/lease.document.json, which uses the
+// pagination, structure and conformance properties, into typed nodes and writes it back.
+func TestConformanceLeaseDocument(t *testing.T) {
+	fixture := readFixture(t, "lease.document.json")
+	assertSameJSON(t, decodeNode(t, fixture), fixture)
 }

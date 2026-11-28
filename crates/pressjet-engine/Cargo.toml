@@ -23,6 +23,7 @@ lopdf = { version = "0.47", default-features = false }
 p12-keystore = "0.4"
 rsa = { version = "0.10", features = ["pkcs1v15"] }
 rustybuzz = "0.20"
+self_cell = "1"
 serde_json.workspace = true
 sha2.workspace = true
 taffy = "0.16"

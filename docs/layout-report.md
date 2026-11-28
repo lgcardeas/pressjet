@@ -48,6 +48,11 @@ error missing_glyph at /children/0/children/2 (page 4): 1 character(s) have no g
 - **A finding is reported once** per code and node, with the first page it appears on, even when
   the node repeats on every page.
 - At most 50 diagnostics are listed; `dropped` counts the rest.
+- **`anchors`**, when nodes have an `id`, lists where each was placed: `{ "id", "page", "x", "y",
+  "width", "height" }`, the page it first appears on and its box there in points from the page's
+  top left corner. The PDF carries the same places as named destinations.
+- **HTML:** a check of an HTML request lists the compiler's findings first, with an empty
+  `pointer`, then the layout report of the document it compiled to.
 - Every definition below is geometry or font coverage. Nothing is a judgement of taste; look at a
   preview for balance, spacing and emphasis.
 
@@ -57,7 +62,7 @@ Lengths are points. "Past" an edge means by more than 0.5 pt.
 
 | Code | Severity | Defined as | Extra fields |
 | --- | --- | --- | --- |
-| `invalid_document` | error | A node type, node key, property or style key the format does not have, a missing `properties` or `children`, loose text outside a `text` node, or any other refusal of the validator. Unknown keys are all listed in one answer; other refusals stop at the first. | |
+| `invalid_document` | error | A node type, node key, property or style key the format does not have, a missing `properties` or `children`, loose text outside a `text` node, what a requested `conformance` needs and is missing (a PDF/UA title, language or image `alt`), or any other refusal of the validator. Unknown keys are all listed in one answer; other refusals stop at the first. | |
 | `limit_exceeded` | error | The document passes a budget: pages, nodes or image pixels. | |
 | `ignored_value` | warning | A keyword style (`flexDirection`, `flexWrap`, `justifyContent`, `alignItems`, `alignSelf`, `textAlign`, `position`, `borderStyle`, `objectFit`) or a color whose value the format does not have. Rendering ignores it. | |
 | `missing_glyph` | error | A text node holds characters that neither its face nor the fallback faces (Liberation Sans, then DejaVu Sans) have a glyph for. | `characters` (up to 8 code points), `count` |
@@ -67,8 +72,13 @@ Lengths are points. "Past" an edge means by more than 0.5 pt.
 | `cramped_lines` | error | A text node of more than one line whose line height is less than 85% of its font size, so lines print over one another. It happens when a `lineHeight` in points is inherited by larger text. | `lineHeight`, `fontSize` |
 | `word_broken` | warning | A line of a text node ends inside a word because the word alone is wider than the line. | `lines`, `width` |
 | `sparse_last_page` | warning | The last page a `page` node flows onto, when there is more than one, has less than 15% of its content height filled. | `filled` |
-| `stranded_heading` | warning | The flow of a page ends with a text node of at most two lines, and the next page of the same `page` node begins with text that is smaller by 1 pt or more, or the same size and not bold while the first is bold. Only columns are followed to find the last node. | |
+| `stranded_heading` | warning | The flow of a page ends with a text node of at most two lines, and the next page of the same `page` node begins with text that is smaller by 1 pt or more, or the same size and not bold while the first is bold. Only columns are followed to find the last node. Fix it with `keepWithNext` on the heading. | |
 | `low_resolution_image` | warning | An image is drawn at fewer than 100 pixels per inch. | `dpi` |
+| `font_substituted` | warning | A text asks for a weight the family lacks by 100 or more, or for italic in a family without one (it is slanted). From HTML, also a family that is not available; it is an error when the list has no fallback. | `requestedWeight`, `weight`, `slanted` |
+| `invalid_request` | error | HTML only: an unknown or malformed request field. | |
+| `ignored_css` | warning | HTML only: a property, at-rule, selector or page size the print profile cannot honour; it is left out. | |
+| `ignored_html` | warning | HTML only: content that is not rendered, such as scripts. | |
+| `missing_resource` | error or warning | HTML only: an image that is not attached (error), or a style sheet or font file that is not (warning). | |
 
 ## What it does not see
 

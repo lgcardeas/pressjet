@@ -60,17 +60,27 @@ from pressjet import document, page, view, text, image, page_number
 
 | Builder | Children | Keyword properties |
 | --- | --- | --- |
-| `document(*pages, title=None, author=None)` | pages | |
-| `page(*children, size=None, style=None)` | views, text, images | `size`: `"LETTER"`, `"A4"`, `"LEGAL"`, `"A5"` |
-| `view(*children, style=None, fixed=None, wrap=None, break_=None, keep_together=None)` | views, text, images | |
-| `text(*children, style=None, fixed=None, wrap=None, break_=None)` | strings, numbers, text, images | |
-| `image(src, style=None, fixed=None, wrap=None, break_=None)` | none | `src`: bytes, base64 or a `data:` URL |
+| `document(*pages, title=None, author=None, lang=None, created=None, conformance=None)` | pages | `lang`: a language tag such as `"es-MX"`; `created`: ISO 8601; `conformance`: `"pdf-a-2b"`, `"pdf-ua-1"` or a sequence of them |
+| `page(*children, size=None, style=None)` | views, text, images | `size`: `"LETTER"`, `"A4"`, `"LEGAL"`, `"A5"`, optionally with `landscape` or `portrait` (`"A4 landscape"`), or a width and height (`"210mm 297mm"`) |
+| `view(*children, style=None, fixed=None, wrap=None, break_=None, keep_together=None, keep_with_next=None, role=None, level=None, alt=None, id=None)` | views, text, images | |
+| `text(*children, style=None, fixed=None, wrap=None, break_=None, keep_together=None, keep_with_next=None, role=None, level=None, alt=None, id=None)` | strings, numbers, text, images | |
+| `image(src, style=None, fixed=None, wrap=None, break_=None, keep_with_next=None, role=None, alt=None, id=None)` | none | `src`: bytes, base64 or a `data:` URL |
 | `page_number(template="{pageNumber} / {totalPages}", style=None, fixed=True)` | none | |
 
 - Positional arguments are children; properties are keyword-only.
 - `fixed=True` repeats a node on every page (headers, footers), `wrap=False` keeps it on one page
   and `break_=True` starts it on a new page. The trailing underscore avoids the `break` keyword;
   the node holds the schema's `"break"` key.
+- `keep_together=True` keeps a view or paragraph on one page when it fits, and
+  `keep_with_next=True` allows no page break between a node and the next one (a heading and its
+  first paragraph).
+- `role` (a `Role` such as `"heading"`, `"table"` or `"artifact"`), `level` (a heading's level,
+  1 to 6) and `alt` (alternative text) tag the node for PDF/UA-1. `id` (unique, up to 64 of
+  `A-Z a-z 0-9 _ . : -`) lists the node in the layout report's `anchors` and makes it a named
+  destination in the PDF.
+- `document(lang=..., created=..., conformance=...)` write a PDF/A-2b or PDF/UA-1 file:
+  PDF/A-2b needs `created`, since the engine reads no clock, and PDF/UA-1 needs `title` and
+  `lang`.
 - `None` and `False` children are dropped and nested lists or tuples are flattened, so
   conditional content and comprehensions read naturally:
 
@@ -88,14 +98,23 @@ from pressjet import document, page, view, text, image, page_number
   serializes to [`spec/document.schema.json`](https://github.com/tonysantana1492/pressjet/blob/main/spec/document.schema.json).
 - `Style` is a `TypedDict` with every style property of the schema, using its camelCase keys and
   `Literal` types for the allowed values, so editors and type checkers complete and check them.
+  It includes `display` (`"flex"` or `"block"`), `boxSizing`, `marginVertical`,
+  `marginHorizontal`, `fontStyle`, `textDecoration`, `orphans`, `widows`, `transform`,
+  `transformOrigin`, the per-side borders (`borderTop`, or `borderLeftWidth`, `borderLeftColor`,
+  `borderLeftStyle` and so on) and `borderStyle` with `"none"` and `"hidden"`.
+- `fontFamily` and `size` are open strings: `FontFamily` suggests the built-in families
+  (`BuiltInFontFamily`) but takes a CSS-style list such as `"Brand, Archivo, sans-serif"`, and
+  `PageSize` suggests the named sizes (`PageSizeName`).
 
 ## Client
 
 | Method | Returns |
 | --- | --- |
-| `generate(document)` | PDF `bytes` |
-| `preview(document, options=None)` | `Preview(pdf, total_pages, pages)` |
-| `check(document)` | `Check(ok, page_count, pages, diagnostics, dropped)`, the layout report |
+| `generate(document, *, fonts=None)` | PDF `bytes` |
+| `html(html, settings=None)` | PDF `bytes` |
+| `preview(document, options=None, *, fonts=None)` | `Preview(pdf, total_pages, pages)` |
+| `check(document, *, fonts=None)` | `Check(ok, page_count, pages, diagnostics, dropped, anchors)`, the layout report |
+| `check_html(html, settings=None)` | `Check`, the layout report of HTML as `html` prints it |
 | `draw(flow, append_pdfs=None)` | PDF `bytes` |
 | `merge(pdfs)` | PDF `bytes` |
 | `rasterize(data, options=None)` | `Raster(total_pages, pages)` |
@@ -115,6 +134,19 @@ for problem in report.errors:
 if any(problem.code == DiagnosticCode.MISSING_GLYPH for problem in report.diagnostics):
     ...
 ```
+
+- `anchors` is a list of `Anchor(id, page, x, y, width, height)`, one per node with an `id`: the
+  page it first appears on (from 1) and its box there, in points from the page's top left. It is
+  empty when no node has an `id`.
+- `fonts` is a sequence of `FontFace` dicts, at most 32: `src` (TrueType or OpenType bytes, which
+  the SDK encodes as base64, or a base64 string) and optional `family`, `weight` (1 to 1000) and
+  `style` (`"normal"`, `"italic"` or `"oblique"`). The document may then name the family in
+  `fontFamily`:
+
+  ```python
+  brand = {"family": "Brand", "src": Path("Brand-Regular.ttf").read_bytes()}
+  pdf = client.generate(invoice, fonts=[brand])
+  ```
 
 - `pages` is a list of `PageImage(page_number, width, height, png)`, where `png` holds the decoded
   PNG bytes.
@@ -219,4 +251,13 @@ Apache-2.0.
 
 ## HTML invoices
 
-With HTML enabled on the server, `client.html("<p>Invoice 42</p>")` returns PDF bytes. Pass print stylesheets, image attachments and the optional PDF/UA-1 profile in the HTML settings. [Deployment and limits](../../docs/self-hosting.md#print-existing-html-invoices)
+`client.html("<p>Invoice 42</p>")` returns PDF bytes. `settings` is an `HtmlOptions` dict:
+`stylesheets`, `images` (names mapped to bytes or base64), `omitImages`, `profile`
+(`"standard"`, `"pdf-ua-1"` or `"pdf-a-2b"`), `conformance`, `created`, `lang` (when the HTML has
+no `lang` attribute), `fontFamily`, `fonts` (`FontFace` dicts, as above) and `engine`
+(`"native"`, the default, or `"reference"` for the server's optional WeasyPrint service).
+
+`client.check_html(html, settings)` sends the same HTML to `/v1/check` and returns the layout
+report, the compiler's findings (`ignored_css`, `ignored_html`, `missing_resource`,
+`font_substituted`, `invalid_request`) first. Its settings are an `HtmlCheckOptions` dict, the
+same keys without `engine`. [Deployment and limits](../../docs/self-hosting.md#print-existing-html)

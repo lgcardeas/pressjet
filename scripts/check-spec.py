@@ -20,6 +20,7 @@ SPEC = pathlib.Path(__file__).resolve().parent.parent / "spec"
 # is one of the defects its report must name.
 FIXTURES = {
     "invoice.document.json": "document.schema.json",
+    "lease.document.json": "document.schema.json",
     "terms.flow.json": "flow.schema.json",
     "defects.report.json": "check.schema.json",
 }

@@ -1,0 +1,878 @@
+//! Print HTML and CSS compiled into Pressjet's native document tree, so an HTML template renders
+//! with the same layout engine, speed and standards as a JSON document.
+//!
+//! The compiler reads what print templates use: the CSS cascade with the browser defaults,
+//! block flow with collapsing margins, inline formatting, flexbox, grids with explicit columns,
+//! lists with their markers, tables with repeated header rows, `position`, `@page` size, margins
+//! and margin boxes with page counters, `@font-face`, `@media print`, `text-align: justify`,
+//! `orphans`, `widows` and the `break-*` properties. What it cannot honour it reports as a
+//! diagnostic and leaves out, as a browser ignores what it does not know; a missing image or a
+//! font without a fallback stops it.
+
+mod build;
+mod css;
+mod diagnostics;
+mod dom;
+mod selectors;
+
+use std::collections::HashMap;
+
+use serde_json::{Map, Value, json};
+use simplecss::StyleSheet;
+
+use crate::build::{Computed, Context};
+use crate::css::{Declared, Length};
+pub use crate::diagnostics::{Diagnostic, Diagnostics, Severity};
+
+/// The keys an HTML request may carry.
+pub const REQUEST_KEYS: [&str; 12] = [
+    "version",
+    "html",
+    "stylesheets",
+    "images",
+    "omitImages",
+    "fontFamily",
+    "fonts",
+    "profile",
+    "conformance",
+    "created",
+    "lang",
+    "engine",
+];
+
+/// A compiled document: the native request body, and what the compiler noticed.
+pub struct Compiled {
+    pub body: Value,
+    pub diagnostics: Diagnostics,
+}
+
+/// Compiles an HTML request body into a native request body. `families` names the font
+/// families the renderer has (embedded and installed), to report a family it does not.
+pub fn compile(request: &Map<String, Value>, families: &[String]) -> Result<Compiled, Diagnostics> {
+    let mut diagnostics = Diagnostics::default();
+
+    for key in request.keys().filter(|key| !REQUEST_KEYS.contains(&key.as_str())) {
+        let short: String = key.chars().take(40).collect();
+
+        diagnostics.error(
+            "invalid_request",
+            format!("unknown request field \"{short}\""),
+            "Remove it.",
+        );
+    }
+
+    let Some(html) = request.get("html").and_then(Value::as_str) else {
+        diagnostics.error(
+            "invalid_request",
+            "the request has no html".into(),
+            "Send the document as \"html\".",
+        );
+        return Err(diagnostics);
+    };
+    let stylesheets: Vec<&str> = request
+        .get("stylesheets")
+        .and_then(Value::as_array)
+        .map_or_else(Vec::new, |list| list.iter().filter_map(Value::as_str).collect());
+    let mut images: HashMap<String, String> = request
+        .get("images")
+        .and_then(Value::as_object)
+        .map(|images| {
+            images
+                .iter()
+                .filter_map(|(name, value)| {
+                    let data = value.as_str()?;
+                    let data = data.split_once(";base64,").map_or(data, |(_, data)| data);
+
+                    Some((name.clone(), data.to_owned()))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let omitted: Vec<String> =
+        request.get("omitImages").and_then(Value::as_array).map_or_else(Vec::new, |list| {
+            list.iter().filter_map(Value::as_str).map(str::to_owned).collect()
+        });
+
+    for name in omitted {
+        // An image the caller chose to leave out is not drawn.
+        images.insert(name, String::new());
+    }
+
+    let mut elements = dom::parse(html);
+    let mut author_text = Vec::new();
+
+    for element in &elements {
+        match element.name.as_str() {
+            "style" => {
+                let media = element.attribute("media").unwrap_or("all").to_ascii_lowercase();
+
+                if media.contains("print") || media.contains("all") || !media.contains("screen") {
+                    for child in &element.children {
+                        if let dom::Child::Text(text) = child {
+                            author_text.push(text.clone());
+                        }
+                    }
+                }
+            }
+            "link"
+                if element
+                    .attribute("rel")
+                    .is_some_and(|rel| rel.eq_ignore_ascii_case("stylesheet")) =>
+            {
+                diagnostics.warn(
+                    "missing_resource",
+                    format!(
+                        "the linked style sheet {} is not fetched",
+                        element.attribute("href").unwrap_or_default()
+                    ),
+                    "Inline it in a <style> element or send it in stylesheets.",
+                );
+            }
+            "script" => diagnostics.warn(
+                "ignored_html",
+                "scripts are not run".into(),
+                "Render the content the script would produce into the HTML.",
+            ),
+            _ => {}
+        }
+    }
+
+    author_text.extend(stylesheets.iter().map(|text| (*text).to_owned()));
+
+    let splits: Vec<css::Split> =
+        author_text.iter().map(|text| css::split(text, &mut diagnostics)).collect();
+    let mut nths = Vec::new();
+    let rewritten: Vec<selectors::Rewritten> = splits
+        .iter()
+        .map(|split| selectors::rewrite(&split.rules, &mut nths, &mut diagnostics))
+        .collect();
+
+    selectors::mark(&mut elements, &nths);
+
+    let mut declared: Vec<HashMap<String, Declared>> = vec![HashMap::new(); elements.len()];
+    let mut before: Vec<HashMap<String, Declared>> = vec![HashMap::new(); elements.len()];
+    let mut after: Vec<HashMap<String, Declared>> = vec![HashMap::new(); elements.len()];
+    let mut order = 0;
+    let user_agent = StyleSheet::parse(css::USER_AGENT);
+
+    css::cascade(&user_agent, 0, &elements, &mut declared, &mut order);
+
+    if let Some(root) = elements.iter().position(|element| element.name == "html") {
+        let family = request.get("fontFamily").and_then(Value::as_str).unwrap_or("serif");
+
+        declared[root]
+            .entry("font-family".into())
+            .or_insert(Declared { value: family.to_owned(), rank: (false, 0, [0, 0, 0], 0) });
+    }
+
+    for sheet in &rewritten {
+        css::cascade(&StyleSheet::parse(&sheet.element), 1, &elements, &mut declared, &mut order);
+        css::cascade(&StyleSheet::parse(&sheet.before), 1, &elements, &mut before, &mut order);
+        css::cascade(&StyleSheet::parse(&sheet.after), 1, &elements, &mut after, &mut order);
+    }
+
+    let generated = |declared: &[HashMap<String, Declared>]| -> Vec<Option<String>> {
+        declared
+            .iter()
+            .zip(&elements)
+            .map(|(declared, element)| {
+                declared
+                    .get("content")
+                    .and_then(|content| build::generated(&content.value, element))
+            })
+            .collect()
+    };
+    let before = generated(&before);
+    let after = generated(&after);
+
+    for (index, element) in elements.iter().enumerate() {
+        if let Some(style) = element.attribute("style") {
+            css::inline(style, &mut declared[index], &mut order);
+        }
+    }
+
+    let computed = build::compute(&elements, &declared, &mut diagnostics);
+    let root_size = elements
+        .iter()
+        .position(|element| element.name == "html")
+        .map_or(12.0, |root| computed[root].font_size);
+    let mut fonts: Vec<Value> =
+        request.get("fonts").and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut known: Vec<String> =
+        families.iter().map(|family| family.to_ascii_lowercase()).collect();
+
+    for font in &fonts {
+        if let Some(family) = font.get("family").and_then(Value::as_str) {
+            known.push(family.to_ascii_lowercase());
+        }
+    }
+
+    for face in splits.iter().flat_map(|split| &split.fonts) {
+        if let Some(font) = font_face(face, &images, &mut diagnostics) {
+            if let Some(family) = font.get("family").and_then(Value::as_str) {
+                known.push(family.to_ascii_lowercase());
+            }
+
+            fonts.push(font);
+        }
+    }
+
+    let pages: Vec<&css::PageRule> = splits.iter().flat_map(|split| &split.pages).collect();
+    let page = page_box(&pages, root_size, &mut diagnostics);
+    let body = elements.iter().position(|element| element.name == "body");
+    let html_index = elements.iter().position(|element| element.name == "html");
+    let running: HashMap<String, usize> = computed
+        .iter()
+        .enumerate()
+        .filter_map(|(index, style)| {
+            let name = style.get("position")?.strip_prefix("running(")?.strip_suffix(')')?.trim();
+
+            Some((name.to_owned(), index))
+        })
+        .collect();
+    let mut context = Context {
+        elements: &elements,
+        computed: &computed,
+        images: &images,
+        diagnostics: &mut diagnostics,
+        root_size,
+        families: &known,
+        before: &before,
+        after: &after,
+        running: &running,
+    };
+    let mut children = margin_boxes(&pages, &page, root_size, &computed, html_index, &mut context);
+
+    if let Some(body) = body
+        && let Some(content) = context.block(body)
+    {
+        children.push(content);
+    }
+
+    let mut page_style = Map::new();
+
+    page_style.insert("paddingTop".into(), json!(page.margins[0]));
+    page_style.insert("paddingRight".into(), json!(page.margins[1]));
+    page_style.insert("paddingBottom".into(), json!(page.margins[2]));
+    page_style.insert("paddingLeft".into(), json!(page.margins[3]));
+    page_style.insert("display".into(), json!("block"));
+
+    if let Some(root) = html_index {
+        inherit_root(&computed[root], &mut page_style);
+    }
+
+    let mut document = Map::new();
+    let title = elements.iter().find(|element| element.name == "title").map(|title| {
+        title
+            .children
+            .iter()
+            .filter_map(
+                |child| if let dom::Child::Text(text) = child { Some(text.as_str()) } else { None },
+            )
+            .collect::<String>()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    });
+
+    if let Some(title) = title.filter(|title| !title.is_empty()) {
+        document.insert("title".into(), json!(title));
+    }
+
+    let lang = request.get("lang").and_then(Value::as_str).map(str::to_owned).or_else(|| {
+        html_index.and_then(|root| elements[root].attribute("lang")).map(str::to_owned)
+    });
+
+    if let Some(lang) = lang.filter(|lang| !lang.is_empty()) {
+        document.insert("lang".into(), json!(lang));
+    }
+
+    let mut conformance = Vec::new();
+
+    match request.get("profile").and_then(Value::as_str) {
+        Some("pdf-ua-1") => conformance.push(json!("pdf-ua-1")),
+        Some("pdf-a-2b") => conformance.push(json!("pdf-a-2b")),
+        Some("standard") | None => {}
+        Some(other) => {
+            diagnostics_error(context.diagnostics, format!("unknown profile \"{other}\""))
+        }
+    }
+
+    if let Some(listed) = request.get("conformance") {
+        match listed {
+            Value::String(name) => conformance.push(json!(name)),
+            Value::Array(names) => conformance.extend(names.iter().cloned()),
+            _ => {}
+        }
+    }
+
+    conformance.dedup();
+
+    if !conformance.is_empty() {
+        document.insert("conformance".into(), Value::Array(conformance));
+    }
+
+    if let Some(created) = request.get("created") {
+        document.insert("created".into(), created.clone());
+    }
+
+    let mut page_properties = Map::new();
+
+    page_properties.insert("size".into(), json!(page.size));
+    page_properties.insert("style".into(), Value::Object(page_style));
+
+    let layout = json!({
+        "type": "document",
+        "properties": document,
+        "children": [{ "type": "page", "properties": page_properties, "children": children }],
+    });
+    let mut body = json!({ "version": 1, "layout": layout });
+
+    if !fonts.is_empty() {
+        body["fonts"] = Value::Array(fonts);
+    }
+
+    if diagnostics.has_errors() {
+        return Err(diagnostics);
+    }
+
+    Ok(Compiled { body, diagnostics })
+}
+
+fn diagnostics_error(diagnostics: &mut Diagnostics, message: String) {
+    diagnostics.error("invalid_request", message, "Use standard, pdf-ua-1 or pdf-a-2b.");
+}
+
+/// The text properties of the root element, set on the page so everything inherits them.
+fn inherit_root(root: &Computed, style: &mut Map<String, Value>) {
+    style.insert("fontSize".into(), json!((root.font_size * 1000.0).round() / 1000.0));
+
+    if let Some(family) = root.get("font-family") {
+        let list: Vec<&str> =
+            family.split(',').map(|name| name.trim().trim_matches(['"', '\''])).collect();
+
+        style.insert("fontFamily".into(), json!(list.join(", ")));
+    }
+
+    if let Some(color) = root.get("color") {
+        style.insert("color".into(), json!(color));
+    }
+}
+
+/// The page size and margins `@page` sets, in points: top, right, bottom, left.
+struct PageBox {
+    size: String,
+    width: f32,
+    height: f32,
+    margins: [f32; 4],
+}
+
+fn page_box(pages: &[&css::PageRule], root_size: f32, diagnostics: &mut Diagnostics) -> PageBox {
+    // Chromium's default print margins.
+    let mut page =
+        PageBox { size: "LETTER".into(), width: 612.0, height: 792.0, margins: [28.8; 4] };
+
+    for rule in pages {
+        for (name, value) in &rule.declarations {
+            if name == "size" {
+                match page_size(value) {
+                    Some((size, width, height)) => {
+                        page.size = size;
+                        page.width = width;
+                        page.height = height;
+                    }
+                    None => diagnostics.warn("ignored_css", format!("the page size {value} is not understood"), "Use a named size (A4, Letter, Legal, A5), with landscape if needed, or two lengths."),
+                }
+
+                continue;
+            }
+
+            for (name, value) in css::expand(name, value) {
+                let side = ["margin-top", "margin-right", "margin-bottom", "margin-left"]
+                    .iter()
+                    .position(|side| *side == name);
+
+                if let (Some(side), Some(Length::Points(points))) =
+                    (side, css::length(&value, root_size, root_size))
+                {
+                    page.margins[side] = points;
+                }
+            }
+        }
+    }
+
+    page
+}
+
+/// A CSS page size as the native `size`, with its width and height in points.
+fn page_size(value: &str) -> Option<(String, f32, f32)> {
+    let parts: Vec<String> = value.split_whitespace().map(str::to_ascii_lowercase).collect();
+    let landscape = parts.iter().any(|part| part == "landscape");
+    let named = parts.iter().find_map(|part| {
+        Some(match part.as_str() {
+            "letter" => ("LETTER", 612.0, 792.0),
+            "a4" => ("A4", 595.28, 841.89),
+            "legal" => ("LEGAL", 612.0, 1008.0),
+            "a5" => ("A5", 419.53, 595.28),
+            _ => return None,
+        })
+    });
+
+    if let Some((name, width, height)) = named {
+        let (width, height) = if landscape { (height, width) } else { (width, height) };
+        let size = if landscape { format!("{name} landscape") } else { name.to_owned() };
+
+        return Some((size, width, height));
+    }
+
+    let lengths: Vec<f32> = parts
+        .iter()
+        .filter_map(|part| match css::length(part, 12.0, 12.0) {
+            Some(Length::Points(points)) if points > 0.0 => Some(points),
+            _ => None,
+        })
+        .collect();
+
+    match lengths.as_slice() {
+        [side] => Some((format!("{side} {side}"), *side, *side)),
+        [width, height, ..] => Some((format!("{width} {height}"), *width, *height)),
+        _ => None,
+    }
+}
+
+/// The text of a `content` value: strings with their escapes, and the page counters as
+/// `{pageNumber}` and `{totalPages}`.
+fn content_text(value: &str) -> (String, bool) {
+    let mut text = String::new();
+    let mut counted = false;
+    let mut rest = value.trim();
+
+    while !rest.is_empty() {
+        if let Some(quote) = rest.chars().next().filter(|c| *c == '"' || *c == '\'') {
+            let mut characters = rest[1..].char_indices();
+            let mut end = rest.len();
+
+            while let Some((index, character)) = characters.next() {
+                if character == quote {
+                    end = index + 2;
+                    break;
+                }
+
+                if character == '\\' {
+                    let hex: String = rest[1 + index + 1..]
+                        .chars()
+                        .take_while(char::is_ascii_hexdigit)
+                        .take(6)
+                        .collect();
+
+                    if hex.is_empty() {
+                        if let Some((_, escaped)) = characters.next() {
+                            text.push(escaped);
+                        }
+                    } else {
+                        if let Some(character) =
+                            u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32)
+                        {
+                            text.push(character);
+                        }
+
+                        for _ in 0..hex.len() {
+                            characters.next();
+                        }
+
+                        // One space after the escape belongs to it.
+                        if rest[1 + index + 1 + hex.len()..].starts_with(' ') {
+                            characters.next();
+                        }
+                    }
+
+                    continue;
+                }
+
+                text.push(character);
+            }
+
+            rest = rest[end.min(rest.len())..].trim_start();
+        } else if let Some(after) = rest.strip_prefix("counter(") {
+            let end = after.find(')').unwrap_or(after.len());
+
+            match after[..end].trim() {
+                "page" => text.push_str("{pageNumber}"),
+                "pages" => text.push_str("{totalPages}"),
+                _ => {}
+            }
+
+            counted = true;
+            rest = after[(end + 1).min(after.len())..].trim_start();
+        } else {
+            let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+
+            rest = rest[end..].trim_start();
+        }
+    }
+
+    (text, counted)
+}
+
+/// The page's margin boxes (`@bottom-left` and the others) as repeated, absolutely placed text.
+fn margin_boxes(
+    pages: &[&css::PageRule],
+    page: &PageBox,
+    root_size: f32,
+    computed: &[Computed],
+    root: Option<usize>,
+    context: &mut Context<'_>,
+) -> Vec<Value> {
+    let mut boxes = Vec::new();
+    let [top, right, bottom, left] = page.margins;
+
+    for rule in pages {
+        for (name, declarations) in &rule.boxes {
+            let Some((_, content)) = declarations.iter().find(|(key, _)| key == "content") else {
+                continue;
+            };
+            // A running element (CSS Paged Media) is placed in the box as it is styled.
+            let running = content
+                .trim()
+                .strip_prefix("element(")
+                .and_then(|rest| rest.split(')').next())
+                .and_then(|name| context.running.get(name.trim()).copied())
+                .and_then(|index| context.running_block(index));
+            let (text, counted) = content_text(content);
+
+            if text.is_empty() && running.is_none() {
+                continue;
+            }
+
+            let (vertical, horizontal) = name.split_once('-').unwrap_or((name, "center"));
+            let mut place = Map::new();
+
+            place.insert("position".into(), json!("absolute"));
+
+            match vertical {
+                "top" => {
+                    place.insert("top".into(), json!(0));
+                    place.insert("height".into(), json!(top));
+                }
+                _ => {
+                    place.insert("top".into(), json!(page.height - bottom));
+                    place.insert("height".into(), json!(bottom));
+                }
+            }
+
+            place.insert("left".into(), json!(left));
+            place.insert("right".into(), json!(right));
+            place.insert("justifyContent".into(), json!("center"));
+
+            let font_size = root.map_or(root_size, |root| computed[root].font_size);
+            let mut style = Map::new();
+
+            style.insert(
+                "textAlign".into(),
+                json!(match horizontal {
+                    "left" | "left-top" => "left",
+                    "right" | "right-top" => "right",
+                    _ => "center",
+                }),
+            );
+
+            for (key, value) in declarations {
+                match key.as_str() {
+                    "font-family" => {
+                        let list: Vec<&str> = value
+                            .split(',')
+                            .map(|name| name.trim().trim_matches(['"', '\'']))
+                            .collect();
+
+                        style.insert("fontFamily".into(), json!(list.join(", ")));
+                    }
+                    "font-size" => {
+                        if let Some(Length::Points(points)) =
+                            css::length(value, font_size, root_size)
+                        {
+                            style.insert("fontSize".into(), json!(points));
+                        }
+                    }
+                    "color" => {
+                        style.insert("color".into(), json!(value));
+                    }
+                    "font-weight" => {
+                        style.insert(
+                            "fontWeight".into(),
+                            json!(if value == "bold" { "bold".to_owned() } else { value.clone() }),
+                        );
+                    }
+                    "text-align" => {
+                        style.insert("textAlign".into(), json!(value));
+                    }
+                    _ => {}
+                }
+            }
+
+            let mut properties = Map::new();
+
+            properties.insert("style".into(), Value::Object(style));
+
+            if counted {
+                properties.insert("pageNumberText".into(), json!(text));
+            }
+
+            let children = if counted { Vec::new() } else { vec![json!(text)] };
+            let label = match running {
+                Some(mut block) => {
+                    if let Some(object) = block["properties"]["style"].as_object_mut()
+                        && !object.contains_key("textAlign")
+                        && let Some(align) = properties["style"].get("textAlign")
+                    {
+                        object.insert("textAlign".into(), align.clone());
+                    }
+
+                    block
+                }
+                None => json!({ "type": "text", "properties": properties, "children": children }),
+            };
+
+            boxes.push(json!({
+                "type": "view",
+                "properties": { "fixed": true, "style": place },
+                "children": [label],
+            }));
+        }
+    }
+
+    boxes
+}
+
+/// A `@font-face` rule as a request font, when its source is embedded or attached.
+fn font_face(
+    face: &css::FontFace,
+    images: &HashMap<String, String>,
+    diagnostics: &mut Diagnostics,
+) -> Option<Value> {
+    let get = |name: &str| {
+        face.declarations.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str())
+    };
+    let family = get("font-family")?.trim().trim_matches(['"', '\'']).to_owned();
+    let source = get("src")?;
+    let url = source.split("url(").nth(1)?.split(')').next()?.trim().trim_matches(['"', '\'']);
+    let data = if let Some((_, data)) = url.split_once(";base64,") {
+        data.to_owned()
+    } else if let Some(data) = images.get(url) {
+        data.clone()
+    } else {
+        diagnostics.warn(
+            "missing_resource",
+            format!("the font file {url} of {family} is not attached"),
+            "Embed it as a data: URL, attach it under images with the same name, or install the font on the server.",
+        );
+
+        return None;
+    };
+    let mut font = json!({ "family": family, "src": data });
+
+    if let Some(weight) = get("font-weight") {
+        let weight = match weight.trim() {
+            "bold" => 700.0,
+            "normal" => 400.0,
+            number => number.split_whitespace().next()?.parse().ok()?,
+        };
+
+        font["weight"] = json!(weight);
+    }
+
+    if let Some(style) = get("font-style") {
+        font["style"] = json!(if style.contains("italic") || style.contains("oblique") {
+            "italic"
+        } else {
+            "normal"
+        });
+    }
+
+    Some(font)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::{compile, content_text, page_size};
+    use crate::css::{Length, expand, length};
+
+    fn compiled(html: &str) -> (Value, Vec<String>) {
+        let request = json!({ "version": 1, "html": html });
+        let families: Vec<String> =
+            ["Helvetica", "Times-Roman", "Courier", "Archivo"].map(str::to_owned).to_vec();
+        let result = compile(request.as_object().expect("an object"), &families).expect("compiles");
+        let codes = result
+            .diagnostics
+            .list
+            .iter()
+            .map(|entry| format!("{}: {}", entry.code, entry.message))
+            .collect();
+
+        (result.body, codes)
+    }
+
+    fn find<'a>(value: &'a Value, found: &mut Vec<&'a Value>, wanted: &dyn Fn(&Value) -> bool) {
+        if wanted(value) {
+            found.push(value);
+        }
+
+        if let Some(children) = value.get("children").and_then(Value::as_array) {
+            for child in children {
+                find(child, found, wanted);
+            }
+        }
+    }
+
+    fn all<'a>(body: &'a Value, wanted: &dyn Fn(&Value) -> bool) -> Vec<&'a Value> {
+        let mut found = Vec::new();
+
+        find(&body["layout"], &mut found, wanted);
+        found
+    }
+
+    #[test]
+    fn lengths_resolve_to_points() {
+        assert_eq!(length("16px", 12.0, 12.0), Some(Length::Points(12.0)));
+        assert_eq!(length("1in", 12.0, 12.0), Some(Length::Points(72.0)));
+        assert_eq!(length("2em", 10.5, 12.0), Some(Length::Points(21.0)));
+        assert_eq!(length("50%", 12.0, 12.0), Some(Length::Percent(50.0)));
+        assert_eq!(length("auto", 12.0, 12.0), Some(Length::Auto));
+        assert_eq!(length("12furlongs", 12.0, 12.0), None);
+    }
+
+    #[test]
+    fn shorthands_expand_to_longhands() {
+        let margin = expand("margin", "1px 2px 3px");
+
+        assert_eq!(margin[3], ("margin-left".to_owned(), "2px".to_owned()));
+
+        let border = expand("border-top", "0.5pt solid #999");
+
+        assert!(border.contains(&("border-top-style".to_owned(), "solid".to_owned())));
+        assert_eq!(
+            expand("page-break-before", "always")[0],
+            ("break-before".to_owned(), "page".to_owned())
+        );
+    }
+
+    #[test]
+    fn margin_box_content_reads_escapes_and_counters() {
+        assert_eq!(content_text("\"KY \\00B7  Initials\""), ("KY · Initials".to_owned(), false));
+        assert_eq!(
+            content_text("\"Page \" counter(page) \" of \" counter(pages)"),
+            ("Page {pageNumber} of {totalPages}".to_owned(), true)
+        );
+    }
+
+    #[test]
+    fn page_sizes_are_named_rotated_or_measured() {
+        assert_eq!(page_size("Letter").map(|size| size.0), Some("LETTER".to_owned()));
+        assert_eq!(page_size("A4 landscape").map(|size| (size.1, size.2)), Some((841.89, 595.28)));
+        assert_eq!(page_size("100mm 150mm").map(|size| size.1.round()), Some(283.0));
+    }
+
+    #[test]
+    fn structure_pagination_and_page_furniture_come_from_html_and_css() {
+        let (body, codes) = compiled(
+            "<html lang='en'><head><title>Lease</title><style>
+               @page { size: A4; margin: 20mm; @bottom-right { content: 'Page ' counter(page) ' of ' counter(pages) } }
+               h2 { break-after: avoid } .att { break-before: page } p { orphans: 3; text-align: justify }
+               .box { box-shadow: 0 0 1px red }
+             </style></head><body>
+             <h1>Lease</h1><h2>1. Parties</h2><p>The <b>Tenant</b> pays.</p>
+             <ul><li>Rent</li><li>Fee</li></ul>
+             <table><thead><tr><th>Month</th><th>Amount</th></tr></thead><tbody><tr><td>May</td><td>$1</td></tr></tbody></table>
+             <div class='att box'>Attachment</div></body></html>",
+        );
+        let layout = &body["layout"];
+
+        assert_eq!(layout["properties"]["title"], json!("Lease"));
+        assert_eq!(layout["properties"]["lang"], json!("en"));
+        assert_eq!(layout["children"][0]["properties"]["size"], json!("A4"));
+
+        let headings = all(&body, &|node| node["properties"]["role"] == "heading");
+
+        assert_eq!(headings.len(), 2);
+        assert_eq!(headings[1]["properties"]["keepWithNext"], json!(true));
+        assert_eq!(all(&body, &|node| node["properties"]["role"] == "listItem").len(), 2);
+        assert_eq!(
+            all(&body, &|node| node["properties"]["role"] == "row"
+                && node["properties"]["fixed"] == true)
+            .len(),
+            1
+        );
+        assert_eq!(all(&body, &|node| node["properties"]["break"] == true).len(), 1);
+        assert_eq!(
+            all(&body, &|node| node["properties"]["pageNumberText"]
+                == "Page {pageNumber} of {totalPages}")
+            .len(),
+            1
+        );
+        assert!(all(&body, &|node| node["properties"]["style"]["orphans"] == 3).len() == 1);
+        assert!(codes.iter().any(|code| code.starts_with("ignored_css: the property box-shadow")));
+    }
+
+    #[test]
+    fn grids_become_rows_of_their_column_tracks() {
+        let (body, _) = compiled(
+            "<div style='display:grid; grid-template-columns: 1fr 2fr; gap: 2pt 14pt'><div>a</div><div>b</div><div>c</div></div>",
+        );
+        let rows = all(&body, &|node| node["properties"]["style"]["flexDirection"] == "row");
+
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["children"][1]["properties"]["style"]["flex"], json!("2 1 0"));
+        assert_eq!(rows[0]["properties"]["style"]["gap"], json!("0 14"));
+    }
+
+    #[test]
+    fn missing_images_and_fonts_without_a_fallback_stop_the_document() {
+        let request = json!({ "version": 1, "html": "<p style='font-family: Brand'>x <img src='logo.png'></p>" });
+        let refused = compile(request.as_object().expect("an object"), &["Helvetica".to_owned()])
+            .err()
+            .expect("refused");
+        let codes: Vec<&str> = refused.list.iter().map(|entry| entry.code).collect();
+
+        assert!(codes.contains(&"missing_resource") && codes.contains(&"font_substituted"));
+
+        let (_, codes) = compiled("<p style=\"font-family: Brand, sans-serif\">x</p>");
+
+        assert!(codes.iter().any(|code| code.starts_with("font_substituted")));
+    }
+
+    #[test]
+    fn structural_selectors_generated_counters_and_running_footers() {
+        let (body, codes) = compiled(
+            "<style>
+               td:last-child, li:nth-child(2n) { text-align: right }
+               .pages::after { content: 'Page ' counter(page) ' of ' counter(pages) }
+               .foot { position: running(foot) }
+               @page { @bottom-left { content: element(foot) } }
+               a:hover { color: red } p:not(.x) { color: blue }
+             </style>
+             <div class='foot'>Footer text</div>
+             <table><tr><td>a</td><td>b</td></tr></table>
+             <ul><li>one</li><li>two</li></ul>
+             <p class='pages'></p>
+             <p>Thanks <img src='data:image/png;base64,iVBORw0KGgo=' alt='heart'> again</p>",
+        );
+        let right = all(&body, &|node| node["properties"]["style"]["textAlign"] == "right");
+        let counters = all(&body, &|node| {
+            node["properties"]["pageNumberText"] == "Page {pageNumber} of {totalPages}"
+        });
+        let footer = all(&body, &|node| {
+            node["properties"]["fixed"] == true && node.to_string().contains("Footer text")
+        });
+        let inline = all(&body, &|node| {
+            node["properties"]["style"]["flexDirection"] == "row"
+                && node["children"].as_array().is_some_and(|children| children.len() == 3)
+        });
+
+        assert!(right.len() >= 2, "{right:?}");
+        assert_eq!(counters.len(), 1);
+        assert_eq!(footer.len(), 1);
+        assert_eq!(inline.len(), 1);
+        assert!(codes.iter().any(|code| code.contains("p:not(.x)")));
+    }
+}

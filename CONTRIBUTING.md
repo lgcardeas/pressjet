@@ -53,8 +53,8 @@ export PRESSJET_TEST_URL=http://127.0.0.1:18080 PRESSJET_TEST_API_KEY=pj_sk_test
 ## License of contributions
 
 By contributing you agree that your contribution is licensed under the license of the part of the
-repository it touches: FSL-1.1-ALv2 for `crates/`, Apache-2.0 for everything else (see
-[docs/licensing.md](docs/licensing.md)).
+repository it touches, as the table in [docs/licensing.md](docs/licensing.md) assigns it:
+FSL-1.1-ALv2 for `crates/` and `services/`, Apache-2.0 for the other folders.
 
 ## Website and benchmark explorer
 

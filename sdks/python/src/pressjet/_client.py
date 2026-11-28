@@ -22,7 +22,7 @@ from ._transport import (
     Settings,
     Transport,
 )
-from ._types import DocumentNode, RasterOptions
+from ._types import Conformance, DocumentNode, FontStyle, RasterOptions
 
 API_VERSION = 1
 PNG_DATA_URL_PREFIX = "data:image/png;base64,"
@@ -36,14 +36,47 @@ Binary: TypeAlias = BinaryData | str
 Options: TypeAlias = RasterOptions | Mapping[str, Any]
 
 
-class HtmlOptions(TypedDict, total=False):
-    """Attachments and optional print profile for an HTML invoice."""
+class _FontSource(TypedDict):
+    src: Binary
+    """A TrueType or OpenType file: bytes (encoded as base64 by the SDK), or a base64 string."""
+
+
+class FontFace(_FontSource, total=False):
+    """A font sent with a request (``Fonts`` in ``spec/openapi.yaml``), which ``fontFamily`` may
+    then name. Faces whose license forbids embedding are refused."""
+
+    family: str
+    """Defaults to the family the font file names."""
+    weight: float
+    """1 to 1000."""
+    style: FontStyle
+
+
+class HtmlCheckOptions(TypedDict, total=False):
+    """Attachments, print profile and fonts for HTML, as ``check_html`` sends them."""
 
     stylesheets: Sequence[str]
     images: Mapping[str, Binary]
+    """Resource names mapped to PNG or JPEG bytes. No URL is fetched."""
     omitImages: Sequence[str]
-    profile: Literal["standard", "pdf-ua-1"]
+    profile: Literal["standard", "pdf-ua-1", "pdf-a-2b"]
+    conformance: Conformance | Sequence[Conformance]
+    created: str
+    """When the document was made, ISO 8601; needed for PDF/A-2b."""
+    lang: str
+    """The document's language when the HTML has no ``lang`` attribute."""
     fontFamily: str
+    """The default family when the CSS names none."""
+    fonts: Sequence[FontFace]
+    """Faces the CSS may name besides the embedded and installed ones; at most 32."""
+
+
+class HtmlOptions(HtmlCheckOptions, total=False):
+    """Attachments, print profile, fonts and engine for printing HTML with ``html``."""
+
+    engine: Literal["native", "reference"]
+    """``native`` (the default) compiles the HTML for the document engine; ``reference`` uses the
+    server's optional WeasyPrint service."""
 
 
 T = TypeVar("T")
@@ -108,6 +141,16 @@ class DiagnosticCode(StrEnum):
     """A heading sits at the bottom of a page, apart from its content."""
     LOW_RESOLUTION_IMAGE = "low_resolution_image"
     """An image is drawn larger than its pixels allow."""
+    FONT_SUBSTITUTED = "font_substituted"
+    """The font family lacks the weight or style asked for, or a family is not available."""
+    INVALID_REQUEST = "invalid_request"
+    """An HTML request field is unknown or malformed."""
+    IGNORED_CSS = "ignored_css"
+    """CSS the print profile cannot honour; it is left out."""
+    IGNORED_HTML = "ignored_html"
+    """HTML that is not rendered, such as scripts."""
+    MISSING_RESOURCE = "missing_resource"
+    """An image, style sheet or font file that is not attached."""
 
 
 @dataclass(frozen=True)
@@ -161,6 +204,23 @@ class CheckedPage:
 
 
 @dataclass(frozen=True)
+class Anchor:
+    """Where a node with an ``id`` was placed: the page it first appears on and its box there."""
+
+    id: str
+    page: int
+    """From 1."""
+    x: float
+    """Points from the page's left edge."""
+    y: float
+    """Points from the page's top edge."""
+    width: float
+    """Points."""
+    height: float
+    """Points."""
+
+
+@dataclass(frozen=True)
 class Check:
     """The answer of ``check``: what is wrong with a document's layout."""
 
@@ -173,6 +233,8 @@ class Check:
     """At most 50."""
     dropped: int = 0
     """Problems found beyond the 50 listed."""
+    anchors: list[Anchor] = field(default_factory=list)
+    """Where each node with an ``id`` was placed; empty when no node has one."""
 
     @property
     def errors(self) -> list[Diagnostic]:
@@ -219,29 +281,29 @@ class _Operations:
         )
 
     @staticmethod
-    def generate(document: Document) -> _Call[bytes]:
-        body = {"version": API_VERSION, "layout": document}
+    def generate(document: Document, fonts: Sequence[FontFace] | None) -> _Call[bytes]:
+        body = _layout_body(document, fonts)
         return _Call("POST", "/v1/generate", body, _bytes)
 
     @staticmethod
     def html(html: str, settings: HtmlOptions | None) -> _Call[bytes]:
-        body: dict[str, Any] = dict(settings or {})
-        if settings is not None and "images" in settings:
-            body["images"] = {
-                url: encode_binary(value) for url, value in settings["images"].items()
-            }
-        body.update(version=API_VERSION, html=html)
-        return _Call("POST", "/v1/html", body, _bytes)
+        return _Call("POST", "/v1/html", _html_body(html, settings), _bytes)
 
     @staticmethod
-    def preview(document: Document, options: Options | None) -> _Call[Preview]:
-        body = {"version": API_VERSION, "layout": document, "options": dict(options or {})}
+    def preview(
+        document: Document, options: Options | None, fonts: Sequence[FontFace] | None
+    ) -> _Call[Preview]:
+        body = _layout_body(document, fonts)
+        body["options"] = dict(options or {})
         return _Call("POST", "/v1/preview", body, _preview)
 
     @staticmethod
-    def check(document: Any) -> _Call[Check]:
-        body = {"version": API_VERSION, "layout": document}
-        return _Call("POST", "/v1/check", body, _check)
+    def check(document: Any, fonts: Sequence[FontFace] | None) -> _Call[Check]:
+        return _Call("POST", "/v1/check", _layout_body(document, fonts), _check)
+
+    @staticmethod
+    def check_html(html: str, settings: HtmlCheckOptions | None) -> _Call[Check]:
+        return _Call("POST", "/v1/check", _html_body(html, settings), _check)
 
     @staticmethod
     def draw(flow: Flow, append_pdfs: Sequence[Binary] | None) -> _Call[bytes]:
@@ -321,11 +383,16 @@ class Client:
         self,
         document: Document,
         *,
+        fonts: Sequence[FontFace] | None = None,
         timeout: float | None = None,
         headers: Mapping[str, str] | None = None,
     ) -> bytes:
-        """Renders a document to PDF and returns its bytes."""
-        return self._run(_Operations.generate(document), timeout, headers)
+        """Renders a document to PDF and returns its bytes.
+
+        ``fonts`` are faces the document may name in ``fontFamily``, besides the embedded and
+        installed ones.
+        """
+        return self._run(_Operations.generate(document, fonts), timeout, headers)
 
     def html(
         self,
@@ -335,7 +402,10 @@ class Client:
         timeout: float | None = None,
         headers: Mapping[str, str] | None = None,
     ) -> bytes:
-        """Prints populated HTML using the server's optional layout service."""
+        """Prints populated HTML and its print CSS with the document engine.
+
+        ``engine="reference"`` uses the server's optional WeasyPrint service instead.
+        """
         return self._run(_Operations.html(html, settings), timeout, headers)
 
     def preview(
@@ -343,16 +413,18 @@ class Client:
         document: Document,
         options: Options | None = None,
         *,
+        fonts: Sequence[FontFace] | None = None,
         timeout: float | None = None,
         headers: Mapping[str, str] | None = None,
     ) -> Preview:
         """Renders a document and returns the PDF with one PNG per page."""
-        return self._run(_Operations.preview(document, options), timeout, headers)
+        return self._run(_Operations.preview(document, options, fonts), timeout, headers)
 
     def check(
         self,
         document: Any,
         *,
+        fonts: Sequence[FontFace] | None = None,
         timeout: float | None = None,
         headers: Mapping[str, str] | None = None,
     ) -> Check:
@@ -362,7 +434,21 @@ class Client:
         cannot be rendered is a report whose ``ok`` is false, not an error, so ``document`` may be
         any JSON value, such as one written by a model.
         """
-        return self._run(_Operations.check(document), timeout, headers)
+        return self._run(_Operations.check(document, fonts), timeout, headers)
+
+    def check_html(
+        self,
+        html: str,
+        settings: HtmlCheckOptions | None = None,
+        *,
+        timeout: float | None = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> Check:
+        """Reports what is wrong with HTML printed as ``html`` would print it, without rendering.
+
+        The compiler's findings, such as ignored CSS or a missing resource, come first.
+        """
+        return self._run(_Operations.check_html(html, settings), timeout, headers)
 
     def draw(
         self,
@@ -490,11 +576,12 @@ class AsyncClient:
         self,
         document: Document,
         *,
+        fonts: Sequence[FontFace] | None = None,
         timeout: float | None = None,
         headers: Mapping[str, str] | None = None,
     ) -> bytes:
         """Renders a document to PDF and returns its bytes."""
-        return await self._run(_Operations.generate(document), timeout, headers)
+        return await self._run(_Operations.generate(document, fonts), timeout, headers)
 
     async def html(
         self,
@@ -504,7 +591,10 @@ class AsyncClient:
         timeout: float | None = None,
         headers: Mapping[str, str] | None = None,
     ) -> bytes:
-        """Prints populated HTML using the server's optional layout service."""
+        """Prints populated HTML and its print CSS with the document engine.
+
+        ``engine="reference"`` uses the server's optional WeasyPrint service instead.
+        """
         return await self._run(_Operations.html(html, settings), timeout, headers)
 
     async def preview(
@@ -512,16 +602,18 @@ class AsyncClient:
         document: Document,
         options: Options | None = None,
         *,
+        fonts: Sequence[FontFace] | None = None,
         timeout: float | None = None,
         headers: Mapping[str, str] | None = None,
     ) -> Preview:
         """Renders a document and returns the PDF with one PNG per page."""
-        return await self._run(_Operations.preview(document, options), timeout, headers)
+        return await self._run(_Operations.preview(document, options, fonts), timeout, headers)
 
     async def check(
         self,
         document: Any,
         *,
+        fonts: Sequence[FontFace] | None = None,
         timeout: float | None = None,
         headers: Mapping[str, str] | None = None,
     ) -> Check:
@@ -531,7 +623,18 @@ class AsyncClient:
         cannot be rendered is a report whose ``ok`` is false, not an error, so ``document`` may be
         any JSON value, such as one written by a model.
         """
-        return await self._run(_Operations.check(document), timeout, headers)
+        return await self._run(_Operations.check(document, fonts), timeout, headers)
+
+    async def check_html(
+        self,
+        html: str,
+        settings: HtmlCheckOptions | None = None,
+        *,
+        timeout: float | None = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> Check:
+        """Reports what is wrong with HTML printed as ``html`` would print it, without rendering."""
+        return await self._run(_Operations.check_html(html, settings), timeout, headers)
 
     async def draw(
         self,
@@ -623,6 +726,30 @@ def rfc3339(moment: datetime) -> str:
     )
 
 
+def _layout_body(document: Any, fonts: Sequence[FontFace] | None) -> dict[str, Any]:
+    body: dict[str, Any] = {"version": API_VERSION, "layout": document}
+    if fonts is not None:
+        body["fonts"] = _encode_fonts(fonts)
+    return body
+
+
+def _html_body(html: str, settings: HtmlCheckOptions | None) -> dict[str, Any]:
+    body: dict[str, Any] = dict(settings or {})
+    if settings is not None and "images" in settings:
+        body["images"] = {url: encode_binary(value) for url, value in settings["images"].items()}
+    if settings is not None and "fonts" in settings:
+        body["fonts"] = _encode_fonts(settings["fonts"])
+    if settings is not None and "conformance" in settings:
+        conformance = settings["conformance"]
+        body["conformance"] = conformance if isinstance(conformance, str) else list(conformance)
+    body.update(version=API_VERSION, html=html)
+    return body
+
+
+def _encode_fonts(fonts: Sequence[FontFace]) -> list[dict[str, Any]]:
+    return [{**font, "src": encode_binary(font["src"])} for font in fonts]
+
+
 def _bytes(response: Response) -> bytes:
     return response.body
 
@@ -657,12 +784,29 @@ def _check(response: Response) -> Check:
     if not isinstance(ok, bool) or not isinstance(pages, list) or not isinstance(diagnostics, list):
         raise PressjetError("the answer is not a layout report")
     dropped = value.get("dropped", 0)
+    anchors = value.get("anchors", [])
+    if not isinstance(anchors, list):
+        raise PressjetError("the layout report's anchors is not a list")
     return Check(
         ok=ok,
         page_count=_int(value, "pageCount"),
         pages=[_checked_page(item) for item in pages],
         diagnostics=[_diagnostic(item) for item in diagnostics],
         dropped=dropped if isinstance(dropped, int) and not isinstance(dropped, bool) else 0,
+        anchors=[_anchor(item) for item in anchors],
+    )
+
+
+def _anchor(item: Any) -> Anchor:
+    if not isinstance(item, dict) or not isinstance(item.get("id"), str):
+        raise PressjetError("an anchor is not an object with an id")
+    return Anchor(
+        id=item["id"],
+        page=_int(item, "page"),
+        x=_number(item, "x"),
+        y=_number(item, "y"),
+        width=_number(item, "width"),
+        height=_number(item, "height"),
     )
 
 

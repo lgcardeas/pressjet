@@ -120,24 +120,70 @@ Children that are `null`, `undefined` or booleans are dropped and nested arrays 
 `image({ src })` accepts bytes (`Uint8Array` or `ArrayBuffer`), base64 or a `data:` URL.
 
 The `Style` type lists every style property and its allowed values, so your editor completes and
-checks them.
+checks them. `fontFamily` takes a family or a CSS-style list such as `"Brand, Archivo, sans-serif"`,
+where the first available wins. A page `size` is `LETTER`, `A4`, `LEGAL` or `A5`, optionally
+followed by `landscape` or `portrait`, or a width and a height such as `"210mm 297mm"`.
+
+Besides `style`, `fixed`, `wrap` and `break`, views, text and images take:
+
+| Property       | On                  | Meaning                                                                                            |
+| -------------- | ------------------- | -------------------------------------------------------------------------------------------------- |
+| `keepTogether` | views, text         | Keep the node on one page when it fits; taller nodes still break.                                  |
+| `keepWithNext` | views, text, images | No page break between this node and the next one.                                                  |
+| `role`         | views, text, images | The node's place in a tagged (PDF/UA) document, such as `heading`; `artifact` leaves it out.       |
+| `level`        | views, text         | A heading's level, 1 to 6.                                                                         |
+| `alt`          | views, text, images | Alternative text of an image or figure.                                                            |
+| `id`           | views, text, images | A unique name. The PDF carries it as a named destination, and `check` reports where it was placed. |
+
+`document()` also takes `lang` (such as `"en"`, needed for PDF/UA-1), `created` (a `Date`, sent as
+RFC 3339 in UTC, or an ISO 8601 string; needed for PDF/A-2b) and `conformance` (`"pdf-a-2b"`,
+`"pdf-ua-1"` or both in an array).
+
+```ts
+const lease = document(
+  { title: "Pet Addendum", lang: "en", created: new Date(), conformance: ["pdf-a-2b", "pdf-ua-1"] },
+  page(
+    { size: "LETTER", style: { display: "block", orphans: 3, widows: 3 } },
+    text({ role: "heading", level: 1, keepWithNext: true }, "Pet Addendum"),
+    view({ id: "signatures", keepTogether: true }, text({}, "Tenant signature")),
+  ),
+);
+```
+
+### Fonts
+
+`generate`, `preview` and `check` take `fonts` in their last argument: TrueType or OpenType files the
+document may name in `fontFamily`, besides the built-in and installed ones (up to 32).
+
+```ts
+const brand = await readFile("Brand-Bold.ttf");
+const pdf = await pressjet.generate(lease, {
+  fonts: [{ family: "Brand", weight: 700, src: brand }], // src: bytes, base64 or a data: URL
+});
+```
+
+`family` defaults to the family the file names; `weight` (1 to 1000) and `style` (`normal`, `italic`
+or `oblique`) say which face the file is.
 
 ## Operations
 
-| Method                                     | Returns                                                                                                                                   |
-| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `generate(document)`                       | PDF bytes (`Uint8Array`)                                                                                                                  |
-| `preview(document, rasterOptions?)`        | `{ pdf, totalPages, pages: [{ pageNumber, width, height, png }] }`                                                                        |
-| `check(document)`                          | The layout report: `{ ok, pageCount, pages, diagnostics: [{ code, severity, pointer, page?, message, fix, … }], dropped }`                |
-| `draw(flow, appendPdfs?)`                  | PDF bytes of a [flow](https://github.com/tonysantana1492/pressjet/blob/main/spec/flow.schema.json), followed by the pages of `appendPdfs` |
-| `merge(pdfs)`                              | One PDF with the pages of every input, in order                                                                                           |
-| `rasterize(bytes, rasterOptions?)`         | `{ totalPages, pages }` as in `preview`                                                                                                   |
-| `sign(pdf, { name, reason, signingTime })` | The signed PDF (PAdES B-B). `signingTime` is a `Date` or an RFC 3339 string                                                               |
-| `info()`                                   | The server's operations, fonts, page sizes and limits                                                                                     |
-| `health()`                                 | `{ status, version }`                                                                                                                     |
+| Method                                          | Returns                                                                                                                                   |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `generate(document, { fonts }?)`                | PDF bytes (`Uint8Array`)                                                                                                                  |
+| `html(html, settings?)`                         | PDF bytes of populated HTML and its print CSS                                                                                             |
+| `preview(document, rasterOptions?, { fonts }?)` | `{ pdf, totalPages, pages: [{ pageNumber, width, height, png }] }`                                                                        |
+| `check(document, { fonts }?)`                   | The layout report: `{ ok, pageCount, pages, diagnostics: [{ code, severity, pointer, page?, message, fix, … }], dropped, anchors? }`      |
+| `checkHtml(html, settings?)`                    | The layout report of HTML printed as by `html`                                                                                            |
+| `draw(flow, appendPdfs?)`                       | PDF bytes of a [flow](https://github.com/tonysantana1492/pressjet/blob/main/spec/flow.schema.json), followed by the pages of `appendPdfs` |
+| `merge(pdfs)`                                   | One PDF with the pages of every input, in order                                                                                           |
+| `rasterize(bytes, rasterOptions?)`              | `{ totalPages, pages }` as in `preview`                                                                                                   |
+| `sign(pdf, { name, reason, signingTime })`      | The signed PDF (PAdES B-B). `signingTime` is a `Date` or an RFC 3339 string                                                               |
+| `info()`                                        | The server's operations, fonts, page sizes and limits                                                                                     |
+| `health()`                                      | `{ status, version }`                                                                                                                     |
 
 Binary inputs accept `Uint8Array`, `ArrayBuffer`, or a string that is already base64 or a `data:`
-URL. Every method takes a last, optional argument `{ timeoutMs, headers, signal }` for that call.
+URL. Every method takes a last, optional argument `{ timeoutMs, headers, signal }` for that call;
+for `generate`, `preview` and `check` it also takes `fonts`.
 
 ## JSX
 
@@ -206,6 +252,7 @@ const urls = pages.map((page) => URL.createObjectURL(new Blob([page.png], { type
 ```
 
 A request from an origin the key does not list is refused with `origin_not_allowed`.
+Browsers do not let scripts set `User-Agent`, so the SDK only sends it outside browsers.
 
 ## Checking a layout
 
@@ -215,7 +262,7 @@ a JSON Pointer and a fix ([the codes](https://github.com/tonysantana1492/pressje
 A document that cannot be rendered is a report with `ok: false`, not an error, so it can be any
 JSON value, such as one a model wrote.
 
-````ts
+```ts
 import { DiagnosticCode } from "pressjet";
 
 const report = await pressjet.check(documentNode);
@@ -223,8 +270,22 @@ for (const problem of report.diagnostics) {
   console.log(`${problem.severity} ${problem.code} at ${problem.pointer}: ${problem.fix}`);
 }
 const boxes = report.diagnostics.filter((problem) => problem.code === DiagnosticCode.MissingGlyph);
-``` Browsers do
-not let scripts set `User-Agent`, so the SDK only sends it outside browsers.
+```
+
+When nodes have an `id`, `report.anchors` lists where each was placed:
+`{ id, page, x, y, width, height }`, with the page from 1 and the box in points from the page's top
+left corner.
+
+`checkHtml(html, settings)` takes the same settings as `html` except `engine` and answers the same
+report. The HTML compiler's findings come first: `ignored_css` for CSS the print profile cannot
+honour, `ignored_html` for HTML that is not rendered such as scripts, `missing_resource` for an
+image, style sheet or font file that is not attached, `font_substituted` when a family or the
+weight or style asked for is not available, and `invalid_request` for an unknown or malformed
+field.
+
+```ts
+const report = await pressjet.checkHtml(leaseHtml, { stylesheets: [printCss], images: { logo } });
+```
 
 ## Errors
 
@@ -245,7 +306,7 @@ try {
     // The server could not be reached; error.cause holds the underlying failure.
   }
 }
-````
+```
 
 - `PressjetError` covers every non-2xx answer. Its message reads
   `"<title>: <detail> (<code>, request <requestId>)"`. `ErrorCode` lists every code the server
@@ -306,4 +367,20 @@ Apache-2.0
 
 ## HTML invoices
 
-With HTML enabled on the server, `await client.html("<p>Invoice 42</p>")` returns PDF bytes. Pass print stylesheets, image attachments and the optional PDF/UA-1 profile in the HTML settings. [Deployment and limits](../../docs/self-hosting.md#print-existing-html-invoices)
+`await client.html("<p>Invoice 42</p>")` returns PDF bytes. The server compiles the HTML and its
+print CSS into a document and renders it with the same engine as `generate`. The settings are:
+
+| Setting       | Meaning                                                                                          |
+| ------------- | ------------------------------------------------------------------------------------------------ |
+| `stylesheets` | Print style sheets as CSS text, up to 8.                                                         |
+| `images`      | Resource names mapped to PNG or JPEG bytes, base64 or `data:` URLs, up to 16. No URL is fetched. |
+| `omitImages`  | Image names left out on purpose.                                                                 |
+| `profile`     | `standard` (the default), `pdf-ua-1` or `pdf-a-2b`.                                              |
+| `conformance` | `"pdf-a-2b"`, `"pdf-ua-1"` or both in an array.                                                  |
+| `created`     | When the document was made, a `Date` (sent as RFC 3339 in UTC) or a string; needed for PDF/A-2b. |
+| `lang`        | The document's language when the HTML has no `lang` attribute.                                   |
+| `fontFamily`  | The default family when the CSS names none.                                                      |
+| `fonts`       | Font files the CSS may name, as for `generate`.                                                  |
+| `engine`      | `native` (the default), or `reference` for the server's optional WeasyPrint service.             |
+
+[Deployment and limits](../../docs/self-hosting.md#print-existing-html)

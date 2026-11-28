@@ -22,6 +22,7 @@ export {
   type PageNumberOptions,
   type PageOptions,
   type TextChild,
+  type TextOptions,
   type ViewOptions,
 } from "./builders.js";
 export {
@@ -32,6 +33,7 @@ export {
   Pressjet,
   type DocumentInput,
   type PressjetOptions,
+  type RenderOptions,
 } from "./client.js";
 export {
   Document,

@@ -107,6 +107,35 @@ PROPERTIES = {
 }
 
 
+# Policy refusals (an element, property or value outside the profile) are collected so a
+# document is answered with all of them at once; budget refusals stop at the first.
+_collected = None
+
+
+class collecting:
+    """Collects the policy refusals raised inside the block and raises them together."""
+
+    def __enter__(self):
+        global _collected
+        self.previous, _collected = _collected, []
+        return self
+
+    def __exit__(self, kind, value, traceback):
+        global _collected
+        found, _collected = _collected, self.previous
+        if kind is None and found:
+            unique = list(dict.fromkeys(found))
+            raise ProfileError("; ".join(unique[:20]) + (f"; and {len(unique) - 20} more" if len(unique) > 20 else ""))
+        return False
+
+
+def refuse(message):
+    """Refuses a policy violation: collected inside `collecting`, raised outside it."""
+    if _collected is None:
+        raise ProfileError(message)
+    _collected.append(message)
+
+
 class Assets(URLFetcher):
     def __init__(self, images, omissions, pixel_limit=4_000_000):
         super().__init__()
@@ -165,7 +194,8 @@ def check_css(source, warnings, declarations=False):
                 "top-left",
                 "top-right",
             }:
-                raise ProfileError(f"{location}: unsupported at-rule")
+                refuse(f"{location}: unsupported at-rule")
+                continue
             if rule.type in {"at-rule", "qualified-rule"} and rule.content is not None:
                 inspect(
                     tinycss2.parse_blocks_contents(
@@ -175,7 +205,10 @@ def check_css(source, warnings, declarations=False):
                 )
                 continue
             if rule.type != "declaration" or rule.lower_name not in PROPERTIES:
-                raise ProfileError(f"{location}: unsupported CSS property or syntax")
+                name = getattr(rule, "lower_name", "")
+                shown = name if name.isascii() and len(name) <= 32 and name.replace("-", "").isalnum() else ""
+                refuse(f"{location}: unsupported CSS property {shown}".rstrip() if shown else f"{location}: unsupported CSS syntax")
+                continue
             if rule.lower_name == "box-shadow":
                 warnings.add("Decorative box shadows are omitted.")
             value = tinycss2.serialize(rule.value).strip().lower()
@@ -184,9 +217,9 @@ def check_css(source, warnings, declarations=False):
                 and value not in {"static", "relative"}
                 and not value.startswith("running(")
             ):
-                raise ProfileError(f"{location}: unsupported position")
+                refuse(f"{location}: unsupported position")
             if rule.lower_name == "text-align" and value == "justify":
-                raise ProfileError(f"{location}: justified text is unsupported")
+                refuse(f"{location}: justified text is unsupported")
             for v in rule.value:
                 if v.type not in {
                     "string",
@@ -199,7 +232,7 @@ def check_css(source, warnings, declarations=False):
                     "percentage",
                     "function",
                 }:
-                    raise ProfileError(f"{location}: unsupported CSS value")
+                    refuse(f"{location}: unsupported CSS value")
                 if v.type == "function" and (
                     v.lower_name not in {"rgb", "rgba", "counter", "element", "running"}
                     or any(
@@ -207,7 +240,7 @@ def check_css(source, warnings, declarations=False):
                         for a in v.arguments
                     )
                 ):
-                    raise ProfileError(f"{location}: unsupported CSS function")
+                    refuse(f"{location}: unsupported CSS function")
                 if v.type in {"dimension", "number", "percentage"} and not -4096 <= v.value <= 4096:
                     raise ProfileError(f"{location}: numeric CSS limit exceeded")
 
@@ -222,7 +255,7 @@ def inspect_tree(root, assets, warnings, cell_limit=1024):
         if depth > 32:
             raise ProfileError("HTML nesting exceeds 32 levels")
         if e.tag not in TAGS:
-            raise ProfileError(
+            refuse(
                 "unsupported HTML element"
                 + (f" <{e.tag}>" if e.tag.isascii() and e.tag.isalnum() and len(e.tag) < 24 else "")
             )
@@ -235,7 +268,7 @@ def inspect_tree(root, assets, warnings, cell_limit=1024):
             "table": {"cellpadding", "cellspacing"},
         }.get(e.tag, set())
         if set(e.attrib) - attrs:
-            raise ProfileError(f"unsupported attribute on <{e.tag}>")
+            refuse(f"unsupported attribute on <{e.tag}>")
         if e.tag in {"td", "th"}:
             spans = [e.get(k, "1") for k in ("rowspan", "colspan")]
             if any(

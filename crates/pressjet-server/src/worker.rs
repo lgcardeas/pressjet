@@ -3,7 +3,8 @@
 
 use std::io::{self, BufReader, BufWriter};
 
-use pressjet_engine::{Error, ErrorKind, run as render};
+use pressjet_engine::{Error, ErrorKind, Limits, Operation, Signer, run as render};
+use serde_json::Value;
 
 use crate::protocol::{read_job, write_result};
 
@@ -20,6 +21,96 @@ fn limit_memory(megabytes: usize) -> io::Result<()> {
     Ok(())
 }
 
+/// Runs one job. HTML is compiled into a native document first, and a check of HTML reports
+/// what the compiler noticed with the layout report.
+pub fn run_job(
+    operation: Operation,
+    body: &[u8],
+    limits: &Limits,
+    signer: Option<&Signer>,
+) -> Result<Vec<u8>, Error> {
+    let html = matches!(operation, Operation::Html | Operation::Check)
+        && serde_json::from_slice::<Value>(body).is_ok_and(|request| request.get("html").is_some());
+
+    if !html {
+        return render(operation, body, limits, signer);
+    }
+
+    let request: Value = serde_json::from_slice(body)
+        .map_err(|_| refusal(ErrorKind::Request, "The request body is not valid JSON"))?;
+    let fields = request
+        .as_object()
+        .ok_or_else(|| refusal(ErrorKind::Request, "The request body must be an object"))?;
+
+    if fields.get("version").and_then(Value::as_f64) != Some(1.0) {
+        return Err(refusal(
+            ErrorKind::Request,
+            "Unsupported protocol version: send \"version\": 1",
+        ));
+    }
+
+    let compiled = pressjet_html::compile(fields, &pressjet_engine::font_families());
+
+    match (operation, compiled) {
+        (Operation::Check, compiled) => {
+            let (body, found) = match compiled {
+                Ok(compiled) => (Some(compiled.body), compiled.diagnostics.to_json()),
+                Err(diagnostics) => (None, diagnostics.to_json()),
+            };
+            let mut report: Value = match &body {
+                Some(body) => serde_json::from_slice(&render(
+                    Operation::Check,
+                    body.to_string().as_bytes(),
+                    limits,
+                    None,
+                )?)
+                .map_err(|_| refusal(ErrorKind::Document, "The report could not be written"))?,
+                None => {
+                    serde_json::json!({ "ok": false, "pageCount": 0, "pages": [], "diagnostics": [] })
+                }
+            };
+
+            if found.iter().any(|entry| entry["severity"] == "error") {
+                report["ok"] = Value::Bool(false);
+            }
+
+            if let Some(diagnostics) = report["diagnostics"].as_array_mut() {
+                diagnostics.splice(0..0, found);
+            }
+
+            Ok(report.to_string().into_bytes())
+        }
+        (_, Ok(compiled)) => {
+            render(Operation::Generate, compiled.body.to_string().as_bytes(), limits, None)
+        }
+        (_, Err(diagnostics)) => {
+            // The reason names only diagnostic codes: messages can name the caller's resources.
+            let mut codes: Vec<&str> = diagnostics.list.iter().map(|entry| entry.code).collect();
+
+            codes.sort_unstable();
+            codes.dedup();
+
+            let kind = if codes.contains(&"invalid_request") {
+                ErrorKind::Request
+            } else {
+                ErrorKind::Document
+            };
+
+            Err(refusal(
+                kind,
+                &format!(
+                    "The HTML cannot be rendered ({}); POST it to /v1/check for the details",
+                    codes.join(", ")
+                ),
+            ))
+        }
+    }
+}
+
+fn refusal(kind: ErrorKind, message: &str) -> Error {
+    Error { kind, message: message.to_owned() }
+}
+
 pub fn run(heap_mb: Option<usize>) -> io::Result<()> {
     if let Some(megabytes) = heap_mb {
         limit_memory(megabytes)?;
@@ -32,7 +123,7 @@ pub fn run(heap_mb: Option<usize>) -> io::Result<()> {
         let limit = job.limits.maximum_response_bytes;
 
         let result =
-            render(job.operation, &job.body, &job.limits, job.signer.as_ref()).and_then(|bytes| {
+            run_job(job.operation, &job.body, &job.limits, job.signer.as_ref()).and_then(|bytes| {
                 if bytes.len() > limit {
                     Err(Error {
                         kind: ErrorKind::Limit,

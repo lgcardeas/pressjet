@@ -8,6 +8,8 @@ yourself as one small container, and call it from any language.
 
 **17 pages in 39.91 ms.** On a 500-item invoice, Pressjet served native JSON in 89.8–98.2% less time than Gotenberg, Browserless, react-pdf and WeasyPrint. Pressjet served the HTML version in 236.93 ms. These are median HTTP times from 21 warm sequential requests per configuration on one logical CPU. [Compare timings, CPU and memory](https://tonysantana1492.github.io/pressjet/#benchmarks) · [Method and data](#benchmarks)
 
+**20 pages in 25.2 ms over HTTP.** On the operations report with tables, embedded charts and text, median response time was 25.2 ms from Pressjet JSON and 291.6 ms from Gotenberg HTML. At 200 pages the medians were 243.5 ms and 968.3 ms. [Report downloads](https://tonysantana1492.github.io/pressjet/?pages=200#native-benchmark) · [Separate benchmark and raw data](bench/operations-report)
+
 ## Why Pressjet
 
 - **Fast at every length.** About 2 ms of CPU per page, whether the document has 1 page or

@@ -19,37 +19,37 @@
       property="og:url"
       content="https://tonysantana1492.github.io/pressjet/"
     />
-    <meta property="og:title" content="Pressjet · 200 pages in 40.1 ms" />
+    <meta property="og:title" content="Pressjet · 20 pages in 25.2 ms" />
     <meta
       property="og:description"
-      content="Median local render for 200 dispatch slips. Generate PDFs from JSON or HTML with Pressjet, explore the benchmarks and download the beta."
+      content="Render a 20-page report with tables, charts and text in a median of 25.2 ms over HTTP. Compare Pressjet with Gotenberg and download the sample report."
     />
     <meta property="og:site_name" content="Pressjet" />
     <meta property="og:locale" content="en_US" />
     <meta
       property="og:image"
-      content="https://tonysantana1492.github.io/pressjet/assets/pressjet-social-200-pages.jpg"
+      content="https://tonysantana1492.github.io/pressjet/assets/pressjet-social-operations-report.jpg"
     />
     <meta property="og:image:type" content="image/jpeg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta
       property="og:image:alt"
-      content="Pressjet homepage with a folded orange P and a 40.1 ms median local render for 200 dispatch slips."
+      content="Pressjet homepage showing the folded P and a 25.2 ms median HTTP time for a 20-page operations report."
     />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Pressjet · 200 pages in 40.1 ms" />
+    <meta name="twitter:title" content="Pressjet · 20 pages in 25.2 ms" />
     <meta
       name="twitter:description"
-      content="Median local render for 200 dispatch slips. Generate PDFs from JSON or HTML with Pressjet, explore the benchmarks and download the beta."
+      content="Render a 20-page report with tables, charts and text in a median of 25.2 ms over HTTP. Compare Pressjet with Gotenberg and download the sample report."
     />
     <meta
       name="twitter:image"
-      content="https://tonysantana1492.github.io/pressjet/assets/pressjet-social-200-pages.jpg"
+      content="https://tonysantana1492.github.io/pressjet/assets/pressjet-social-operations-report.jpg"
     />
     <meta
       name="twitter:image:alt"
-      content="Pressjet homepage with a folded orange P and a 40.1 ms median local render for 200 dispatch slips."
+      content="Pressjet homepage showing the folded P and a 25.2 ms median HTTP time for a 20-page operations report."
     />
     <script type="application/ld+json">
       {
@@ -121,24 +121,22 @@
             <span class="square"></span> Self-hosted PDF service · Beta 1
           </div>
           <h1>
-            200 pages.<br /><em>40.1 ms<span class="period">.</span></em>
+            20 pages.<br /><em>25.2 ms<span class="period">.</span></em>
           </h1>
 
           <p class="intro">
-            Median local render for <strong>200 dispatch slips</strong> from
-            native JSON, with 11.0 MiB peak memory. Pressjet also serves HTML
-            and JSON PDFs over a self-hosted HTTP API.
+            Median HTTP time for a report with tables, charts and text, rendered
+            using Pressjet's native JSON API. The same report took
+            <strong>291.6 ms with Gotenberg HTML</strong>.
           </p>
           <div class="scale-links" aria-label="Large document samples">
-            <a href="assets/samples/dispatch-100.pdf" download
-              >100-page PDF ↓</a
+            <a href="assets/samples/operations-register-100.pdf" download
+              >100-page report ↓</a
             >
-            <a href="assets/samples/dispatch-200.pdf" download
-              >200-page PDF ↓</a
+            <a href="assets/samples/operations-register-200.pdf" download
+              >200-page report ↓</a
             >
-            <a href="?pages=200#native-benchmark"
-              >Explore the local benchmark ↘</a
-            >
+            <a href="?pages=200#report-pages">See inside the PDF ↘</a>
           </div>
           <div class="cta">
             <a class="btn" href="#benchmarks"
@@ -520,8 +518,8 @@ docker run --rm -p 127.0.0.1:8080:8080 \
           <h2>One invoice, two inputs.</h2>
           <p>
             Switch between the native document tree and the HTML source for
-            Invoice 1042. Each preview comes from an actual response from the
-            corresponding endpoint.
+            Invoice 1042, with eight line items, a purchase order, discount, tax
+            and a deposit. Each preview is rendered by its own endpoint.
           </p>
         </div>
         <div class="formatgrid">
@@ -555,7 +553,14 @@ docker run --rm -p 127.0.0.1:8080:8080 \
               ><span class="micro">A4 · 1 page</span>
             </div>
             <div class="outpaper">
-              <img id="proof" alt="First page of the selected invoice" />
+              <a
+                id="open-proof"
+                target="_blank"
+                rel="noopener"
+                aria-label="Open full-size invoice preview"
+              >
+                <img id="proof" alt="First page of the selected invoice" />
+              </a>
             </div>
             <div class="sourcefoot">
               <button id="examplePDF" class="btn">Download invoice ↓</button
@@ -674,8 +679,12 @@ docker run --rm -p 127.0.0.1:8080:8080 \
             </p>
             <details id="edit">
               <summary>Edit application data and render locally</summary>
-              <label for="live-data">Template data (JSON)</label
-              ><textarea id="live-data" maxlength="64000"></textarea
+              <label for="live-data">Application data (JSON)</label>
+              <p class="small" id="invoice-data-note" hidden>
+                Enter prices, discounts and deposits in cents. Set the tax rate
+                in basis points.
+              </p>
+              <textarea id="live-data" maxlength="64000"></textarea
               ><button type="button" class="btn alt" id="render-live">
                 Render PDF in browser ↓
               </button>
@@ -697,6 +706,11 @@ docker run --rm -p 127.0.0.1:8080:8080 \
           <div class="preview">
             <span class="micro" id="previewLabel">Native PDF / A4</span>
             <div id="sheet" class="sheet"></div>
+            <div
+              id="preview-pages"
+              class="preview-pages"
+              aria-label="Sample PDF pages"
+            ></div>
           </div>
         </div>
       </section>
@@ -737,15 +751,17 @@ docker run --rm -p 127.0.0.1:8080:8080 \
           </article>
           <article class="panel" id="native-benchmark">
             <div class="row">
-              <h3>Native renderer</h3>
+              <h3>Operations report</h3>
               <label class="sr" for="metric">Measurement</label
               ><select id="metric">
-                <option value="mib">Peak memory</option>
                 <option value="ms">Elapsed time</option>
+                <option value="mib">Peak memory</option>
               </select>
             </div>
-            <p class="vbig" id="reading"></p>
-            <p class="small" id="renderLabel"></p>
+            <p class="vbig" id="reading">882.2 ms</p>
+            <p class="small" id="renderLabel">
+              Median wall time · 200 physical pages
+            </p>
             <svg
               id="trace"
               class="benchsvg"
@@ -772,26 +788,69 @@ docker run --rm -p 127.0.0.1:8080:8080 \
             </button>
             <p class="small" id="run-result" role="status"></p>
             <p class="small workload-note">
-              A denser 200-page ledger with 2,400 line items took a median of
-              268.81 ms to render across 18 runs in the separate SDK benchmark.
-              <a href="assets/samples/ledger-200.pdf" download
-                >Download the ledger PDF ↓</a
+              Each page has written notes, a table with 8–10 records and an
+              embedded PNG chart. Download the entire
+              <a href="assets/samples/operations-register-200.pdf" download
+                >200-page report ↓</a
+              >
+            </p>
+            <p class="small workload-note">
+              In the HTTP trial, the 200-page report took
+              <strong>243.5 ms with Pressjet JSON</strong> and
+              <strong>968.3 ms with Gotenberg HTML</strong>. Each result is the
+              median of seven measured requests on one logical CPU. Both PDFs
+              had the same extracted text and a chart on every page.
+              <a href="assets/operations-register-http.json" download
+                >Download HTTP observations ↓</a
               >
               ·
               <a
-                href="https://github.com/tonysantana1492/pressjet/blob/main/bench/agents/tokens/results/timing.csv"
-                >View timings ↗</a
+                href="https://github.com/tonysantana1492/pressjet/tree/main/bench/operations-report"
+                >Reproduce the test ↗</a
               >
             </p>
+            <div class="report-proofs" id="report-pages">
+              <figure>
+                <a href="assets/samples/operations-page-001.jpg"
+                  ><img
+                    src="assets/samples/operations-page-001.jpg"
+                    loading="lazy"
+                    width="594"
+                    height="840"
+                    alt="Page 1 of the operations report with receiving notes, a bar chart and a striped table"
+                /></a>
+                <figcaption>Page 1 · Inbound receiving</figcaption>
+              </figure>
+              <figure>
+                <a href="assets/samples/operations-page-200.jpg"
+                  ><img
+                    src="assets/samples/operations-page-200.jpg"
+                    loading="lazy"
+                    width="594"
+                    height="840"
+                    alt="Page 200 of the operations report with inspection notes, a line chart and a striped table"
+                /></a>
+                <figcaption>Page 200 · Quality inspection</figcaption>
+              </figure>
+            </div>
             <details>
               <summary>Measurement details &amp; raw data</summary>
               <p class="note">
-                A4, one dispatch label per page. Five fresh CLI processes after
-                one warm-up per size on Linux x64, Intel i7-1265U. Peak RSS
-                comes from GNU time. Elapsed time includes process and sampler
-                startup. The points show medians across runs.
+                Pressjet 0.1.0-beta.1 CLI on Linux x64, pinned to one logical
+                CPU on an Intel Core i7-1265U. Each size had one warm-up and
+                nine measured runs with a fresh CLI process. Wall time includes
+                reading the prepared JSON and writing the PDF. Peak RSS comes
+                from GNU time (125.9 MiB median for the 200-page report). The
+                browser run uses WebAssembly.
               </p>
-              <button id="raw" class="textbtn">Download observations ↓</button>
+              <p class="note">
+                <a href="assets/samples/ledger-200.pdf" download
+                  >Separate 200-page ledger sample ↓</a
+                >
+              </p>
+              <button id="raw" class="textbtn">
+                Download CLI observations ↓
+              </button>
             </details>
           </article>
         </div>

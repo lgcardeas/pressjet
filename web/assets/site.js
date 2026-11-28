@@ -1,17 +1,19 @@
 import { updateCode } from "./code.js";
+import { prepareInvoiceData } from "./invoice-data.js";
 
 async function readAsset(name, type = "json") {
   const response = await fetch(new URL(name, import.meta.url));
   if (!response.ok) throw new Error("Could not load " + name);
   return response[type]();
 }
-const [examples, metrics, invoice, footprint, csv] = await Promise.all([
+const [examples, reportBenchmark, invoice, footprint, csv] = await Promise.all([
   readAsset("examples.json"),
-  readAsset("metrics.json"),
+  readAsset("operations-register-metrics.json"),
   readAsset("invoices.json"),
   readAsset("image-sizes.json"),
   readAsset("native-html-rows-summary.csv", "text"),
 ]);
+const metrics = reportBenchmark.measurements;
 const [header, ...records] = csv.trim().split(/\r?\n/);
 const columns = header.split(",");
 const serviceRows = records.map((line) =>
@@ -51,7 +53,7 @@ const saveJSON = (v, n) =>
   save(new Blob([JSON.stringify(v, null, 2)], { type: "application/json" }), n);
 function previewDoc(el, d) {
   el.replaceChildren();
-  el.append(make("small", "PRESSJET"), make("h3", d.title), make("p", d.intro));
+  el.append(make("h3", d.title), make("p", d.intro));
   d.sections.forEach((s) => {
     const row = make("div");
     row.append(make("h4", s.label), make("p", s.example));
@@ -62,17 +64,45 @@ function selectSample(i) {
   if (busy) return;
   active = examples[i];
   $("#brief").value = active.prompt;
-  $("#live-data").value = JSON.stringify(active.data, null, 2);
+  $("#live-data").value = JSON.stringify(active.input ?? active.data, null, 2);
   $("#sheet").className = "sheet";
-  const im = make("img");
-  im.src = active.image;
-  im.alt = active.name + " rendered by the native Pressjet engine";
-  $("#sheet").replaceChildren(im);
-  $("#previewLabel").textContent = "Native PDF / A4";
+  const images = active.images ?? [active.image];
+  const navigation = $("#preview-pages");
+  navigation.replaceChildren();
+  const showPage = (index) => {
+    const image = make("img");
+    image.src = images[index];
+    image.alt = active.name + " · Page " + (index + 1);
+    const proof = make("a");
+    proof.href = images[index];
+    proof.target = "_blank";
+    proof.rel = "noopener";
+    proof.setAttribute("aria-label", "Open full-size preview of " + image.alt);
+    proof.append(image);
+    $("#sheet").replaceChildren(proof);
+    $("#previewLabel").textContent =
+      "Native PDF / A4 · " + (index + 1) + " of " + images.length;
+    for (const [page, button] of Array.from(navigation.children).entries()) {
+      button.setAttribute("aria-pressed", String(page === index));
+    }
+  };
+  if (images.length > 1) {
+    for (const [index] of images.entries()) {
+      const button = make("button", "Page " + (index + 1));
+      button.type = "button";
+      button.className = "pill";
+      button.onclick = () => showPage(index);
+      navigation.append(button);
+    }
+  }
+  showPage(0);
   $("#pdf").textContent = "Download sample PDF ↓";
   updateCode($("#code"), JSON.stringify(active.template, null, 2), "json");
+  $("#invoice-data-note").hidden = active.kind !== "invoice";
   $("#status").textContent =
-    "Sample loaded. Try a brief such as “Make an agenda”. Local AI may download a model. Offline mode matches three sample layouts.";
+    active.kind === "invoice"
+      ? "Edit quantities, prices, tax or deposit. Pressjet recalculates the balance when you render."
+      : "Edit the sample data or draft a template with your browser's local model.";
   [...$("#samples").children].forEach((b, j) =>
     b.setAttribute("aria-pressed", String(i === j)),
   );
@@ -130,13 +160,8 @@ function compile(d) {
     "page",
     {
       size: "A4",
-      style: { padding: 46, fontFamily: "Helvetica", color: "#182b27" },
+      style: { padding: 46, fontFamily: "Helvetica", color: "#202020" },
     },
-    text("PRESSJET", {
-      fontSize: 10,
-      color: "#a32d12",
-      marginBottom: 24,
-    }),
     text(d.title, { fontSize: 30, fontWeight: "bold", marginBottom: 12 }),
     text(["field", "intro"], { fontSize: 13, marginBottom: 14 }),
   ];
@@ -148,7 +173,7 @@ function compile(d) {
       {
         style: {
           borderTopWidth: 1,
-          borderTopColor: "#a9b0a6",
+          borderTopColor: "#d0d0d0",
           paddingTop: 8,
           marginBottom: 12,
         },
@@ -168,7 +193,8 @@ const opts = {
 };
 function offlineBrief(brief) {
   const kinds = [
-    /dispatch|shipment|delivery|packing|albar[aá]n|env[ií]o/i,
+    /invoice|factura/i,
+    /dispatch|shipment|delivery slip|packing|albar[aá]n|env[ií]o/i,
     /project|brief|proyecto/i,
     /meeting|agenda|reuni[oó]n/i,
   ];
@@ -177,7 +203,7 @@ function offlineBrief(brief) {
     .filter((i) => i >= 0);
   if (found.length !== 1) {
     $("#status").textContent =
-      "Offline sample matcher: try a dispatch slip, a project brief or a meeting agenda. New layouts require a supported local model.";
+      "Offline sample matcher: try an invoice, a dispatch slip, a project brief or a meeting agenda. New layouts require a supported local model.";
     return;
   }
   busy = false;
@@ -235,8 +261,14 @@ $("#form").onsubmit = async (e) => {
     const d = JSON.parse(reply),
       modelDoc = compile(d);
     active = modelDoc;
-    $("#live-data").value = JSON.stringify(active.data, null, 2);
+    $("#live-data").value = JSON.stringify(
+      active.input ?? active.data,
+      null,
+      2,
+    );
     $("#sheet").className = "sheet custom";
+    $("#preview-pages").replaceChildren();
+    $("#invoice-data-note").hidden = true;
     previewDoc($("#sheet"), d);
     previewDoc($("#printout"), d);
     $("#previewLabel").textContent = "Browser layout preview / A4";
@@ -364,17 +396,9 @@ $("#pages").oninput = perf;
 $("#metric").onchange = perf;
 perf();
 $("#raw").onclick = () =>
-  saveJSON(
-    {
-      date: "2026-11-28",
-      host: "Linux x64, Intel Core i7-1265U",
-      renderer: "pressjet 0.1.0",
-      workload:
-        "One A4 dispatch label per page, one warm-up and five fresh CLI processes per size",
-      columns: ["elapsed_ms", "peak_rss_kib"],
-      measurements: metrics,
-    },
-    "pressjet-native-observations.json",
+  downloadFile(
+    "assets/operations-register-metrics.json",
+    "operations-register-metrics.json",
   );
 const engineNames = {
   pressjet: "Pressjet JSON",
@@ -543,13 +567,14 @@ function showFormat(f) {
   $("#endpoint").textContent = "POST " + a.path;
   $("#fmtDesc").textContent = html
     ? "Populated markup and print CSS for the isolated HTML worker."
-    : "A document contains pages. Each page holds the text, images and views to lay out.";
+    : "The invoice uses native text and views for the line-item table, billing details and totals.";
   updateCode(
     $("#sourcecode"),
     html ? a.body.html : JSON.stringify(a.body, null, 2),
     html ? "xml" : "json",
   );
   $("#proof").src = a.image;
+  $("#open-proof").href = a.image;
   $("#proof").alt =
     "Invoice 1042 rendered from " + (html ? "HTML" : "native JSON");
   $("#bytecount").textContent = pretty(a.bytes / 1024, 1) + " KiB · PDF";
@@ -563,7 +588,7 @@ $("#signed").onclick = () =>
   downloadFile(invoice.signed, "invoice-1042-test-signed.pdf");
 $("#getrequest").onclick = () =>
   saveJSON(invoice[format].body, "invoice-1042-" + format + "-request.json");
-function renderOnDevice(template, data) {
+function renderOnDevice(request) {
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL("./render-worker.js", import.meta.url), {
       type: "module",
@@ -587,15 +612,14 @@ function renderOnDevice(template, data) {
       if (result.error) reject(Error(result.error));
       else resolve(result);
     };
-    worker.postMessage({ template, data });
+    worker.postMessage(request);
   });
 }
 async function exportOnDevice(button, status, values, filename) {
   button.disabled = true;
   status.textContent = "Loading the local engine and rendering…";
   try {
-    const { template, data } = values();
-    const { pdf, elapsed } = await renderOnDevice(template, data);
+    const { pdf, elapsed } = await renderOnDevice(await values());
     save(new Blob([pdf], { type: "application/pdf" }), filename);
     status.textContent =
       "Rendered on your device in " +
@@ -613,40 +637,23 @@ $("#render-live").onclick = () =>
   exportOnDevice(
     $("#render-live"),
     $("#status"),
-    () => ({
-      template: active.template,
-      data: JSON.parse($("#live-data").value),
-    }),
+    () => {
+      const data = JSON.parse($("#live-data").value);
+      return {
+        template: active.template,
+        data: active.kind === "invoice" ? prepareInvoiceData(data) : data,
+      };
+    },
     "pressjet-export.pdf",
   );
-$("#run-size").onclick = () =>
+$("#run-size").onclick = () => {
+  const count = metrics[Number($("#pages").value)].pages;
   exportOnDevice(
     $("#run-size"),
     $("#run-result"),
-    () => {
-      const count = metrics[Number($("#pages").value)].pages;
-      return {
-        template: {
-          v: 1,
-          root: [
-            "document",
-            [
-              "each",
-              "pages",
-              [
-                "page",
-                { size: "A4", style: { padding: 32 } },
-                ["text", { style: { fontSize: 14 } }, ["field", "label"]],
-              ],
-            ],
-          ],
-        },
-        data: {
-          pages: Array.from({ length: count }, (_, i) => ({
-            label: "Dispatch slip " + String(i + 1).padStart(3, "0"),
-          })),
-        },
-      };
-    },
-    "dispatch-slips.pdf",
+    async () => ({
+      report: { pages: count, charts: await readAsset("report-charts.json") },
+    }),
+    `operations-register-${count}.pdf`,
   );
+};

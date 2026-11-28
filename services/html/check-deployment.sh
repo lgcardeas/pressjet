@@ -31,6 +31,10 @@ for attempt in $(seq 1 50); do
 done
 docker run --rm --network none --read-only --tmpfs /tmp:size=32m --entrypoint python -w /test \
     -v "$PWD/experiments/html-invoices:/test:ro" pressjet-html:check -B -m unittest
+docker run --rm --network none --read-only --tmpfs /tmp:size=32m --entrypoint python \
+    -e PYTHONPATH=/opt/html:/bench -v "$PWD/bench:/bench:ro" \
+    -v "$PWD/services/html/test_native_rows.py:/test_native_rows.py:ro" \
+    pressjet-html:check -B /test_native_rows.py
 python3 services/html/check.py "$result"
 pdffonts "$result/invoice.ua.pdf" | grep -E 'Archivo.*yes +yes +yes'
 chmod 755 "$result"

@@ -7,3 +7,9 @@
 !experiments/html-invoices/*.py
 !services/html/requirements.txt
 !services/html/accessible.py
+!services/html/native_rows.py
+!services/html/native/
+!services/html/native/Cargo.toml
+!services/html/native/Cargo.lock
+!services/html/native/src/
+!services/html/native/src/*.rs

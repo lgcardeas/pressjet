@@ -79,7 +79,7 @@ curl -s http://localhost:8080/v1/generate \
 
 ### Print an existing HTML invoice
 
-Enable the optional HTML service and call `await pressjet.html(populatedHtml)`. It supports print CSS, tables with repeated headers, attached logos, deployment-installed fonts and a PDF/UA-1 profile. The native JSON API continues to run in a single Rust container. [Deployment, supported inputs and examples](docs/self-hosting.md#print-existing-html-invoices)
+Enable the optional HTML service and call `await pressjet.html(populatedHtml)`. Repeated invoice rows can use Rust layout automatically. The service also supports print CSS, tables with repeated headers, attached logos, deployment-installed fonts and a PDF/UA-1 profile. The native JSON API continues to run in a single Rust container. [Deployment, supported inputs and examples](docs/self-hosting.md#print-existing-html-invoices)
 
 ## SDKs
 
@@ -139,24 +139,27 @@ file and a Kubernetes manifest are in [deploy/](deploy).
 
 ## Benchmarks
 
-### Native JSON, public HTML and competing renderers
+### Native JSON, HTML row layout and competing renderers
 
-The same run measured both Pressjet input formats and four competing renderers on invoices of 1, 100 and 500 items. The table shows medians for **500 items (17 pages)**, with one warm client and seven measured requests per renderer. All paths shared the same logical CPU and each had a 1 GiB memory budget. Pressjet HTML includes both its API and isolated layout worker.
+Each renderer produced a **17-page invoice with 500 line items**. The table shows median HTTP latency, CPU time and sampled peak memory from 21 warm, sequential requests, plus the observed p95 latency. All engines shared one logical CPU and each deployment had a 1 GiB budget. Pressjet HTML measurements include the API and its isolated worker.
 
-| Renderer | HTTP latency (ms) | CPU time (ms) | Peak RAM (MiB) |
-| --- | ---: | ---: | ---: |
-| Pressjet JSON | 41.61 | 37.17 | 18.21 |
-| Gotenberg | 366.09 | 346.35 | 304.84 |
-| Browserless | 671.82 | 669.27 | 499.53 |
-| Pressjet HTML | 1,948.18 | 1,917.61 | 117.58 |
-| react-pdf | 2,275.68 | 2,253.95 | 125.38 |
-| WeasyPrint | 2,313.19 | 2,222.82 | 82.46 |
+| Renderer | Median (ms) | p95 (ms) | CPU (ms) | Peak RAM (MiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Pressjet JSON | 39.91 | 65.12 | 38.34 | 18.80 |
+| Pressjet HTML | 236.93 | 349.09 | 233.40 | 81.81 |
+| Gotenberg | 390.32 | 540.57 | 388.95 | 280.92 |
+| Browserless | 690.88 | 885.59 | 681.10 | 658.44 |
+| Pressjet HTML (reference) | 2,022.92 | 2,689.90 | 1,998.05 | 117.45 |
+| react-pdf | 2,113.62 | 3,371.15 | 2,037.53 | 129.96 |
+| WeasyPrint | 2,231.05 | 2,643.47 | 2,161.69 | 84.45 |
 
-Pressjet JSON and react-pdf used structured inputs. Pressjet HTML, Gotenberg, Browserless and WeasyPrint used the same HTML and print CSS generator. All 144 PDFs, including warm-ups, passed the item, amount and total checks and had the expected page footers.
+On this Flexbox invoice the Rust row layout reduced median Pressjet HTML latency by **88.3%**. The two HTML configurations received identical source and produced **byte-identical PDFs in all 66 paired requests** across the three sizes, including warm-ups. Poppler checked every invoice item, amount, total and page footer across all seven paths.
 
-![Latency, CPU time, CPU utilization and sampled peak RAM at 1, 100 and 500 items](bench/results/both-inputs.png)
+The native JSON endpoint uses Pressjet’s document tree. The HTML endpoint automatically selects the row engine when it can verify the CSS and text geometry. Tables, PDF/UA and branded documents keep their full print path.
 
-[Raw CSV](bench/results/both-inputs.csv) · [Medians](bench/results/both-inputs-summary.csv) · [Reproduce the six-way run](bench/competitors/README.md#reproduce-the-six-way-run)
+![Median HTTP latency, CPU time, CPU utilization and peak RAM for seven rendering paths at 1, 100 and 500 invoice items](bench/results/native-html-rows.png)
+
+[Raw measurements](bench/results/native-html-rows.csv) · [Medians and p95](bench/results/native-html-rows-summary.csv) · [Reproduce this run](bench/competitors/README.md#measure-the-rust-html-row-engine) · [Earlier six-way comparison](bench/competitors/README.md#compare-native-json-and-public-html-with-the-other-renderers)
 
 ### Earlier five-renderer run
 

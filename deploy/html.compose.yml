@@ -15,6 +15,7 @@ services:
       context: ..
       dockerfile: services/html/Dockerfile
     environment:
+      PRESSJET_HTML_NATIVE_ROWS: "${PRESSJET_HTML_NATIVE_ROWS:-1}"
       PRESSJET_HTML_MAX_BYTES: ${PRESSJET_HTML_MAX_BYTES:-16384}
     network_mode: none
     restart: unless-stopped

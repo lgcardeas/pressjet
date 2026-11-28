@@ -4,7 +4,7 @@
 with flexbox; Pressjet lays it out, paginates it and writes the PDF in milliseconds. Run it
 yourself as one small container, and call it from any language.
 
-On our 500-item native invoice benchmark, Pressjet took **85 ms**, Gotenberg **520 ms**, Browserless **1.04 s**, WeasyPrint **2.33 s** and react-pdf **3.02 s**. Each renderer used its supported input format. The public HTML endpoint has separate measurements below. [Benchmarks, resource use and reproduction](#benchmarks)
+Compare Pressjet’s native JSON and public HTML endpoints with Gotenberg, Browserless, WeasyPrint and react-pdf on the same invoice workload. [Timings, CPU, RAM and reproduction](#benchmarks)
 
 ## Why Pressjet
 
@@ -138,6 +138,27 @@ including rate limits, signing certificates, metrics, scaling and the security m
 file and a Kubernetes manifest are in [deploy/](deploy).
 
 ## Benchmarks
+
+### Native JSON, public HTML and competing renderers
+
+The same run measured both Pressjet input formats and four competing renderers on invoices of 1, 100 and 500 items. The table shows medians for **500 items (17 pages)**, with one warm client and seven measured requests per renderer. All paths shared the same logical CPU and each had a 1 GiB memory budget. Pressjet HTML includes both its API and isolated layout worker.
+
+| Renderer | HTTP latency (ms) | CPU time (ms) | Peak RAM (MiB) |
+| --- | ---: | ---: | ---: |
+| Pressjet JSON | 41.61 | 37.17 | 18.21 |
+| Gotenberg | 366.09 | 346.35 | 304.84 |
+| Browserless | 671.82 | 669.27 | 499.53 |
+| Pressjet HTML | 1,948.18 | 1,917.61 | 117.58 |
+| react-pdf | 2,275.68 | 2,253.95 | 125.38 |
+| WeasyPrint | 2,313.19 | 2,222.82 | 82.46 |
+
+Pressjet JSON and react-pdf used structured inputs. Pressjet HTML, Gotenberg, Browserless and WeasyPrint used the same HTML and print CSS generator. All 144 PDFs, including warm-ups, passed the item, amount and total checks and had the expected page footers.
+
+![Latency, CPU time, CPU utilization and sampled peak RAM at 1, 100 and 500 items](bench/results/both-inputs.png)
+
+[Raw CSV](bench/results/both-inputs.csv) · [Medians](bench/results/both-inputs-summary.csv) · [Reproduce the six-way run](bench/competitors/README.md#reproduce-the-six-way-run)
+
+### Earlier five-renderer run
 
 Five renderers generated the same synthetic invoices with 1, 100 and 500 line items. The table shows the **500-item invoice (17 pages)** from the instrumented run on November 27, 2026. Each container had 1 CPU and 1 GiB of RAM. Timing started after warm-up, with one client and seven sequential requests per renderer and size.
 

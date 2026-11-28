@@ -31,9 +31,13 @@ CSS_FOOTER = """<style>@page { @bottom-left {
 
 
 def render(engine, host, port, rows, resource_sample=None):
-    if engine in ("weasyprint", "gotenberg", "browserless"):
+    if engine in ("weasyprint", "gotenberg", "browserless", "pressjet-html"):
         html = gotenberg_html(rows).replace("</head>", CSS_FOOTER + "</head>")
-        if engine == "gotenberg":
+        if engine == "pressjet-html":
+            path = "/v1/html"
+            body = json.dumps({"version": 1, "html": html}).encode()
+            headers = {"Content-Type": "application/json", "Authorization": f"Bearer {os.environ['PRESSJET_API_KEY']}"}
+        elif engine == "gotenberg":
             path = "/forms/chromium/convert/html"
             body, content_type = multipart(
                 {"index.html": html}, {"preferCssPageSize": "true", "printBackground": "true"}
@@ -85,6 +89,7 @@ def main():
     parser.add_argument("--samples", type=int, default=7)
     parser.add_argument("--save-examples", type=Path)
     parser.add_argument("--resource-csv", type=Path, help="Record per-request Linux cgroup v2 metrics")
+    parser.add_argument("--both-inputs", action="store_true", help="Also measure the public HTML endpoint and its isolated worker")
     args = parser.parse_args()
     if args.samples < 1 or min(args.rows) < 1:
         parser.error("samples and row counts must be positive")
@@ -93,7 +98,10 @@ def main():
     hosts = {}
     groups = {}
     records = []
-    for name, (container, port) in SERVICES.items():
+    services = dict(SERVICES)
+    if args.both_inputs:
+        services["pressjet-html"] = ("pj-bench-html-api", 8080)
+    for name, (container, port) in services.items():
         host = subprocess.check_output(
             ["docker", "inspect", "-f", '{{(index .NetworkSettings.Networks "pj-invoice-bench").IPAddress}}', container],
             text=True,
@@ -109,7 +117,9 @@ def main():
                 time.sleep(0.5)
         hosts[name] = (host, port)
         if args.resource_csv:
-            groups[name] = container_group(container)
+            groups[name] = [container_group(container)]
+            if name == "pressjet-html":
+                groups[name].append(container_group("pj-bench-html-worker"))
     for rows in args.rows:
         samples = {name: [] for name in hosts}
         sizes = {name: [] for name in hosts}
@@ -118,7 +128,7 @@ def main():
             names = list(hosts)
             offset = iteration % len(names)
             for name in names[offset:] + names[:offset]:
-                sample = Sample(groups[name]) if args.resource_csv and iteration else None
+                sample = Sample(*groups[name]) if args.resource_csv and iteration else None
                 pdf, ms = render(name, *hosts[name], rows, sample)
                 pages, footer = validate(pdf, rows)
                 if iteration == 0:

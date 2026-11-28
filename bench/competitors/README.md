@@ -1,5 +1,28 @@
 # Invoice rendering comparison
 
+## Compare native JSON and public HTML with the other renderers
+
+The November 28 run includes the public Pressjet endpoints `/v1/generate` and `/v1/html`, Gotenberg 9.10.3, Browserless Chromium 2.64.4, WeasyPrint 70.0 and react-pdf 4.9.2. The two Pressjet API containers used the same release binary built from commit `27b9343`. The JSON paths use the same tree generator (the react-pdf adapter builds React components). All four HTML paths use the same HTML and print CSS generator. Every request has a fresh title and the same item descriptions, amounts and total for its size.
+
+One warm client sent requests sequentially. Each invoice size had one warm-up per path and seven measured rounds in rotating order. All renderers were pinned to the same logical CPU on an Intel Core i7-1265U. Each path had a 1 GiB memory budget. The HTML API and its isolated worker split that budget equally, ran on the same CPU and had no result caching. Their CPU counters and memory readings were added at each sample. The native API ran alone with caching disabled. Peak RAM includes the idle services and charged file cache. The 5 ms sampling interval can miss short peaks.
+
+[Individual request measurements](../results/both-inputs.csv) · [Medians by size and renderer](../results/both-inputs-summary.csv) · [Chart](../results/both-inputs.png)
+
+### Reproduce the six-way run
+
+Use Linux with cgroup v2, Docker Compose 2.24.4 or newer, Python 3.10+ and Poppler. Run from the repository root. Set `BENCH_CPU` to an available logical CPU (default `0`).
+
+```bash
+export PRESSJET_API_KEY=pj_sk_local_benchmark_fixture_only
+compose=(docker compose -f bench/competitors/compose.yaml -f bench/competitors/both-inputs.yaml)
+"${compose[@]}" up --build -d
+python3 bench/compare.py --both-inputs --rows 1 100 500 --samples 7 --resource-csv samples.csv
+"${compose[@]}" down -v
+python3 -m venv /tmp/pressjet-bench-plot
+/tmp/pressjet-bench-plot/bin/pip install matplotlib==3.10.8
+/tmp/pressjet-bench-plot/bin/python bench/plot_resources.py samples.csv --summary summary.csv --chart resources.png
+```
+
 ## Results on November 27, 2026
 
 Pressjet had the lowest median HTTP latency at all three sizes. Its lead over the nearest alternative was 2.7× for a one-row invoice (react-pdf) and 8.0× for a 500-row invoice (Gotenberg). At 500 rows, react-pdf produced the smallest file.

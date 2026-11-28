@@ -1,6 +1,6 @@
 # Pressjet
 
-**Beta 1** · [Get the binary and SDKs](docs/beta.md) · [Interactive benchmarks](https://tonysantana1492.github.io/pressjet/#benchmarks) · [Product site and playground](https://tonysantana1492.github.io/pressjet/) · [Blog](https://tonysantana1492.github.io/pressjet/blog/)
+**Beta 1** · [Get the binary and SDKs](docs/beta.md) · [Interactive benchmarks](https://tonysantana1492.github.io/pressjet/#benchmarks) · [Product site and playground](https://tonysantana1492.github.io/pressjet/) · [Blog](https://tonysantana1492.github.io/pressjet/blog/) · [Sitemap](https://tonysantana1492.github.io/pressjet/sitemap.xml)
 
 **PDF generation that keeps up.** Describe a document as pages, boxes, text and images, styled
 with flexbox; Pressjet lays it out, paginates it and writes the PDF in milliseconds. Run it

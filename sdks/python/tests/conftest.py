@@ -24,6 +24,7 @@ class Reply:
     headers: dict[str, str] = field(default_factory=dict)
     delay: float = 0.0
     send_length: bool = True
+    chunk_interval: float = 0.0
 
 
 @dataclass
@@ -74,7 +75,12 @@ class FakeServer:
                     self.send_header("Content-Length", str(len(reply.body)))
                 self.end_headers()
                 with contextlib.suppress(BrokenPipeError, ConnectionResetError):
-                    self.wfile.write(reply.body)
+                    if reply.chunk_interval:
+                        for offset in range(len(reply.body)):
+                            self.wfile.write(reply.body[offset : offset + 1])
+                            time.sleep(reply.chunk_interval)
+                    else:
+                        self.wfile.write(reply.body)
 
             do_GET = _handle
             do_POST = _handle

@@ -91,6 +91,7 @@ nothing untrusted can reach; the server warns at start.
 | `PRESSJET_MAX_CONCURRENT_PER_KEY` | half of workers + queue | Requests one key may have in progress at once, so one caller cannot take every slot. |
 | `PRESSJET_MAX_CONNECTIONS` | `1024` | Open connections at once; more wait in the kernel's queue. |
 | `PRESSJET_HEADER_TIMEOUT_MS` | `10000` | Time for request headers to arrive; also closes idle keep-alive connections. |
+| `PRESSJET_WRITE_TIMEOUT_MS` | `30000` | Close a connection if a pending response write makes no progress for this long. |
 | `PRESSJET_BODY_TIMEOUT_MS` | `10000` | Time for an admitted request's body to arrive. |
 | `PRESSJET_TIMEOUT_MS` | `30000` | Deadline for rendering, including the wait in the queue. |
 | `PRESSJET_MAX_REQUEST_BYTES` | 20 MiB | Largest request body. |

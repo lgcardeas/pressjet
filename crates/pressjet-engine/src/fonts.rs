@@ -1,8 +1,7 @@
 //! The embedded fonts and how a family and weight resolve to one face.
 //!
-//! Archivo is the product face. Helvetica, Courier and Times-Roman are the names react-pdf
-//! accepts for the PDF standard fonts; they render with the metric-compatible Liberation faces,
-//! embedded in the document, and keep the line metrics react-pdf assigns to the standard fonts.
+//! The engine embeds Archivo. Helvetica, Courier and Times-Roman use embedded Liberation
+//! faces with line metrics fixed for each standard font.
 
 use std::sync::{Arc, OnceLock};
 
@@ -55,7 +54,7 @@ struct Source {
     family: Family,
     weight: f32,
     data: &'static [u8],
-    /// The ascent, descent and line gap react-pdf uses for a standard font, in thousandths.
+    /// Standard font ascent, descent and line gap, in thousandths of an em.
     standard_metrics: Option<(f32, f32)>,
 }
 
@@ -116,7 +115,7 @@ pub type FaceId = usize;
 /// The regular and bold faces the flow drawing uses.
 pub const ARCHIVO_REGULAR: FaceId = 0;
 pub const ARCHIVO_SEMIBOLD: FaceId = 1;
-/// The face that covers a character the chosen face lacks, as react-pdf's font stack does.
+/// Fallback face for characters missing from the selected face.
 pub const FALLBACK: FaceId = 2;
 
 pub struct Fonts {
@@ -176,7 +175,7 @@ impl Fonts {
         rustybuzz::shape(&self.faces[face_id].shaper, &[], buffer)
     }
 
-    /// Picks the registered weight the way react-pdf does, which follows the CSS fallback rules.
+    /// Selects a registered weight using the CSS fallback rules.
     pub fn resolve(&self, family: Family, weight: f32) -> FaceId {
         let candidates: Vec<(FaceId, f32)> = SOURCES
             .iter()

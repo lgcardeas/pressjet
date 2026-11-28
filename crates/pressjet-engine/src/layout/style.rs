@@ -1,11 +1,10 @@
-//! Style resolution: the react-pdf style vocabulary the contract accepts, turned into typed
-//! values. Units, shorthands and defaults follow `@react-pdf/stylesheet` and `@react-pdf/layout`.
+//! Resolves document styles into typed values for layout and painting.
 
 use serde_json::{Map, Value};
 
 use crate::fonts::Family;
 
-/// The font size react-pdf assumes when a style does not set one.
+/// Default font size in points.
 pub const DEFAULT_FONT_SIZE: f32 = 18.0;
 
 const POINTS_PER_INCH: f32 = 72.0;
@@ -140,7 +139,7 @@ pub struct Style {
     pub font_size: Option<f32>,
     pub font_weight: Option<f32>,
     pub letter_spacing: Option<f32>,
-    /// Already in points: react-pdf resolves a multiplier against the size set in the same style.
+    /// In points after resolving a multiplier against the font size in the same style.
     pub line_height: Option<f32>,
     pub text_align: Option<TextAlign>,
     pub opacity: Option<f32>,
@@ -340,7 +339,7 @@ fn position_keyword(text: &str) -> Option<Length> {
 
 impl Style {
     /// Resolves the style object of one node. Keys apply in the order they were written, so a
-    /// longhand after a shorthand overrides it, as in react-pdf.
+    /// longhand after a shorthand overrides it.
     pub fn resolve(
         source: Option<&Map<String, Value>>,
         container: Container,
@@ -510,7 +509,7 @@ impl Style {
         };
 
         self.flex_grow = grow;
-        // react-pdf hands Yoga `flexShrink || 1`, so a shrink of zero is not expressible.
+        // An explicit zero uses the default shrink factor of one.
         self.flex_shrink = if shrink == 0.0 { 1.0 } else { shrink };
         self.flex_basis = Some(basis);
     }

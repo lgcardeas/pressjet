@@ -17,6 +17,7 @@ from http import HTTPStatus
 from http.client import HTTPException, HTTPResponse
 from typing import Any, Optional, Union
 
+from ._deadline import DeadlineHTTPHandler, DeadlineHTTPSHandler, response_deadline
 from ._errors import (
     APIError,
     PressjetConnectionError,
@@ -81,7 +82,9 @@ class Transport:
 
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
-        self._opener = urllib.request.build_opener(_NoRedirect())
+        self._opener = urllib.request.build_opener(
+            DeadlineHTTPHandler(), DeadlineHTTPSHandler(), _NoRedirect()
+        )
 
     def send(
         self,
@@ -151,6 +154,7 @@ class Transport:
 
     def _attempt(self, request: urllib.request.Request, deadline: float) -> Response:
         remaining = max(deadline - _monotonic(), 0.001)
+        token = response_deadline.set(deadline)
         try:
             raw: Union[HTTPResponse, urllib.error.HTTPError]
             try:
@@ -177,6 +181,9 @@ class Transport:
             raise PressjetConnectionError(
                 f"connection to {request.full_url} failed: {error}"
             ) from error
+
+        finally:
+            response_deadline.reset(token)
 
     def _read(self, raw: Union[HTTPResponse, urllib.error.HTTPError], deadline: float) -> bytes:
         limit = self.settings.max_response_bytes

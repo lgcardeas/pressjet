@@ -1,6 +1,5 @@
-//! One layout pass over a page: flexbox with Taffy, configured to behave as Yoga does under
-//! react-pdf (column direction, no automatic minimum size, shrink of one, no rounding), with
-//! text and images measured by this crate.
+//! One flexbox layout pass over a page. The default direction is column, the minimum size
+//! is zero and the default shrink factor is one. Layout coordinates stay unrounded.
 
 use taffy::prelude::{
     auto, length, percent, AlignContent, AlignItems, AvailableSpace, Dimension, Display,
@@ -13,7 +12,7 @@ use crate::layout::style::{Align, Direction, Length, Style, Wrap, BOTTOM, LEFT, 
 use crate::layout::text::Line;
 use crate::layout::tree::{Frame, Kind, Node};
 
-/// The height react-pdf keeps free below an image it sizes against the page.
+/// Space reserved below an image when measuring it against the page height.
 const IMAGE_SAFETY_HEIGHT: f32 = 10.0;
 
 fn dimension(value: Option<Length>) -> Dimension {
@@ -95,7 +94,7 @@ fn taffy_style(style: &Style) -> TaffyStyle {
         flex_basis: dimension(style.flex_basis),
         gap: Size { width: spacing(style.column_gap), height: spacing(style.row_gap) },
         size: Size { width: dimension(style.width), height: dimension(style.height) },
-        // Yoga has no content-based minimum size; zero turns Taffy's automatic minimum off.
+        // An unspecified minimum is zero, regardless of content size.
         min_size: Size {
             width: limit(style.min_width, length(0.0)),
             height: limit(style.min_height, length(0.0)),
@@ -115,7 +114,7 @@ fn taffy_style(style: &Style) -> TaffyStyle {
 /// How much of the remaining content a pass over it lays out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reach {
-    /// Every node, as react-pdf does.
+    /// Lay out every node.
     Everything,
     /// What can decide the next cut. A long column whose layout cannot depend on what follows
     /// leaves out the children that start more than a page and a content area below its top;
@@ -347,8 +346,7 @@ fn measure_text(
     }
 }
 
-/// The sizing rules of react-pdf's `measureImage`, by which of the two dimensions are known,
-/// bounded or free.
+/// Measures an image from its specified dimensions, available space and page height.
 fn measure_image(
     node: &Node,
     known: Size<Option<f32>>,

@@ -38,10 +38,9 @@ share one render.
 style keys, with bounds on numbers, strings, depth, nodes, pages and pixels, and builds a typed
 tree. A refusal names the failing place as a JSON Pointer.
 
-**Styles** (`layout/style.rs`) resolve units, shorthands and inheritance the way react-pdf does.
+**Styles** (`layout/style.rs`) resolve units, expand shorthands and apply inherited values.
 
-**Layout** (`layout/engine.rs`) uses [Taffy](https://github.com/DioxusLabs/taffy) configured to
-behave like Yoga. Text (`layout/text.rs`) is shaped once with
+**Layout** (`layout/engine.rs`) uses [Taffy](https://github.com/DioxusLabs/taffy) with column direction by default and unrounded coordinates. Text (`layout/text.rs`) is shaped once with
 [rustybuzz](https://github.com/RazrFalcon/rustybuzz) and broken into lines once per width.
 
 **Pagination** (`layout/paginate.rs`) lays the remaining content out without a height limit, cuts it
@@ -60,8 +59,7 @@ cost time in proportion to the square of its length. Instead:
 - Page-number text is filled in only where a pass lays it out.
 
 The result is the same layout node for node (the tests paginate both ways and compare every box and
-line), at about 2 ms per page at any length. Chromium's LayoutNG block fragmentation follows the
-same idea: lay content out once and resume each page where the last stopped.
+line), at about 2 ms of CPU time per page on the [invoice benchmark](../README.md#benchmarks).
 
 **Painting** (`layout/paint.rs`) writes the PDF with [Krilla](https://github.com/LaurenzV/krilla),
 embedding font subsets. No creation date is written, so output is deterministic.

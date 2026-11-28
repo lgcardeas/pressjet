@@ -2,6 +2,8 @@
 //! connections, so a caller that opens connections and sends nothing cannot hold them forever or
 //! exhaust the server's file descriptors.
 
+mod write_timeout;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -21,6 +23,7 @@ pub struct Limits {
     pub maximum_connections: usize,
     /// How long a request's headers may take to arrive, which also bounds an idle keep-alive.
     pub header_timeout: Duration,
+    pub write_timeout: Duration,
 }
 
 /// Serves `router` until `stop` completes, then lets open requests finish for up to 30 seconds.
@@ -59,6 +62,7 @@ pub async fn serve(
         let _ = stream.set_nodelay(true);
 
         let service = TowerToHyperService::new(router.clone());
+        let stream = write_timeout::WriteTimeout::new(stream, limits.write_timeout);
         let connection = builder.serve_connection(TokioIo::new(stream), service);
         let watched = graceful.watch(connection);
 

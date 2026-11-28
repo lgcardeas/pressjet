@@ -74,7 +74,7 @@ const MAXIMUM_STYLE_TEXT: usize = 160;
 const MAXIMUM_NUMBER: f64 = 100_000.0;
 const MAXIMUM_TEXT: usize = 100_000;
 
-/// Page sizes in points, as react-pdf defines them.
+/// Named page sizes in points.
 fn page_size(name: Option<&str>) -> (f32, f32) {
     match name {
         Some("A4") => (595.28, 841.89),
@@ -163,7 +163,7 @@ impl TextBlock {
 pub struct Node {
     pub kind: Kind,
     pub style: Style,
-    /// `None` when the property was not written: react-pdf tells "absent" from "false".
+    /// An omitted property is stored as `None`.
     pub fixed: Option<bool>,
     pub wrap: bool,
     pub page_break: bool,

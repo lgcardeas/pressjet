@@ -37,6 +37,19 @@ final class ClientTest extends TestCase
         self::assertStringNotContainsString('private-', print_r($client, true));
     }
 
+    public function testRequestDiagnosticsExposeOnlyLimits(): void
+    {
+        $request = new Request('POST', 'https://example.test/private-url', [
+            'Authorization' => 'Bearer private-key',
+            'X-Tenant' => 'private-tenant',
+        ], 'private-document', 1.0, 1024);
+
+        self::assertSame(['timeout' => 1, 'maxResponseBytes' => 1024], json_decode(
+            json_encode($request, JSON_THROW_ON_ERROR), true, 512, JSON_THROW_ON_ERROR
+        ));
+        self::assertStringNotContainsString('private-', print_r($request, true));
+    }
+
     public function testGenerateSendsTheDocumentAndReturnsBytes(): void
     {
         $transport = new FakeTransport(self::pdf());

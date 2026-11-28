@@ -1,8 +1,7 @@
 //! Painting: writing laid-out pages into a PDF with Krilla.
 //!
-//! The order and geometry follow react-pdf's renderer: background clipped to the rounded box,
-//! borders side by side, then the node's own content, then its children. Opacity is applied to
-//! each paint, never to a group.
+//! Clip the background to the rounded box, paint each border, then paint the node's content
+//! and its children. Each paint uses its own opacity.
 
 use krilla::color::rgb;
 use krilla::geom::{Path, PathBuilder, Point};
@@ -429,7 +428,7 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds) {
     }
 }
 
-/// Where an image sits inside its box: react-pdf's `resolveObjectFit`.
+/// Sizes and positions an image inside its content box.
 fn object_fit(node: &Node, container: (f32, f32), image: (f32, f32)) -> (f32, f32, f32, f32) {
     let (cw, ch) = container;
     let (iw, ih) = image;

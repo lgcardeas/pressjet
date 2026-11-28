@@ -341,6 +341,7 @@ async fn serve(config: Arc<Config>, keys: KeyRing) -> std::io::Result<()> {
     let limits = listener::Limits {
         maximum_connections: config.maximum_connections,
         header_timeout: config.header_timeout,
+        write_timeout: config.write_timeout,
     };
 
     listener::serve(listener, server::router(app), limits, stop_signal()).await?;

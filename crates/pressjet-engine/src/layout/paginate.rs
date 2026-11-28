@@ -1,14 +1,12 @@
 //! Pagination: cutting a page that grew past its height into as many pages as it needs.
 //!
-//! The rules are react-pdf's. The remaining content is laid out with no height limit, its
-//! children are cut at the bottom of the page, the part above the cut is laid out again at the
-//! real page height, and the rest becomes the next page. `fixed` nodes repeat on every page,
-//! `break` starts a new page, `wrap: false` keeps a node whole, and text keeps at least two lines
-//! on each side of a cut. One rule goes further than react-pdf: a row whose cells would be torn
-//! apart, some staying and some moving, moves whole to the next page when it fits there.
+//! Lay out the remaining content without a height limit and cut at the bottom of the page.
+//! Lay out the part above the cut at the real page height and carry the rest to the next page.
+//! `fixed` nodes repeat on every page, `break` starts a new page, `wrap: false` keeps a node whole,
+//! and text keeps at least two lines on each side of a cut. A row whose cells would land on
+//! different pages moves as a unit when it fits on the next page.
 //!
-//! The work per page is bounded by the page, not by what is left, so a document costs time in
-//! proportion to its length:
+//! When the page break can be decided from a prefix, pagination limits the work per page:
 //!
 //! - Each pass over the remaining content lays out only what can decide the next cut
 //!   ([`Reach::NextCut`]): long columns stop a page and a content area below the cut.

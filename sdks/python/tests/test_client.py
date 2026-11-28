@@ -4,6 +4,7 @@ import asyncio
 import base64
 import json
 import socket
+import time
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -237,6 +238,17 @@ def test_connection_failures_are_retried_then_raised(sleeps: list[float]) -> Non
     assert not isinstance(caught.value, PressjetTimeoutError)
     assert caught.value.__cause__ is not None
     assert len(sleeps) == 2
+
+
+@pytest.mark.parametrize("status", [200, 503])
+def test_partial_response_reads_obey_the_call_deadline(server: FakeServer, status: int) -> None:
+    server.reply(Reply(status, b"12345678901234567890", chunk_interval=0.08))
+    started = time.monotonic()
+    with pytest.raises(PressjetTimeoutError):
+        client_for(server).generate(HELLO, timeout=0.25)
+    # A buffered read without an absolute deadline takes over 1.5 seconds here.
+    assert time.monotonic() - started < 1.0
+    assert len(server.received) == 1
 
 
 def test_timeout_bounds_the_call(server: FakeServer) -> None:

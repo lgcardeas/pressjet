@@ -2,11 +2,11 @@
 //! HTML tree repair, foreign content or implicit elements goes to the full parser.
 use std::cell::RefCell;
 
+use html5ever::LocalName;
 use html5ever::tokenizer::states::RawKind;
 use html5ever::tokenizer::{
     BufferQueue, TagKind, Token, TokenSink, TokenSinkResult, Tokenizer, TokenizerOpts,
 };
-use html5ever::LocalName;
 use pyo3::{prelude::*, types::PyDict};
 
 #[derive(Default)]

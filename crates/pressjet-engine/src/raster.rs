@@ -3,12 +3,12 @@
 use std::io::Cursor;
 use std::sync::Arc;
 
-use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use hayro::hayro_interpret::InterpreterSettings;
 use hayro::hayro_syntax::Pdf;
 use hayro::vello_cpu::color::palette::css::WHITE;
-use hayro::{render, PixmapSettings, RenderCache, RenderSettings};
+use hayro::{PixmapSettings, RenderCache, RenderSettings, render};
 use image::imageops::FilterType;
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader};
 use serde_json::Value;
@@ -220,7 +220,7 @@ mod tests {
     use std::io::Cursor;
 
     use image::{ImageFormat, RgbImage};
-    use serde_json::{json, Value};
+    use serde_json::{Value, json};
 
     use super::rasterize;
     use crate::flow::draw_flow;

@@ -1,7 +1,7 @@
 //! One request: reading its body and running its operation.
 
-use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use serde_json::Value;
 
 use crate::error::Error;
@@ -12,7 +12,7 @@ use crate::limits::Limits;
 use crate::merge::{merge_documents, read_pdf_list};
 use crate::operation::Operation;
 use crate::raster::rasterize;
-use crate::sign::{read_signature_details, sign_document, Signer};
+use crate::sign::{Signer, read_signature_details, sign_document};
 
 const REQUEST_KEYS: [&str; 9] =
     ["version", "layout", "bytes", "options", "flow", "appendPdfs", "pdfs", "pdf", "signature"];

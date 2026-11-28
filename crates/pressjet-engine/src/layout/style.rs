@@ -646,7 +646,7 @@ fn line_height(value: &Value, container: Container) -> Option<LineHeight> {
 mod tests {
     use serde_json::json;
 
-    use super::{Color, Container, Length, LineHeight, Style, BOTTOM, LEFT, RIGHT, TOP};
+    use super::{BOTTOM, Color, Container, LEFT, Length, LineHeight, RIGHT, Style, TOP};
 
     fn resolve(style: serde_json::Value) -> Style {
         Style::resolve(style.as_object(), Container { width: 600.0, height: 800.0 })
@@ -727,10 +727,12 @@ mod tests {
         assert_eq!(style.font_weight, Some(600.0));
         assert_eq!(style.border_width, [2.0; 4]);
         assert_eq!(style.border_color[TOP], Color { red: 0, green: 0, blue: 255, alpha: 1.0 });
-        assert!(Style::resolve(
-            json!({ "fontWeight": "heaviest" }).as_object(),
-            Container { width: 1.0, height: 1.0 }
-        )
-        .is_err());
+        assert!(
+            Style::resolve(
+                json!({ "fontWeight": "heaviest" }).as_object(),
+                Container { width: 1.0, height: 1.0 }
+            )
+            .is_err()
+        );
     }
 }

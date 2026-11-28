@@ -7,9 +7,9 @@
 
 use std::ops::Range;
 
-use unicode_linebreak::{linebreaks, BreakOpportunity};
+use unicode_linebreak::{BreakOpportunity, linebreaks};
 
-use crate::fonts::{fonts, FaceId};
+use crate::fonts::{FaceId, fonts};
 use crate::layout::style::{Color, TextAlign};
 
 /// A stretch of text with one appearance.
@@ -408,10 +408,12 @@ mod tests {
         let one_word = shaped.lines(f32::INFINITY, TextAlign::Left)[0].width / 3.0;
 
         assert_eq!(texts(&shaped, one_word), ["alpha", "beta", "gamma", "delta"]);
-        assert!(shaped
-            .lines(one_word, TextAlign::Left)
-            .iter()
-            .all(|line| line.width <= one_word + 0.01));
+        assert!(
+            shaped
+                .lines(one_word, TextAlign::Left)
+                .iter()
+                .all(|line| line.width <= one_word + 0.01)
+        );
     }
 
     #[test]

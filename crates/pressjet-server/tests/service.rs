@@ -6,7 +6,7 @@ use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 const KEY: &str = "0123456789abcdef0123456789abcdef0123456789abcdef";
 const METRICS_TOKEN: &str = "metrics-0123456789abcdef0123456789abcdef";
@@ -210,9 +210,11 @@ fn renders_and_describes_every_refusal() {
 
     assert_eq!(info["protocolVersion"], 1);
     assert_eq!(info["limits"]["maxPages"], 8);
-    assert!(info["operations"]
-        .as_array()
-        .is_some_and(|operations| !operations.contains(&json!("sign"))));
+    assert!(
+        info["operations"]
+            .as_array()
+            .is_some_and(|operations| !operations.contains(&json!("sign")))
+    );
 
     assert!(!info["operations"].as_array().unwrap().contains(&json!("html")));
     let disabled = server.post("/v1/html", &json!({"version":1, "html":"<p>Invoice</p>"}));

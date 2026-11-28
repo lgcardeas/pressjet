@@ -91,7 +91,7 @@ pub fn read(input: &[u8]) -> Option<(Item<'_>, &[u8])> {
 
 #[cfg(test)]
 mod tests {
-    use super::{item, oid, read, sequence, INTEGER, SEQUENCE};
+    use super::{INTEGER, SEQUENCE, item, oid, read, sequence};
 
     #[test]
     fn writes_short_and_long_lengths() {

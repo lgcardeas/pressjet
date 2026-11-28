@@ -20,15 +20,15 @@ use axum::body::Bytes;
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
-use tokio::sync::{watch, Semaphore};
+use tokio::sync::{Semaphore, watch};
 use tokio::time::timeout_at;
 
 use pressjet_engine::Operation;
 
 use crate::config::Config;
 use crate::protocol::{
-    encode_job_header, encode_job_trailer, STATUS_DOCUMENT, STATUS_DONE, STATUS_LIMIT,
-    STATUS_REQUEST,
+    STATUS_DOCUMENT, STATUS_DONE, STATUS_LIMIT, STATUS_REQUEST, encode_job_header,
+    encode_job_trailer,
 };
 
 /// Why a job did not produce output: the HTTP status, a stable code and, when the engine refused

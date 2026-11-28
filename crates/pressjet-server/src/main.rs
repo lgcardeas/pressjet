@@ -28,8 +28,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use pressjet_engine::{Limits, Operation};
 use serde_json::Value;
 
@@ -587,9 +587,11 @@ mod tests {
 
     #[test]
     fn missing_option_values_are_refused_before_io() {
-        assert!(render(&["missing.json", "-o", "--operation", "generate"])
-            .unwrap_err()
-            .contains("needs a value"));
+        assert!(
+            render(&["missing.json", "-o", "--operation", "generate"])
+                .unwrap_err()
+                .contains("needs a value")
+        );
         assert!(new_key(&["--id", "--publishable"]).unwrap_err().contains("needs a value"));
     }
 
@@ -620,9 +622,11 @@ mod tests {
         assert_eq!(source(0), "Ynl0ZXM=");
         assert_eq!(source(1), "data:image/png;base64,AAAA");
         assert_eq!(source(2), "AAAA");
-        assert!(attach_images(&mut image("missing.png"), &folder)
-            .unwrap_err()
-            .contains("cannot read the image missing.png"));
+        assert!(
+            attach_images(&mut image("missing.png"), &folder)
+                .unwrap_err()
+                .contains("cannot read the image missing.png")
+        );
 
         std::fs::remove_dir_all(&folder).unwrap();
     }

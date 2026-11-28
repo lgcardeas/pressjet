@@ -145,7 +145,23 @@ file and a Kubernetes manifest are in [deploy/](deploy).
 
 ## Benchmarks
 
-For the same invoice rendered by Pressjet, Gotenberg, Browserless, WeasyPrint and react-pdf, see the [fixed-row comparison, CPU and memory charts, raw data and reproduction steps](bench/competitors/README.md).
+Five renderers generated the same synthetic invoices with 1, 100 and 500 line items. The table shows the **500-item invoice (17 pages)** from the instrumented run on November 27, 2026. Each container had 1 CPU and 1 GiB of RAM. Timing started after warm-up, with one client and seven sequential requests per renderer and size.
+
+| Renderer | Median HTTP latency (ms) | Median CPU per invoice (ms) | Median sampled peak RAM (MiB) | Median PDF size (KiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Pressjet 0.1.0 | 84.56 | 83.97 | 15.79 | 97.31 |
+| Gotenberg 9.10.3 | 519.59 | 540.11 | 265.55 | 53.13 |
+| Browserless Chromium 2.64.4 | 1,043.35 | 1,055.29 | 461.82 | 375.24 |
+| WeasyPrint 70.0 | 2,328.03 | 2,323.04 | 81.66 | 50.73 |
+| react-pdf 4.9.2 | 3,016.95 | 3,057.55 | 124.76 | 48.69 |
+
+Pressjet had the lowest latency and CPU time on this workload. react-pdf produced the smallest PDF. Pressjet rendered its native JSON tree, react-pdf used React components, and the other three engines rendered HTML. Font embedding and tagging defaults varied. RAM includes the service and its child processes, sampled every 5 ms, so short peaks can be missed.
+
+![Latency, CPU and sampled peak container memory for all five renderers at three invoice sizes](bench/results/invoice-resources.png)
+
+[Per-request measurements](bench/results/invoice-resources-2026-11-27.csv) · [Summary CSV](bench/results/invoice-resource-summary.csv) · [Method, page previews and reproduction steps](bench/competitors/README.md)
+
+### Page scaling and concurrent clients with Gotenberg 8
 
 Measured on 2026-11-27 with [bench/bench.py](bench/bench.py), which anyone can rerun. Each engine ran
 in a container limited to 1 CPU and 1 GiB on the same machine. The document is a synthetic invoice
@@ -163,8 +179,7 @@ document, so no cache answered, and Pressjet ran with one worker.
 | 500 | 1.08 s | not run | 2.2 ms |
 
 With 8 concurrent clients and one CPU each, Pressjet rendered 544 one-page documents per second
-(p95 22 ms) and Gotenberg 1.6 (p95 7.5 s). Pressjet keeps no state between requests, so more
-instances behind a load balancer add capacity one for one.
+(p95 22 ms) and Gotenberg 1.6 (p95 7.5 s).
 
 ## Project layout
 

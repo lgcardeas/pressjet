@@ -1,8 +1,8 @@
 # Local HTML invoice pilot
 
-This experiment converts a populated UTF-8 HTML document on standard input into a Pressjet JSON document on standard output. The fixture is synthetic. A4, page padding and heading sizes are pilot defaults. The experiment uses the HTML parser already pinned in the benchmark environment.
+This experiment converts a populated UTF-8 HTML document on standard input into a Pressjet JSON document on standard output. The initial smoke fixture is synthetic. The [public fidelity corpus](references/README.md) adds two published templates and a measured migration excerpt. A4, page padding and heading sizes are pilot defaults. The experiment uses the HTML parser already pinned in the benchmark environment.
 
-Start with a standard HTML doctype. An optional plain title supplies the PDF title. Each body block must be an h1, h2 or p with plain text. Inline styles support six-digit hex color, left/right/center text alignment and normal/bold font weight. The converter rejects unsupported body blocks, attributes, inline declarations and HTML parse errors. It accepts at most 16 KiB and 256 literal markup openers before parsing. These conservative limits suit the local pilot. Larger templates, style sheets, nested inline text, tables, images and custom fonts are future pilot cases.
+Start with a standard HTML doctype. An optional plain title supplies the PDF title. Each body block must be an h1, h2 or p with plain text. Inline declarations and internal stylesheets support six-digit hex color, left/right/center text alignment and normal/bold font weight. A stylesheet may have up to 64 rules targeting single block names or single classes. Class rules take precedence over tag rules, then inline styles override both. The converter rejects unsupported body blocks, attributes, inline declarations and HTML parse errors. It accepts at most 16 KiB and 256 literal markup openers before parsing. These conservative limits suit the local pilot. Larger templates, complex selectors, nested inline text, tables, images and custom fonts are future pilot cases.
 
 ## Reproduce the first invoice
 

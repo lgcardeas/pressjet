@@ -30,3 +30,28 @@ class ImportTests(unittest.TestCase):
         for source in (b"x" * (MAX_BYTES + 1), b"<p>" * (MAX_MARKUP_OPENERS + 1)):
             with self.assertRaisesRegex(ProfileError, "limit"):
                 import_invoice(source)
+
+    def test_stylesheet_cascade(self):
+        source = b"""<!doctype html><style>.price {color:#111111} p {color:#222222}
+            .right {text-align:right} .price {color:#333333}</style>
+            <p class="price right">1</p><p class="price" style="COLOR:#444444">2</p>"""
+        blocks = import_invoice(source)["children"][0]["children"]
+        self.assertEqual(blocks[0]["properties"]["style"]["color"], "#333333")
+        self.assertEqual(blocks[0]["properties"]["style"]["textAlign"], "right")
+        self.assertEqual(blocks[1]["properties"]["style"]["color"], "#444444")
+
+    def test_stylesheet_profile(self):
+        for css in [".a .b {color:#abcdef}", "@import 'file.css';", "p{color:url(a)}",
+                    "p{color:#ffffff!important}", ".unused{display:none}", "p{}" * 65]:
+            with self.subTest(css=css), self.assertRaises(ProfileError):
+                import_invoice(f"<!doctype html><style>{css}</style><p>Total</p>".encode())
+
+    def test_published_reference_profiles(self):
+        references = Path(__file__).with_name("references")
+        for family in ["anvil", "sparksuite"]:
+            with self.subTest(family=family), self.assertRaises(ProfileError):
+                import_invoice((references / family / "invoice.html").read_bytes())
+        sample = import_invoice((references / "anvil/items-pilot.html").read_bytes())
+        blocks = sample["children"][0]["children"]
+        self.assertEqual(blocks[-1]["children"], ["Total Due $105.00"])
+        self.assertEqual(blocks[-1]["properties"]["style"]["color"], "#fb7578")

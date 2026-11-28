@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Assemble an invoice and its terms, apply a PAdES signature, and verify the file you deliver."
+    />
+    <title>Sign the packet after the last merge · Pressjet Blog</title>
+    <link rel="icon" href="../pressjet-icon.svg" />
+    <link rel="stylesheet" href="blog.css" />
+  </head>
+  <body>
+    <header>
+      <div class="wrap head">
+        <a class="brand" href="../index.html"
+          ><img alt="" src="../pressjet-icon.svg" />Pressjet</a
+        >
+        <nav aria-label="Main navigation">
+          <a href="../index.html">Product</a
+          ><a class="perf" href="../index.html#benchmarks">Benchmarks</a
+          ><a href="index.html">Blog</a>
+        </nav>
+      </div>
+    </header>
+    <main class="wrap story">
+      <div class="storyhead">
+        <a class="back" href="index.html">← All articles</a>
+        <div class="kicker"><span class="dot"></span>Digital signatures</div>
+        <h1>Sign the packet after the last merge</h1>
+        <p class="lead">
+          Assemble an invoice and its terms, apply a PAdES signature, and verify
+          the file you deliver.
+        </p>
+      </div>
+      <div class="columns">
+        <article
+          class="prose"
+          aria-label="Sign the packet after the last merge"
+        >
+          <p>
+            Imagine an accounts team sends an invoice on Monday and attaches the
+            terms on Tuesday. Signing the invoice on Monday authenticates that
+            version of the document. If the customer needs one signed packet,
+            assemble both parts first so the signature covers the file the
+            customer actually receives.
+          </p>
+          <h2 id="section-1">Make the final page order explicit</h2>
+          <p>
+            Generate the invoice, select the applicable version of the terms and
+            inspect both PDFs. Put their bytes in the intended order for
+            <code>merge</code>. Open the merged proof once and check the
+            transition from invoice to terms. The signing operation runs on a
+            self-hosted Pressjet service configured with a PKCS#12 certificate
+            and key. Use a server-side credential with permission to merge and
+            sign.
+          </p>
+          <pre
+            tabindex="0"
+          ><code>import { readFile, writeFile } from &quot;node:fs/promises&quot;;
+import { Pressjet } from &quot;pressjet&quot;;
+
+const client = new Pressjet({
+  baseUrl: &quot;http://localhost:8080&quot;,
+  apiKey: process.env.PRESSJET_API_KEY
+});
+const parts = await Promise.all(
+  [&quot;invoice.pdf&quot;, &quot;terms.pdf&quot;].map(path =&gt; readFile(path))
+);
+const packet = await client.merge(parts);
+const signed = await client.sign(packet, {
+  name: &quot;Accounts team&quot;,
+  reason: &quot;Invoice and applicable terms&quot;,
+  signingTime: new Date()
+});
+await writeFile(&quot;customer-packet.pdf&quot;, signed);</code></pre>
+          <h2 id="section-2">Read two results from the verifier</h2>
+          <p>
+            Pressjet applies a PAdES B-B signature with RSA and SHA-256. Run
+            <code>pdfsig customer-packet.pdf</code> on the bytes you intend to
+            deliver. Inspect which certificate signed it and whether the
+            signature covers the document. Then check certificate trust on the
+            recipient’s system. The name supplied in the request is descriptive
+            metadata. Trust depends on the actual signing certificate and its
+            chain.
+          </p>
+          <p>
+            The sample linked below makes that distinction visible. It was
+            signed with the project’s self-signed test certificate. The
+            signature verified in the local test, while the certificate issuer
+            was untrusted. For a production rollout, repeat this check with your
+            organization’s certificate in the reader your customers use.
+          </p>
+          <p>
+            Keep the signed bytes as the delivered artifact. If a customer needs
+            revised terms, assemble and sign the revised packet as a new
+            version. That leaves both parties with a clear answer to a practical
+            question: exactly which pages were signed?
+          </p>
+          <p class="refs">
+            <a href="samples/signed-invoice.pdf"
+              >Download the signed test invoice</a
+            >
+            ·
+            <a
+              href="https://github.com/tonysantana1492/pressjet/blob/ac8e676a6030781a4e2bf28c46c9f9e3b9f2436e/docs/self-hosting.md#signing"
+              >Server signing configuration</a
+            >
+            ·
+            <a
+              href="https://github.com/tonysantana1492/pressjet/blob/ac8e676a6030781a4e2bf28c46c9f9e3b9f2436e/spec/openapi.yaml"
+              >Signing and merge endpoints</a
+            >
+          </p>
+        </article>
+        <aside class="toc">
+          <div class="kicker">In this article</div>
+          <a href="#section-1">Make the final page order explicit</a
+          ><a href="#section-2">Read two results from the verifier</a>
+        </aside>
+      </div>
+      <div class="entryfoot">
+        <span>Read next</span
+        ><a class="titlelink" href="migrate-one-invoice.html"
+          >Move one invoice off Gotenberg</a
+        ><a href="index.html">All articles ↗</a>
+      </div>
+    </main>
+    <footer>
+      <div class="wrap end">
+        <a class="brand" href="../index.html"
+          ><img alt="" src="../pressjet-icon.svg" />Pressjet</a
+        ><a href="index.html">All articles ↑</a>
+      </div>
+    </footer>
+  </body>
+</html>

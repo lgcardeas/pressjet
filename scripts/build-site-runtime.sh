@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Prepare the files served by the static PDF playground. Run from the repository root.
+set -euo pipefail
+wasm=${1:-target/wasm32-wasip1/release/examples/browser-render.wasm}
+runtime=web/assets/runtime
+mkdir -p "$runtime/wasi" "$runtime/licenses"
+npm ci --prefix tools/site --ignore-scripts --no-audit --no-fund
+shim=tools/site/node_modules/@bjorn3/browser_wasi_shim
+cp "$shim"/dist/*.js "$runtime/wasi/"
+cp "$shim/LICENSE-MIT" "$runtime/licenses/wasi-shim.txt"
+cp LICENSE.md "$runtime/licenses/engine.md"
+cp NOTICE LICENSES/Apache-2.0.txt crates/pressjet-engine/fonts/*.txt "$runtime/licenses/"
+cp "$wasm" "$runtime/pressjet.wasm"
+cp sdks/typescript/dist/esm/template.js "$runtime/template.js"

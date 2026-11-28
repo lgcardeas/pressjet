@@ -1,0 +1,479 @@
+[
+  {
+    "name": "Dispatch slip",
+    "prompt": "Create a dispatch slip for a shipment of three print supplies.",
+    "template": {
+      "v": 1,
+      "root": [
+        "document",
+        {
+          "title": "Dispatch slip"
+        },
+        [
+          "page",
+          {
+            "size": "A4",
+            "style": {
+              "padding": 46,
+              "fontFamily": "Helvetica",
+              "color": "#182b27"
+            }
+          },
+          [
+            "text",
+            {
+              "style": {
+                "fontWeight": "bold",
+                "fontSize": 11,
+                "color": "#a32d12",
+                "marginBottom": 38
+              }
+            },
+            "PRESSJET     /     FIELD OPERATIONS"
+          ],
+          [
+            "text",
+            {
+              "style": {
+                "fontSize": 12
+              }
+            },
+            ["field", "ref"]
+          ],
+          [
+            "text",
+            {
+              "style": {
+                "fontSize": 38,
+                "fontWeight": "bold",
+                "marginBottom": 20
+              }
+            },
+            ["field", "title"]
+          ],
+          [
+            "text",
+            {
+              "style": {
+                "fontWeight": "bold",
+                "fontSize": 10,
+                "color": "#a32d12",
+                "marginBottom": 6
+              }
+            },
+            "SHIPMENT"
+          ],
+          [
+            "text",
+            {
+              "style": {
+                "fontSize": 15,
+                "marginBottom": 22
+              }
+            },
+            ["field", "summary"]
+          ],
+          [
+            "each",
+            "items",
+            [
+              "view",
+              {
+                "style": {
+                  "borderTopWidth": 1,
+                  "borderTopColor": "#a9b0a6",
+                  "paddingTop": 8,
+                  "marginBottom": 10
+                }
+              },
+              [
+                "text",
+                {
+                  "style": {
+                    "fontWeight": "bold",
+                    "fontSize": 13
+                  }
+                },
+                ["field", "label"]
+              ],
+              [
+                "text",
+                {
+                  "style": {
+                    "fontSize": 12,
+                    "marginTop": 3
+                  }
+                },
+                ["field", "value"]
+              ]
+            ]
+          ],
+          [
+            "text",
+            {
+              "style": {
+                "fontWeight": "bold",
+                "fontSize": 10,
+                "marginTop": 18,
+                "color": "#a32d12"
+              }
+            },
+            "RECEIVED BY"
+          ],
+          [
+            "text",
+            {
+              "style": {
+                "fontSize": 13,
+                "marginTop": 5
+              }
+            },
+            ["field", "sign"]
+          ]
+        ]
+      ]
+    },
+    "data": {
+      "title": "Dispatch slip",
+      "ref": "PJ / 001",
+      "summary": "From North Dock to Studio Four. Check each item before dispatch.",
+      "items": [
+        {
+          "label": "Uncoated stock",
+          "value": "8 reams"
+        },
+        {
+          "label": "Binding thread",
+          "value": "2 spools"
+        },
+        {
+          "label": "Proof sheets",
+          "value": "12 sets"
+        }
+      ],
+      "sign": "Signed at destination"
+    },
+    "heading": "Shipment",
+    "sign": "Received by",
+    "pdf": "assets/dispatch.pdf",
+    "image": "assets/dispatch.png"
+  },
+  {
+    "name": "Project brief",
+    "prompt": "Create a design project brief with a goal, deliverables and timeline.",
+    "template": {
+      "v": 1,
+      "root": [
+        "document",
+        {
+          "title": "Project brief"
+        },
+        [
+          "page",
+          {
+            "size": "A4",
+            "style": {
+              "padding": 46,
+              "fontFamily": "Helvetica",
+              "color": "#182b27"
+            }
+          },
+          [
+            "text",
+            {
+              "style": {
+                "fontWeight": "bold",
+                "fontSize": 11,
+                "color": "#a32d12",
+                "marginBottom": 38
+              }
+            },
+            "PRESSJET     /     STUDIO DOCUMENTS"
+          ],
+          [
+            "text",
+            {
+              "style": {
+                "fontSize": 12
+              }
+            },
+            ["field", "ref"]
+          ],
+          [
+            "text",
+            {
+              "style": {
+                "fontSize": 38,
+                "fontWeight": "bold",
+                "marginBottom": 20
+              }
+            },
+            ["field", "title"]
+          ],
+          [
+            "text",
+            {
+              "style": {
+                "fontWeight": "bold",
+                "fontSize": 10,
+                "color": "#a32d12",
+                "marginBottom": 6
+              }
+            },
+            "ASSIGNMENT"
+          ],
+          [
+            "text",
+            {
+              "style": {
+                "fontSize": 15,
+                "marginBottom": 22
+              }
+            },
+            ["field", "summary"]
+          ],
+          [
+            "each",
+            "items",
+            [
+              "view",
+              {
+                "style": {
+                  "borderTopWidth": 1,
+                  "borderTopColor": "#a9b0a6",
+                  "paddingTop": 8,
+                  "marginBottom": 10
+                }
+              },
+              [
+                "text",
+                {
+                  "style": {
+                    "fontWeight": "bold",
+                    "fontSize": 13
+                  }
+                },
+                ["field", "label"]
+              ],
+              [
+                "text",
+                {
+                  "style": {
+                    "fontSize": 12,
+                    "marginTop": 3
+                  }
+                },
+                ["field", "value"]
+              ]
+            ]
+          ],
+          [
+            "text",
+            {
+              "style": {
+                "fontWeight": "bold",
+                "fontSize": 10,
+                "marginTop": 18,
+                "color": "#a32d12"
+              }
+            },
+            "PREPARED FOR"
+          ],
+          [
+            "text",
+            {
+              "style": {
+                "fontSize": 13,
+                "marginTop": 5
+              }
+            },
+            ["field", "sign"]
+          ]
+        ]
+      ]
+    },
+    "data": {
+      "title": "Project brief",
+      "ref": "PJ / 002",
+      "summary": "Prepare a printed field guide for the autumn exhibition.",
+      "items": [
+        {
+          "label": "Goal",
+          "value": "A pocket guide visitors can keep."
+        },
+        {
+          "label": "Deliverables",
+          "value": "Cover, map and twelve exhibit notes."
+        },
+        {
+          "label": "Timeline",
+          "value": "Proof on Monday. Print on Friday."
+        }
+      ],
+      "sign": "Exhibition team"
+    },
+    "heading": "Assignment",
+    "sign": "Prepared for",
+    "pdf": "assets/brief.pdf",
+    "image": "assets/brief.png"
+  },
+  {
+    "name": "Meeting agenda",
+    "prompt": "Make a meeting agenda for a 30-minute production review.",
+    "template": {
+      "v": 1,
+      "root": [
+        "document",
+        {
+          "title": "Meeting agenda"
+        },
+        [
+          "page",
+          {
+            "size": "A4",
+            "style": {
+              "padding": 46,
+              "fontFamily": "Helvetica",
+              "color": "#182b27"
+            }
+          },
+          [
+            "text",
+            {
+              "style": {
+                "fontWeight": "bold",
+                "fontSize": 11,
+                "color": "#a32d12",
+                "marginBottom": 38
+              }
+            },
+            "PRESSJET     /     STUDIO DOCUMENTS"
+          ],
+          [
+            "text",
+            {
+              "style": {
+                "fontSize": 12
+              }
+            },
+            ["field", "ref"]
+          ],
+          [
+            "text",
+            {
+              "style": {
+                "fontSize": 38,
+                "fontWeight": "bold",
+                "marginBottom": 20
+              }
+            },
+            ["field", "title"]
+          ],
+          [
+            "text",
+            {
+              "style": {
+                "fontWeight": "bold",
+                "fontSize": 10,
+                "color": "#a32d12",
+                "marginBottom": 6
+              }
+            },
+            "SESSION"
+          ],
+          [
+            "text",
+            {
+              "style": {
+                "fontSize": 15,
+                "marginBottom": 22
+              }
+            },
+            ["field", "summary"]
+          ],
+          [
+            "each",
+            "items",
+            [
+              "view",
+              {
+                "style": {
+                  "borderTopWidth": 1,
+                  "borderTopColor": "#a9b0a6",
+                  "paddingTop": 8,
+                  "marginBottom": 10
+                }
+              },
+              [
+                "text",
+                {
+                  "style": {
+                    "fontWeight": "bold",
+                    "fontSize": 13
+                  }
+                },
+                ["field", "label"]
+              ],
+              [
+                "text",
+                {
+                  "style": {
+                    "fontSize": 12,
+                    "marginTop": 3
+                  }
+                },
+                ["field", "value"]
+              ]
+            ]
+          ],
+          [
+            "text",
+            {
+              "style": {
+                "fontWeight": "bold",
+                "fontSize": 10,
+                "marginTop": 18,
+                "color": "#a32d12"
+              }
+            },
+            "MEETING OWNER"
+          ],
+          [
+            "text",
+            {
+              "style": {
+                "fontSize": 13,
+                "marginTop": 5
+              }
+            },
+            ["field", "sign"]
+          ]
+        ]
+      ]
+    },
+    "data": {
+      "title": "Meeting agenda",
+      "ref": "PJ / 003",
+      "summary": "Production review with editorial, design and operations.",
+      "items": [
+        {
+          "label": "09:00 / Open",
+          "value": "Review the last proof."
+        },
+        {
+          "label": "09:10 / Review",
+          "value": "Confirm paper, trim and binding."
+        },
+        {
+          "label": "09:25 / Close",
+          "value": "Assign owners and deadlines."
+        }
+      ],
+      "sign": "Production coordinator"
+    },
+    "heading": "Session",
+    "sign": "Meeting owner",
+    "pdf": "assets/agenda.pdf",
+    "image": "assets/agenda.png"
+  }
+]

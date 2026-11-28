@@ -1,5 +1,7 @@
 # pressjet
 
+**Beta 1** · [Install this SDK from the versioned GitHub release](../../docs/beta.md#choose-an-sdk).
+
 The official TypeScript and JavaScript SDK for [Pressjet](https://github.com/tonysantana1492/pressjet),
 the open PDF rendering service. Build documents with plain functions or JSX, and render, preview,
 merge, rasterize and sign PDFs on a Pressjet server.

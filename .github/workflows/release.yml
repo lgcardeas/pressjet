@@ -1,12 +1,3 @@
-# Publishes a release when a tag vX.Y.Z is pushed:
-# - static Linux binaries (x86_64 and aarch64) attached to a GitHub release,
-# - the multi-architecture image to ghcr.io/<owner>/pressjet,
-# - the TypeScript SDK to npm (needs the NPM_TOKEN secret),
-# - the Python SDK to PyPI (trusted publishing: configure the project on pypi.org),
-# - the Go SDK as the tag sdks/go/vX.Y.Z,
-# - the PHP SDK to the split repository <owner>/pressjet-php that Packagist reads (needs the
-#   SPLIT_TOKEN secret: a token with contents:write on that repository).
-# Jobs whose secret is missing are skipped, so a fork can release only what it is set up for.
 name: Release
 
 on:
@@ -17,7 +8,14 @@ permissions:
   contents: read
 
 jobs:
+  version:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - run: python3 scripts/check-release.py "$GITHUB_REF_NAME"
+
   binaries:
+    needs: version
     name: Binary (${{ matrix.target }})
     runs-on: ${{ matrix.runner }}
     strategy:
@@ -41,6 +39,11 @@ jobs:
           name=pressjet-${GITHUB_REF_NAME}-${{ matrix.target }}
           mkdir "$name"
           cp target/${{ matrix.target }}/release/pressjet LICENSE.md NOTICE README.md "$name"/
+          cp -r crates/pressjet-engine/fonts "$name/fonts"
+          find "$name/fonts" -type f ! -name '*.txt' -delete
+          test "$("$name/pressjet" --version)" = "pressjet ${GITHUB_REF_NAME#v}"
+          "$name/pressjet" render spec/fixtures/invoice.document.json -o "$RUNNER_TEMP/test.pdf"
+          test "$(head -c 5 "$RUNNER_TEMP/test.pdf")" = '%PDF-'
           tar czf "$name.tar.gz" "$name"
           sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -48,53 +51,139 @@ jobs:
           name: binary-${{ matrix.target }}
           path: pressjet-*.tar.gz*
 
-  github-release:
+  sdk-assets:
     needs: binaries
     runs-on: ubuntu-24.04
-    permissions:
-      contents: write
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           pattern: binary-*
+          path: binaries
           merge-multiple: true
-      - env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --generate-notes pressjet-*
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with:
+          version: 12
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.14'
+      - run: python -m pip install build
+      - name: Pack and smoke-test SDKs
+        run: scripts/package-sdks.sh "$GITHUB_REF_NAME" "$PWD/binaries" "$PWD/assets"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: sdk-assets
+          path: assets/*
 
   image:
-    runs-on: ubuntu-24.04
+    needs: version
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
     permissions:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-      - id: meta
-        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+      - name: Build API and isolated HTML worker
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          mkdir digests
+          for component in pressjet pressjet-html; do
+            file=Dockerfile
+            if [[ "$component" == pressjet-html ]]; then file=services/html/Dockerfile; fi
+            image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/$component"
+            docker buildx build . -f "$file" --platform "linux/$ARCH" \
+              --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.version=${GITHUB_REF_NAME#v}" \
+              --cache-from "type=gha,scope=$component-$ARCH" --cache-to "type=gha,scope=$component-$ARCH,mode=max" \
+              --output "type=image,name=$image,push-by-digest=true,name-canonical=true,push=true" \
+              --metadata-file metadata.json
+            jq -er '."containerimage.digest"' metadata.json > "digests/$component-$ARCH"
+            docker pull --platform "linux/$ARCH" "$image@$(cat "digests/$component-$ARCH")"
+            docker tag "$image@$(cat "digests/$component-$ARCH")" "$image:${GITHUB_REF_NAME#v}"
+            mkdir -p archives
+            docker save "$image:${GITHUB_REF_NAME#v}" | gzip -1 > "archives/$component-image-$GITHUB_REF_NAME-$ARCH.tar.gz"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          images: ghcr.io/${{ github.repository_owner }}/pressjet
-          tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+          name: image-${{ matrix.arch }}
+          path: digests/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          context: .
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          name: containers-${{ matrix.arch }}
+          path: archives/*.tar.gz
+
+  image-index:
+    needs: image
+    runs-on: ubuntu-24.04
+    permissions:
+      packages: write
+    steps:
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: image-*
+          merge-multiple: true
+      - run: |
+          version=${GITHUB_REF_NAME#v}
+          for component in pressjet pressjet-html; do
+            image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/$component"
+            tags=(-t "$image:$version")
+            if [[ "$version" != *-* ]]; then tags+=(-t "$image:latest" -t "$image:${version%.*}"); fi
+            docker buildx imagetools create "${tags[@]}" \
+              "$image@$(cat "$component-amd64")" "$image@$(cat "$component-arm64")"
+          done
+
+  github-release:
+    needs: [sdk-assets, image-index, go]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: binary-*
+          path: assets
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: sdk-assets
+          path: assets
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: containers-*
+          path: assets
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd assets && sha256sum -- *.tar.gz *.tgz *.whl *.zip > SHA256SUMS)
+          flags=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease --latest=false); fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag "${flags[@]}" \
+            --title "Pressjet $GITHUB_REF_NAME" --notes-file docs/release-notes.md assets/*
 
   npm-renderer:
     name: npm renderer (Linux ${{ matrix.arch }})
@@ -135,7 +224,7 @@ jobs:
           tar xzf "$name.tar.gz"
           node sdks/typescript/scripts/stage-renderer.mjs ${{ matrix.arch }} "${GITHUB_REF_NAME#v}" "$name/pressjet" "$RUNNER_TEMP/renderer"
           cd "$RUNNER_TEMP/renderer"
-          npm publish --provenance --access public
+          npm publish --tag "$(if [[ "$GITHUB_REF_NAME" == *-* ]]; then echo beta; else echo latest; fi)" --provenance --access public
 
   npm:
     needs: npm-renderer
@@ -168,43 +257,39 @@ jobs:
           pnpm build
           npm pkg set "optionalDependencies.pressjet-linux-x64=${GITHUB_REF_NAME#v}" "optionalDependencies.pressjet-linux-arm64=${GITHUB_REF_NAME#v}"
           npm version "${GITHUB_REF_NAME#v}" --no-git-tag-version --allow-same-version
-          npm publish --ignore-scripts --provenance --access public
+          npm publish --tag "$(if [[ "$GITHUB_REF_NAME" == *-* ]]; then echo beta; else echo latest; fi)" --ignore-scripts --provenance --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
   pypi:
+    needs: github-release
+    if: vars.PYPI_TRUSTED_PUBLISHING == 'true'
     runs-on: ubuntu-24.04
     environment: pypi
     permissions:
-      contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.15"
-      - working-directory: sdks/python
-        run: |
-          sed -i "s/^__version__ = \".*\"/__version__ = \"${GITHUB_REF_NAME#v}\"/" src/pressjet/_version.py
-          python -m pip install build
-          python -m build
-      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
-        with:
-          packages-dir: sdks/python/dist
+          name: sdk-assets
+          path: packages
+      - run: |
+          mkdir dist
+          mv packages/*.whl packages/pressjet-*.tar.gz dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086
 
   go:
+    needs: sdk-assets
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: |
-          git tag "sdks/go/${GITHUB_REF_NAME}"
-          git push origin "sdks/go/${GITHUB_REF_NAME}"
+          git push origin "HEAD:refs/tags/sdks/go/$GITHUB_REF_NAME"
 
   php:
+    needs: github-release
     runs-on: ubuntu-24.04
     env:
       has_token: ${{ secrets.SPLIT_TOKEN != '' }}
@@ -220,5 +305,5 @@ jobs:
         run: |
           git subtree split --prefix sdks/php -b php-split
           remote="https://x-access-token:${SPLIT_TOKEN}@github.com/${{ github.repository_owner }}/pressjet-php.git"
-          git push "$remote" php-split:main --force
+          git push "$remote" php-split:main
           git push "$remote" "php-split:refs/tags/${GITHUB_REF_NAME}"

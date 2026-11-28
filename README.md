@@ -1,5 +1,7 @@
 # Pressjet
 
+**Beta 1** · [Get the binary and SDKs](docs/beta.md) · [Interactive benchmarks](https://tonysantana1492.github.io/pressjet/#benchmarks) · [Product site and playground](https://tonysantana1492.github.io/pressjet/) · [Blog](https://tonysantana1492.github.io/pressjet/blog/)
+
 **PDF generation that keeps up.** Describe a document as pages, boxes, text and images, styled
 with flexbox; Pressjet lays it out, paginates it and writes the PDF in milliseconds. Run it
 yourself as one small container, and call it from any language.
@@ -38,7 +40,7 @@ const invoice = document({ title: "Invoice 42" }, page({}, text({}, "Invoice 42"
 await writeFile("invoice-42.pdf", await renderLocal(invoice));
 ```
 
-The release package selects a native executable for Linux x64 or ARM64 during `npm install pressjet`.
+The release package selects a native executable for Linux x64 or ARM64 when installed with its matching native package.
 The app runs it on demand. For source builds and custom executable paths, see the
 [local SDK instructions](sdks/typescript/README.md#export-a-pdf-locally-in-nodejs).
 
@@ -56,16 +58,18 @@ command and three starter designs. [Authoring guide](docs/agents/templates.md) �
 Run the server:
 
 ```bash
-docker run --rm -p 8080:8080 -e PRESSJET_API_KEY=$(openssl rand -hex 24) ghcr.io/tonysantana1492/pressjet
+export PRESSJET_API_KEY="$(openssl rand -hex 32)"
+docker run -d --rm -p 127.0.0.1:8080:8080 -e PRESSJET_API_KEY ghcr.io/tonysantana1492/pressjet:0.1.0-beta.1
 ```
 
-Before the first release is published, build the image from this repository instead:
-`docker build -t ghcr.io/tonysantana1492/pressjet .`
+To build the image from a source checkout:
+`docker build -t ghcr.io/tonysantana1492/pressjet:0.1.0-beta.1 .`
 
 Render from TypeScript:
 
 ```bash
-npm install pressjet
+release=https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.1
+npm install "$release/pressjet-0.1.0-beta.1.tgz"
 ```
 
 ```ts
@@ -112,13 +116,15 @@ Enable the optional HTML service and call `await pressjet.html(populatedHtml)`. 
 
 ## SDKs
 
-| Language | Install | Source |
+| Language | Beta installation | Source |
 | --- | --- | --- |
-| TypeScript / JavaScript | `npm install pressjet` | [sdks/typescript](sdks/typescript) |
-| Go | `go get github.com/tonysantana1492/pressjet/sdks/go` | [sdks/go](sdks/go) |
-| PHP | `composer require pressjet/pressjet` | [sdks/php](sdks/php) |
-| Python | `pip install pressjet` | [sdks/python](sdks/python) |
-| Anything else | HTTP + JSON | [spec/openapi.yaml](spec/openapi.yaml) |
+| TypeScript / JavaScript | SDK tarball and matching Linux renderer for local export | [TypeScript SDK](sdks/typescript) |
+| Python | Universal wheel for Python 3.11+ | [Python SDK](sdks/python) |
+| Go | `go get github.com/tonysantana1492/pressjet/sdks/go@v0.1.0-beta.1` | [Go SDK](sdks/go) |
+| PHP | ZIP as a Composer path repository | [PHP SDK](sdks/php) |
+| Other languages | HTTP + JSON | [OpenAPI](spec/openapi.yaml) |
+
+[Copy the beta installation commands](docs/beta.md#choose-an-sdk).
 
 Every SDK builds the same [conformance document](spec/fixtures/invoice.document.json) in its tests,
 so a document means the same thing in every language. How SDKs behave is fixed in
@@ -153,11 +159,11 @@ One image, configured with environment variables:
 ```bash
 docker run -d -p 8080:8080 \
   -e PRESSJET_API_KEYS_FILE=/keys/keys.json -v $PWD/keys:/keys:ro \
-  ghcr.io/tonysantana1492/pressjet
+  ghcr.io/tonysantana1492/pressjet:0.1.0-beta.1
 ```
 
 ```bash
-docker run --rm ghcr.io/tonysantana1492/pressjet keys new --id my-backend
+docker run --rm ghcr.io/tonysantana1492/pressjet:0.1.0-beta.1 keys new --id my-backend
 ```
 
 prints a new key and the line to add to the key file. The file is re-read when it changes, so keys

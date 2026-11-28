@@ -1,0 +1,759 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#f7f5ee" />
+    <title>Pressjet — A self-hosted PDF service</title>
+    <link rel="icon" href="pressjet-icon.svg" />
+    <link rel="stylesheet" href="assets/site.css" />
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <a class="brand" href="#top"
+          ><img alt="" src="pressjet-icon.svg" />Pressjet</a
+        >
+        <nav aria-label="Navigation">
+          <a href="#benchmarks">Benchmarks</a><a href="#formats">Formats</a
+          ><a class="navextra" href="#hosting">Self-host</a
+          ><a class="navextra" href="#playground">Playground</a
+          ><a href="blog/index.html" class="blogNav">Blog</a
+          ><a class="git" href="https://github.com/tonysantana1492/pressjet"
+            >GitHub ↗</a
+          >
+        </nav>
+      </div>
+    </header>
+    <main class="wrap" id="top">
+      <section class="hero">
+        <div>
+          <div class="eyebrow">
+            <span class="square"></span> Self-hosted PDF service · Beta 1
+          </div>
+          <h1>
+            17 pages.<br /><em>39.91 ms<span class="period">.</span></em>
+          </h1>
+          <p class="intro">
+            <strong>89.8–98.2% less time</strong> to serve a 500-item invoice
+            from native JSON than the four competing renderers in our test.
+            Start with HTML instead and the median was 236.93 ms.
+          </p>
+          <div class="cta">
+            <a class="btn" href="#benchmarks"
+              >Compare renderers <span>↘</span></a
+            ><a class="btn alt" href="beta.html">Get the beta ↓</a>
+          </div>
+        </div>
+        <figure class="art">
+          <svg viewBox="0 0 560 350" role="img" aria-labelledby="arttitle">
+            <title id="arttitle">
+              Pressjet icon study. An orange folded P formed by a stack of
+              printed sheets.
+            </title>
+            <defs>
+              <pattern
+                id="grid"
+                width="22"
+                height="22"
+                patternUnits="userSpaceOnUse"
+              >
+                <path
+                  d="M22 0H0V22"
+                  fill="none"
+                  stroke="#638071"
+                  stroke-width=".55"
+                />
+              </pattern>
+              <pattern
+                id="dots"
+                width="3.7"
+                height="3.7"
+                patternUnits="userSpaceOnUse"
+              >
+                <circle cx="1.3" cy="1.3" r=".65" fill="#172822" />
+              </pattern>
+              <g id="slab">
+                <path
+                  fill-rule="evenodd"
+                  d="M0 14 48 0 72 17 72 46 25 60 25 75 0 83ZM25 29v13l25-7V22Z"
+                />
+              </g>
+              <g id="cross" fill="none" stroke="#c0c8ab" stroke-width=".8">
+                <path d="M-8 0H8M0-8V8" />
+                <circle r="4.5" />
+              </g>
+            </defs>
+            <rect width="560" height="350" fill="#203932" />
+            <rect width="560" height="350" fill="url(#grid)" />
+            <g fill="none" stroke="#829981" stroke-width=".7">
+              <circle cx="291" cy="179" r="141" stroke-dasharray="4 5" />
+              <ellipse
+                cx="291"
+                cy="191"
+                rx="203"
+                ry="93"
+                transform="rotate(-16 291 191)"
+              />
+              <path d="m97 262 337-98M109 185l333-97" stroke-dasharray="4 5" />
+            </g>
+            <g
+              fill="#c3cdba"
+              font-family="monospace"
+              font-size="10"
+              letter-spacing="1.5"
+            >
+              <text x="20" y="24">PJ—01</text>
+              <text x="539" y="24" text-anchor="end">MARK STUDY</text>
+            </g>
+            <g transform="translate(155 42) scale(3.02)">
+              <use href="#slab" x="9" y="8.5" fill="#14251e" />
+              <use
+                href="#slab"
+                x="8"
+                y="7.5"
+                fill="#f5eacc"
+                stroke="#293e31"
+                stroke-width=".55"
+              />
+              <use
+                href="#slab"
+                x="6"
+                y="6"
+                fill="#b9c2a8"
+                stroke="#293e31"
+                stroke-width=".55"
+              />
+              <use
+                href="#slab"
+                x="4.5"
+                y="4.5"
+                fill="#f5eacc"
+                stroke="#293e31"
+                stroke-width=".55"
+              />
+              <use
+                href="#slab"
+                x="3"
+                y="3"
+                fill="#c1c6ae"
+                stroke="#293e31"
+                stroke-width=".55"
+              />
+              <use
+                href="#slab"
+                x="1.5"
+                y="1.5"
+                fill="#fff4d6"
+                stroke="#293e31"
+                stroke-width=".55"
+              />
+              <use
+                href="#slab"
+                fill="#ff6038"
+                stroke="#293e31"
+                stroke-width=".65"
+              />
+              <path d="m0 14 25 15 25-7-25-15Z" fill="#ffdfaa" />
+              <path d="m0 14 25 15v46L0 83Z" fill="url(#dots)" opacity=".72" />
+              <path
+                d="m25 42 25-7V22l22-5"
+                stroke="#263c2e"
+                stroke-width=".45"
+                fill="none"
+              />
+            </g>
+            <use href="#cross" x="33" y="51" />
+            <use href="#cross" x="527" y="306" />
+            <g transform="translate(20 317)">
+              <rect width="10" height="10" fill="#ff6038" />
+              <rect x="13" width="10" height="10" fill="#ffdfaa" />
+              <rect x="26" width="10" height="10" fill="#a9b9a0" />
+            </g>
+          </svg>
+          <figcaption>
+            <span
+              ><span class="figmark">●</span> &nbsp; PRESSJET / FOLDED P</span
+            ><span>ICON PROOF 01</span>
+          </figcaption>
+        </figure>
+      </section>
+      <div
+        class="stats headquartet"
+        aria-label="Native JSON median HTTP time compared with each competitor on the 500-item invoice"
+      >
+        <a class="stat" href="?peer=gotenberg#benchmarks"
+          ><span class="competitor">Gotenberg</span><b>89.8%</b
+          ><span
+            >less time with Pressjet JSON<br /><strong>390.32 ms</strong>
+            competitor median</span
+          ></a
+        ><a class="stat" href="?peer=browserless#benchmarks"
+          ><span class="competitor">Browserless</span><b>94.2%</b
+          ><span
+            >less time with Pressjet JSON<br /><strong>690.88 ms</strong>
+            competitor median</span
+          ></a
+        ><a class="stat" href="?peer=react-pdf#benchmarks"
+          ><span class="competitor">react-pdf</span><b>98.1%</b
+          ><span
+            >less time with Pressjet JSON<br /><strong>2,113.62 ms</strong>
+            competitor median</span
+          ></a
+        ><a class="stat" href="?peer=weasyprint#benchmarks"
+          ><span class="competitor">WeasyPrint</span><b>98.2%</b
+          ><span
+            >less time with Pressjet JSON<br /><strong>2,231.05 ms</strong>
+            competitor median</span
+          ></a
+        >
+      </div>
+      <section class="section" id="benchmarks">
+        <div class="eyebrow"><i class="square"></i> Service benchmarks</div>
+        <div class="sectionhead">
+          <h2>Race the renderers.</h2>
+          <p>
+            One invoice, the same line items and totals. Compare the HTTP round
+            trip, CPU time, memory and file you get back.
+          </p>
+        </div>
+        <div class="race">
+          <div class="toolbar">
+            <div>
+              <label for="focus">Pressjet input</label
+              ><select id="focus">
+                <option value="pressjet">Native JSON</option>
+                <option value="pressjet-html">HTML + print CSS</option>
+              </select>
+            </div>
+            <div>
+              <label for="workload">Invoice size</label
+              ><select id="workload">
+                <option value="1">1 item · 1 page</option>
+                <option value="100">100 items · 4 pages</option>
+                <option value="500" selected>500 items · 17 pages</option>
+              </select>
+            </div>
+            <div>
+              <label for="measure">Compare</label
+              ><select id="measure">
+                <option value="median_latency_ms">Median HTTP time</option>
+                <option value="p95_latency_ms">p95 HTTP time</option>
+                <option value="median_cpu_ms">CPU time per request</option>
+                <option value="median_peak_sampled_mib">
+                  Sampled peak RAM
+                </option>
+                <option value="median_pdf_kib">Output PDF size</option>
+              </select>
+            </div>
+          </div>
+          <div class="racedata">
+            <div class="racesummary" aria-live="polite">
+              <span class="micro" id="focusName"></span
+              ><strong id="readingService"></strong>
+              <h3 id="metricName"></h3>
+              <p id="contextService"></p>
+              <div class="swatch"></div>
+              <p class="small" id="formatNote"></p>
+            </div>
+            <div class="lanes">
+              <div class="chartcap">
+                <strong id="chartTitle"></strong
+                ><span class="micro">Lower is better</span>
+              </div>
+              <div class="rankLegend" id="vsLegend"></div>
+              <div id="rank"></div>
+            </div>
+          </div>
+          <div class="methodline">
+            <button type="button" class="textbtn" id="share">
+              Copy this comparison ↗</button
+            ><span><b>21</b> warm requests per cell</span
+            ><span><b>1</b> logical CPU</span
+            ><span><b>1 GiB</b> per deployment</span><span>Cache disabled</span>
+          </div>
+        </div>
+        <details class="method">
+          <summary>How to read and reproduce these results</summary>
+          <p>
+            On November 28, 2026, one client rotated through renderers on an
+            Intel Core i7-1265U. HTTP time includes reading the finished PDF.
+            CPU covers the service and its children. The RAM metric is the
+            median of each request’s sampled peak, including the warm service
+            and charged file cache. Sampling every 5 ms can miss shorter peaks.
+            For Pressjet HTML both API and worker are counted.
+          </p>
+          <p>
+            Gotenberg 9.10.3, Browserless Chromium, WeasyPrint and Pressjet HTML
+            received invoice HTML and print CSS. Pressjet native received a JSON
+            tree, and react-pdf built React components. The HTML row
+            optimization handles eligible repeated Flexbox rows. Tables, branded
+            documents and PDF/UA use the general print path. Output sizes
+            reflect each engine’s font and tagging choices. The full dataset
+            includes the reference HTML path.
+          </p>
+          <a
+            href="https://github.com/tonysantana1492/pressjet/blob/ac8e676a6030781a4e2bf28c46c9f9e3b9f2436e/bench/competitors/README.md"
+            >Reproduce the service comparison ↗</a
+          >
+          ·
+          <a
+            href="https://github.com/tonysantana1492/pressjet/blob/ac8e676a6030781a4e2bf28c46c9f9e3b9f2436e/bench/results/native-html-rows.csv"
+            >Individual requests ↗</a
+          >
+          ·
+          <a href="assets/native-html-rows-summary.csv" download
+            >Download summary CSV ↓</a
+          >
+        </details>
+      </section>
+      <section class="section" id="hosting">
+        <div class="eyebrow"><i class="square"></i> Self-hosting</div>
+        <div class="sectionhead">
+          <h2>Small enough to ship.</h2>
+          <p>
+            Run the Rust PDF service on your own infrastructure. The native
+            image includes the engine and fonts. Add a private layout worker
+            when your app sends HTML.
+          </p>
+        </div>
+        <div class="deploygrid">
+          <article class="darkpanel">
+            <div class="micro">Deployment footprint</div>
+            <div class="darkhead">
+              <h3>Container images</h3>
+              <label class="sr" for="sizeMode">Container size measurement</label
+              ><select id="sizeMode">
+                <option value="content">Stored content</option>
+                <option value="unpacked">Unpacked layers</option>
+              </select>
+            </div>
+            <div class="sizeInput">
+              <label class="sr" for="imageInput"
+                >Pressjet image deployment</label
+              ><select id="imageInput">
+                <option value="pressjet">Native API</option>
+                <option value="pressjet-html">
+                  HTML · API + worker
+                </option></select
+              ><span id="imageCompareKey"></span>
+            </div>
+            <div id="imagechart"></div>
+            <details>
+              <summary>Image sizes and digests</summary>
+              <p>
+                Local Docker Engine manifests inspected on Linux amd64. Stored
+                content is the manifest’s content size. Unpacked layers are the
+                filesystem layer size reported by Docker. The HTML pair adds API
+                and worker sizes before shared-layer deduplication. These
+                measurements are separate from runtime RAM and PDF file size.
+              </p>
+              <button id="imagesRaw" class="textbtn">
+                Download exact bytes and manifests ↓
+              </button>
+            </details>
+          </article>
+          <article class="install">
+            <h3>Start your own service</h3>
+            <p>
+              Start the versioned beta image on loopback. Keep the same key in
+              your client environment for subsequent requests.
+            </p>
+            <pre id="startup">
+export PRESSJET_API_KEY="$(openssl rand -hex 32)"
+docker run --rm -p 127.0.0.1:8080:8080 \
+  -e PRESSJET_API_KEY ghcr.io/tonysantana1492/pressjet:0.1.0-beta.1</pre>
+            <button class="textbtn copy" data-copy="startup">
+              Copy commands
+            </button>
+            <p>
+              Use the Compose overlay for HTML. In production, configure per-key
+              permissions, rate limits, worker limits and Prometheus metrics.
+              The service supports key rotation and horizontal scaling.
+            </p>
+            <a
+              href="https://github.com/tonysantana1492/pressjet/blob/ac8e676a6030781a4e2bf28c46c9f9e3b9f2436e/docs/self-hosting.md"
+              >Self-hosting guide ↗</a
+            >
+            ·
+            <a
+              href="https://github.com/tonysantana1492/pressjet/tree/main/deploy"
+              >Compose and Kubernetes ↗</a
+            >
+            <div class="license">
+              Engine and server · FSL-1.1-ALv2<br />SDKs and specification ·
+              Apache 2.0 &nbsp;
+              <a
+                href="https://github.com/tonysantana1492/pressjet/blob/ac8e676a6030781a4e2bf28c46c9f9e3b9f2436e/LICENSE.md"
+                >License ↗</a
+              >
+            </div>
+          </article>
+        </div>
+      </section>
+      <section class="section" id="formats">
+        <div class="eyebrow"><i class="square"></i> Inputs &amp; output</div>
+        <div class="sectionhead">
+          <h2>One invoice, two inputs.</h2>
+          <p>
+            Switch between the native document tree and the HTML source for
+            Invoice 1042. Each preview comes from an actual response from the
+            corresponding endpoint.
+          </p>
+        </div>
+        <div class="formatgrid">
+          <article class="sourcepanel">
+            <div class="formtop">
+              <div
+                class="toggle"
+                role="group"
+                aria-label="Invoice source format"
+              >
+                <button id="jsonTab" aria-pressed="true">Native JSON</button
+                ><button id="htmlTab" aria-pressed="false">HTML</button>
+              </div>
+              <span id="endpoint" class="endpoint"></span>
+            </div>
+            <p class="fmtintro" id="fmtDesc"></p>
+            <pre
+              id="sourcecode"
+              tabindex="0"
+              aria-label="Selected source"
+            ></pre>
+            <div class="sourcefoot">
+              <button class="textbtn" id="getrequest">
+                Download HTTP body ↓</button
+              ><button class="textbtn copy" data-copy="sourcecode">
+                Copy source
+              </button>
+            </div>
+          </article>
+          <aside class="outpanel">
+            <div class="chartcap">
+              <span class="micro">Rendered PDF</span
+              ><span class="micro">A4 · 1 page</span>
+            </div>
+            <div class="outpaper">
+              <img id="proof" alt="First page of the selected invoice" />
+            </div>
+            <div class="sourcefoot">
+              <button id="examplePDF" class="btn">Download invoice ↓</button
+              ><span id="bytecount" class="small"></span>
+            </div>
+          </aside>
+        </div>
+        <p class="method">
+          The JSON endpoint accepts a versioned layout. For HTML, send the
+          markup in a JSON envelope with <code>version</code> and
+          <code>html</code>. Both downloads include the body ready for an
+          authenticated POST. Native layout supports pages, views, text spans
+          and embedded PNG/JPEG images. HTML supports print CSS, repeated table
+          headers, attached images and deployment-installed fonts.
+        </p>
+      </section>
+      <section class="section" id="capabilities">
+        <div class="eyebrow"><i class="square"></i> PDF operations</div>
+        <div class="sectionhead">
+          <h2>From layout to signature.</h2>
+          <p>
+            Use the HTTP API from any language, or integrate through TypeScript,
+            Go, Python or PHP. TypeScript also supports JSX and local rendering
+            on Linux.
+          </p>
+        </div>
+        <div class="features">
+          <article>
+            <span class="tag">Generate · Draw</span>
+            <h3>Paginate the document</h3>
+            <p>
+              Flow text and images across pages, repeat headers and footers, and
+              print page counts. Use fixed-page drawing for positioned content
+              and append PDFs to the result.
+            </p>
+          </article>
+          <article>
+            <span class="tag">Check · Preview</span>
+            <h3>Inspect the proof</h3>
+            <p>
+              Catch overflowing boxes, unsupported glyphs and awkward page
+              breaks. Get structured layout diagnostics or a PNG preview for
+              each page.
+            </p>
+          </article>
+          <article>
+            <span class="tag">Merge · Rasterize</span>
+            <h3>Assemble the handoff</h3>
+            <p>
+              Join PDF files in order. Turn PDF pages or an image into PNGs for
+              thumbnails, reviews and delivery.
+            </p>
+          </article>
+          <article>
+            <span class="tag">Sign · PAdES B-B</span>
+            <h3>Digitally sign the PDF</h3>
+            <p>
+              Configure the server with your PKCS#12 certificate to sign using
+              RSA and SHA-256. This sample uses the project’s self-signed test
+              certificate.
+            </p>
+            <button id="signed" class="textbtn">
+              Download signed sample ↓
+            </button>
+          </article>
+          <article>
+            <span class="tag">HTML · PDF/UA-1</span>
+            <h3>Keep semantic structure</h3>
+            <p>
+              The HTML worker can produce tagged PDFs from semantic markup with
+              a document title, language, table headers and image descriptions.
+            </p>
+            <a
+              href="https://github.com/tonysantana1492/pressjet/blob/ac8e676a6030781a4e2bf28c46c9f9e3b9f2436e/services/html/invoice.ua.html"
+              >Accessible invoice source ↗</a
+            >
+          </article>
+          <article>
+            <span class="tag">SDK · Local CLI</span>
+            <h3>Export inside an app</h3>
+            <p>
+              The local Node SDK runs the native binary on demand. Use JSON or
+              JSX, or design a reusable data-bound template in the playground.
+            </p>
+            <a href="#playground">Try the template playground ↓</a>
+          </article>
+        </div>
+        <a
+          class="source"
+          href="https://github.com/tonysantana1492/pressjet/blob/ac8e676a6030781a4e2bf28c46c9f9e3b9f2436e/spec/openapi.yaml"
+          >Inspect the OpenAPI specification ↗</a
+        >
+      </section>
+      <section class="section" id="playground">
+        <div class="eyebrow"><span class="square"></span> Playground</div>
+        <div class="sectionhead">
+          <h2>Draft a template.</h2>
+          <p>
+            Open a sample, or write a short brief for your browser’s local AI.
+            Take the reusable template with you.
+          </p>
+        </div>
+        <div class="lab">
+          <div class="controls">
+            <form id="form">
+              <label for="brief">What would you like to print?</label
+              ><textarea id="brief" required maxlength="800"></textarea>
+              <div class="pills" id="samples" aria-label="Sample briefs"></div>
+              <button class="btn orange" id="generate">
+                Generate template <span>↗</span>
+              </button>
+            </form>
+            <p class="status note" id="status" role="status">
+              Sample loaded. Local AI requires a compatible desktop browser and
+              may download a model on first use.
+            </p>
+            <details id="edit">
+              <summary>Edit application data and render locally</summary>
+              <label for="live-data">Template data (JSON)</label
+              ><textarea id="live-data" maxlength="64000"></textarea
+              ><button type="button" class="btn alt" id="render-live">
+                Render PDF in browser ↓
+              </button>
+              <p class="small">
+                The first render loads the beta engine and its embedded fonts
+                (about 13 MB). Your data stays on this device.
+              </p>
+            </details>
+            <div class="filebar">
+              <button id="pdf" class="textbtn">Download sample PDF ↓</button
+              ><button id="template" class="textbtn">Template JSON ↓</button
+              ><button id="data" class="textbtn">Sample data ↓</button>
+            </div>
+            <details>
+              <summary>Inspect the Pressjet template</summary>
+              <pre id="code"></pre>
+            </details>
+          </div>
+          <div class="preview">
+            <span class="micro" id="previewLabel">Native PDF / A4</span>
+            <div id="sheet" class="sheet"></div>
+          </div>
+        </div>
+      </section>
+      <section class="section" id="agent-results">
+        <div class="eyebrow">
+          <span class="square"></span> Agent &amp; local workflows
+        </div>
+        <div class="sectionhead">
+          <h2>Beyond the service.</h2>
+          <p>
+            Explore how Pressjet changes a coding agent’s token budget, or
+            inspect a local CLI export as it grows from one to 200 pages.
+          </p>
+        </div>
+        <div class="benchgrid">
+          <article class="panel">
+            <div class="row">
+              <h3>Agent output</h3>
+              <label class="sr" for="agent">Coding agent</label
+              ><select id="agent">
+                <option>Codex</option>
+                <option>Claude Code</option>
+              </select>
+            </div>
+            <p class="vbig" id="saving"></p>
+            <p class="small">fewer output tokens per assigned export</p>
+            <div id="bars" class="bars"></div>
+            <p class="note" id="agentNote"></p>
+            <p class="small">
+              Four fixed tasks, three repetitions per condition. Input includes
+              cache reads. Times cover the full agent session.
+            </p>
+            <a
+              class="source"
+              href="https://github.com/tonysantana1492/pressjet/blob/d9803fa3fb6f4c6c88f6f9ca81c4d320d57d16a9/bench/agents/results/2026-11-28-matched/README.md"
+              >Read the measured study ↗</a
+            >
+          </article>
+          <article class="panel">
+            <div class="row">
+              <h3>Native renderer</h3>
+              <label class="sr" for="metric">Measurement</label
+              ><select id="metric">
+                <option value="mib">Peak memory</option>
+                <option value="ms">Elapsed time</option>
+              </select>
+            </div>
+            <p class="vbig" id="reading"></p>
+            <p class="small" id="renderLabel"></p>
+            <svg
+              id="trace"
+              class="benchsvg"
+              viewBox="0 0 350 80"
+              role="img"
+              aria-label="Medians at five document sizes"
+            ></svg
+            ><label for="pages" class="sr">Document size in pages</label
+            ><input
+              class="range"
+              type="range"
+              id="pages"
+              min="0"
+              max="4"
+              step="1"
+              value="4"
+            />
+            <div class="observations">
+              <span>1 page</span><span>10</span><span>50</span><span>100</span
+              ><span>200 pages</span>
+            </div>
+            <button class="textbtn" id="run-size">
+              Render this page count on my device ↓
+            </button>
+            <p class="small" id="run-result" role="status"></p>
+            <details>
+              <summary>Measurement details &amp; raw data</summary>
+              <p class="note">
+                A4, one dispatch label per page. Five fresh CLI processes after
+                one warm-up per size on Linux x64, Intel i7-1265U. Peak RSS
+                comes from GNU time. Elapsed time includes process and sampler
+                startup. The points show medians across runs.
+              </p>
+              <button id="raw" class="textbtn">Download observations ↓</button>
+            </details>
+          </article>
+        </div>
+      </section>
+      <section id="blog" class="section journal">
+        <div class="eyebrow"><span class="square"></span> Pressjet blog</div>
+        <div class="sectionhead">
+          <h2>Field notes.</h2>
+          <a href="blog/index.html" class="btn alt">All six articles ↗</a>
+        </div>
+        <div class="journal-grid">
+          <article>
+            <span class="tag">Migration</span>
+            <h3>
+              <a href="blog/migrate-one-invoice.html"
+                >Move one invoice off Gotenberg</a
+              >
+            </h3>
+            <p>
+              Keep the HTML, switch one export, and use a real invoice to decide
+              when to move the rest.
+            </p>
+          </article>
+          <article>
+            <span class="tag">AI &amp; templates</span>
+            <h3>
+              <a href="blog/one-layout-two-hundred-labels.html"
+                >One layout, 200 shipping labels</a
+              >
+            </h3>
+            <p>
+              Let the model design a page once. Let the application supply the
+              other 199 records.
+            </p>
+          </article>
+          <article>
+            <span class="tag">Performance</span>
+            <h3>
+              <a href="blog/price-a-print-job.html"
+                >What does a 17-page invoice cost to print?</a
+              >
+            </h3>
+            <p>
+              Read wall time, CPU, memory and PDF size together before you
+              choose a renderer.
+            </p>
+          </article>
+          <article>
+            <span class="tag">Integration</span>
+            <h3>
+              <a href="blog/export-pdf-in-node.html"
+                >Put Export PDF inside a Node app</a
+              >
+            </h3>
+            <p>
+              Build a packing slip from application data and hand the resulting
+              bytes to the user.
+            </p>
+          </article>
+          <article>
+            <span class="tag">Accessibility</span>
+            <h3>
+              <a href="blog/accessible-invoice.html"
+                >Give every invoice amount a column header</a
+              >
+            </h3>
+            <p>
+              Carry the meaning of an HTML table into a tagged PDF, then check
+              the reading order.
+            </p>
+          </article>
+          <article>
+            <span class="tag">Digital signatures</span>
+            <h3>
+              <a href="blog/sign-the-final-packet.html"
+                >Sign the packet after the last merge</a
+              >
+            </h3>
+            <p>
+              Assemble an invoice and its terms, apply a PAdES signature, and
+              verify the file you deliver.
+            </p>
+          </article>
+        </div>
+      </section>
+    </main>
+    <footer>
+      <div class="wrap">
+        <a href="#top" class="brand"
+          ><img alt="" src="pressjet-icon.svg" />Pressjet</a
+        ><a href="beta.html">Install Beta 1 ↗</a
+        ><button id="icon" class="textbtn">Download icon study ↓</button>
+      </div>
+    </footer>
+    <article id="printout" hidden></article>
+    <script type="module" src="assets/site.js"></script>
+  </body>
+</html>

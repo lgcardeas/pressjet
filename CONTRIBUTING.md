@@ -55,3 +55,25 @@ export PRESSJET_TEST_URL=http://127.0.0.1:18080 PRESSJET_TEST_API_KEY=pj_sk_test
 By contributing you agree that your contribution is licensed under the license of the part of the
 repository it touches: FSL-1.1-ALv2 for `crates/`, Apache-2.0 for everything else (see
 [docs/licensing.md](docs/licensing.md)).
+
+## Website and benchmark explorer
+
+The deployable static site is in `web/`. Serve it over HTTP. The browser playground loads the same Rust engine as the binary, compiled for WASI, in a dedicated worker when a visitor requests a PDF. The measurements in the charts are archived data. The live renderer reports its timing separately. AI drafting uses the browser's on-device Prompt API where available, with three ready-made examples for other browsers.
+
+To prepare the site locally with Rust 1.100, Node 22+ and pnpm:
+
+```sh
+rustup target add wasm32-wasip1
+cargo build --release --locked --target wasm32-wasip1 -p pressjet-engine --example browser-render
+(cd sdks/typescript && pnpm install --frozen-lockfile && pnpm build)
+scripts/build-site-runtime.sh
+python3 scripts/check-site.py
+node tools/site/check-render.mjs
+python3 -m http.server 8000 --bind 127.0.0.1 --directory web
+```
+
+When the benchmark changes, update `web/assets/native-html-rows-summary.csv` from the audited benchmark summary, then review the four homepage figures and accompanying copy. The Pages workflow checks local links, data parity and 1/200-page renders before deploying main.
+
+## Creating a release
+
+Set the workspace and SDK versions together. For a beta, use SemVer `0.1.0-beta.1` and the equivalent Python version `0.1.0b1`. Update installation links and release notes, run `python3 scripts/check-release.py v0.1.0-beta.1` and merge the tested commit. Pushing the matching version tag builds both Linux binaries, both native Node packages, four SDK distributions, the Go submodule tag and both multi-platform images. GitHub release downloads work independently of registry credentials. A beta receives the prerelease flag and only its versioned container tags. Optional registry distribution uses the NPM_TOKEN and SPLIT_TOKEN secrets, or the PYPI_TRUSTED_PUBLISHING repository variable with a configured trusted publisher.

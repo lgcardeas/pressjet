@@ -1,0 +1,38 @@
+{
+  "pressjet": {
+    "tag": "pressjet:comparison",
+    "manifest": "sha256:b72d37f52aa07fa235326d5b105b0a410301fd8dfaa5cd4a5aed5f2c18e2b09d",
+    "content": 16598295,
+    "unpacked": 43913216
+  },
+  "worker": {
+    "tag": "pressjet-html:benchmark",
+    "manifest": "sha256:4d1c6fb908176ccbef660f9893fc126743643a33be6f99b89c271eb6f210dbb0",
+    "content": 77882752,
+    "unpacked": 243556352
+  },
+  "gotenberg": {
+    "tag": "gotenberg/gotenberg:9",
+    "manifest": "sha256:8b388879ff36ec7f3263dc0a679e1e9b1abe7b1e9f9a63dcb9b7f3d70087ce3f",
+    "content": 642518788,
+    "unpacked": 1568026624
+  },
+  "browserless": {
+    "tag": "ghcr.io/browserless/chromium:latest",
+    "manifest": "sha256:0f23d6ffbc8538515596bd5472637173f3925c7b97e5407890dcf39349c32dfe",
+    "content": 1058519342,
+    "unpacked": 2860961792
+  },
+  "weasyprint": {
+    "tag": "pressjet-invoice-comparison-weasyprint:latest",
+    "manifest": "sha256:0b44cb8dba896f02843dd44a0cf02dc0b759d77f00ec8247c5e167fabb64a606",
+    "content": 76652645,
+    "unpacked": 240398336
+  },
+  "react-pdf": {
+    "tag": "pressjet-invoice-comparison-react-pdf:latest",
+    "manifest": "sha256:7875f1fdad96d68f76035a5d3fd91b3e712a9862ff9e3fb5415b0e41ff803955",
+    "content": 90506662,
+    "unpacked": 282677248
+  }
+}

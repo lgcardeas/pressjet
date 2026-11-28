@@ -1,5 +1,7 @@
 # Pressjet Go SDK
 
+**Beta 1** · [Install this SDK from the versioned GitHub release](../../docs/beta.md#choose-an-sdk).
+
 The official Go client for [Pressjet](https://github.com/tonysantana1492/pressjet), an open PDF
 rendering service. Build a document tree with typed builders, send it to a Pressjet server, and get
 PDF bytes back. Standard library only; Go 1.26 or newer.
@@ -7,7 +9,7 @@ PDF bytes back. Standard library only; Go 1.26 or newer.
 ## Install
 
 ```sh
-go get github.com/tonysantana1492/pressjet/sdks/go
+go get github.com/tonysantana1492/pressjet/sdks/go@v0.1.0-beta.1
 ```
 
 ```go

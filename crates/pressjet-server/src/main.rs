@@ -12,6 +12,7 @@
 //!   can still be probed.
 
 mod config;
+mod fonts;
 mod html;
 mod keys;
 mod limiter;
@@ -80,6 +81,18 @@ Documentation: https://github.com/tonysantana1492/pressjet";
 fn main() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
+
+    // Every mode that renders, and the server that starts the workers, reads the deployment's fonts.
+    let renders = !matches!(
+        words.as_slice(),
+        ["guide" | "healthcheck" | "--version" | "-V" | "version" | "--help" | "-h" | "help"]
+            | ["keys", ..]
+    );
+
+    if renders && let Err(reason) = fonts::install_from_environment() {
+        eprintln!("pressjet: {reason}");
+        std::process::exit(1);
+    }
 
     let code = match words.as_slice() {
         [] | ["serve"] => serve_from_environment(),
@@ -220,7 +233,29 @@ fn attach_images(node: &mut Value, base: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Reads a document or request file into a request body, with image files attached.
+/// Replaces the `src` of each request font that names a .ttf or .otf file with its bytes.
+fn attach_fonts(body: &mut Value, base: &Path) -> Result<(), String> {
+    let Some(fonts) = body.get_mut("fonts").and_then(Value::as_array_mut) else { return Ok(()) };
+
+    for source in fonts.iter_mut().filter_map(|font| font.get_mut("src")) {
+        let named = source.as_str().filter(|text| {
+            let lowered = text.to_lowercase();
+
+            text.len() < 1024 && (lowered.ends_with(".ttf") || lowered.ends_with(".otf"))
+        });
+
+        if let Some(name) = named {
+            let bytes = std::fs::read(base.join(name))
+                .map_err(|error| format!("cannot read the font {name}: {error}"))?;
+
+            *source = Value::String(STANDARD.encode(bytes));
+        }
+    }
+
+    Ok(())
+}
+
+/// Reads a document or request file into a request body, with image and font files attached.
 fn read_request(input: &str, embedded_images_only: bool) -> Result<Value, String> {
     let mut text = Vec::new();
 
@@ -246,12 +281,16 @@ fn read_request(input: &str, embedded_images_only: bool) -> Result<Value, String
         attach_images(layout, base)?;
     }
 
+    if !embedded_images_only {
+        attach_fonts(&mut body, base)?;
+    }
+
     Ok(body)
 }
 
 /// The layout report of a request body.
 fn layout_report(body: &Value) -> Result<Value, String> {
-    let request = serde_json::json!({ "version": 1, "layout": body.get("layout") });
+    let request = serde_json::json!({ "version": 1, "layout": body.get("layout"), "fonts": body.get("fonts") });
     let bytes =
         pressjet_engine::run(Operation::Check, request.to_string().as_bytes(), &LOCAL_LIMITS, None)
             .map_err(|error| error.message)?;

@@ -475,7 +475,10 @@ impl Lint<'_> {
 /// The fix for a refusal the validator or the layout made.
 fn refusal_fix(reason: &str) -> &'static str {
     const FIXES: [(&str, &str); 14] = [
-        ("unknown font family", "Use Helvetica, Times-Roman, Courier or Archivo."),
+        (
+            "unknown font family",
+            "Use Helvetica, Times-Roman, Courier or Archivo, a family installed on the server, or one sent in the request's fonts. A list such as \"Brand, Archivo, sans-serif\" takes the first it has.",
+        ),
         ("Unsupported font weight", "Use 100 to 900, or normal, bold, semibold."),
         (
             "invalid style value",
@@ -678,6 +681,34 @@ impl Inspector<'_> {
                 ),
                 "Replace them with characters the fonts cover (Latin, Greek, Cyrillic, punctuation, currency, arrows, mathematical and technical symbols), or draw them as an image.",
                 vec![("characters", json!(listed)), ("count", json!(missing_count))],
+            );
+        }
+
+        let substituted = text.spans.iter().find_map(|span| {
+            let face = fonts.face(span.face);
+            let weight = (face.weight - span.requested_weight).abs() >= 100.0;
+
+            (weight || span.slanted).then_some((span.requested_weight, face.weight, span.slanted))
+        });
+
+        if let Some((asked, drawn, slanted)) = substituted {
+            let mut problems = Vec::new();
+
+            if (asked - drawn).abs() >= 100.0 {
+                problems.push(format!("weight {asked:.0} is drawn with the family's {drawn:.0}"));
+            }
+
+            if slanted {
+                problems.push("italic is the upright face slanted".to_owned());
+            }
+
+            self.find(
+                "font_substituted",
+                Severity::Warning,
+                node,
+                format!("The font family lacks the face the text asks for: {}", problems.join(" and ")),
+                "Use a weight and style the family has, or send the face with the request's fonts or install it on the server.",
+                vec![("requestedWeight", json!(asked)), ("weight", json!(drawn)), ("slanted", json!(slanted))],
             );
         }
 
@@ -983,7 +1014,17 @@ fn inspect(laid: &Laid, pointers: &[String], report: &mut Report) -> Vec<Value> 
 
 /// Reports what is wrong with the layout tree of a request, as JSON. A document that cannot be
 /// rendered is a report with errors, not a failure.
-pub fn check(layout: Option<&Value>, limits: &Limits) -> Vec<u8> {
+pub fn check(layout: Option<&Value>, fonts: Option<&Value>, limits: &Limits) -> Vec<u8> {
+    crate::fonts::with_request_fonts(fonts, || Ok(check_with_fonts(layout, limits))).unwrap_or_else(|reason| {
+        let mut report = Report::default();
+
+        report.refuse("/fonts", reason, "Send each font as { family, weight, style, src } with src a TrueType or OpenType file in base64.");
+
+        report.finish(Vec::new())
+    })
+}
+
+fn check_with_fonts(layout: Option<&Value>, limits: &Limits) -> Vec<u8> {
     let mut report = Report::default();
 
     let Some(root) = layout else {
@@ -1048,7 +1089,7 @@ mod tests {
     }
 
     fn report(layout: &Value) -> Value {
-        serde_json::from_slice(&check(Some(layout), &LIMITS)).expect("a JSON report")
+        serde_json::from_slice(&check(Some(layout), None, &LIMITS)).expect("a JSON report")
     }
 
     /// The `(code, pointer)` of every diagnostic, in order.
@@ -1321,7 +1362,8 @@ mod tests {
 
     #[test]
     fn a_request_without_a_layout_is_a_report() {
-        let report: Value = serde_json::from_slice(&check(None, &LIMITS)).expect("a JSON report");
+        let report: Value =
+            serde_json::from_slice(&check(None, None, &LIMITS)).expect("a JSON report");
 
         assert_eq!(report["ok"], json!(false));
         assert_eq!(codes(&report), ["invalid_document"]);

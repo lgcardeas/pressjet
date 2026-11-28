@@ -5,7 +5,7 @@
 
 use krilla::Document as PdfDocument;
 use krilla::color::rgb;
-use krilla::geom::{Path, PathBuilder, Point};
+use krilla::geom::{Path, PathBuilder, Point, Transform};
 use krilla::metadata::Metadata;
 use krilla::num::NormalizedF32;
 use krilla::page::PageSettings;
@@ -22,6 +22,8 @@ use crate::layout::style::{
 use crate::layout::tree::{Kind, Node};
 
 /// The control point distance that makes a cubic curve a quarter circle.
+/// The slant of synthesized italics: tan(14°), the oblique angle CSS uses by default.
+const SYNTHETIC_SLANT: f32 = 0.25;
 const KAPPA: f32 = 4.0 * ((std::f32::consts::SQRT_2 - 1.0) / 3.0);
 
 #[derive(Clone, Copy)]
@@ -476,7 +478,7 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds) {
 
                 // A line break has no shape of its own; drawing it would show the missing-glyph box.
                 let id = if control {
-                    face.shaper.glyph_index(' ').map_or(0, |id| u32::from(id.0))
+                    face.shaper().glyph_index(' ').map_or(0, |id| u32::from(id.0))
                 } else {
                     u32::from(glyph.id)
                 };
@@ -504,7 +506,23 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds) {
                 surface.draw_path(&path);
             }
 
-            surface.set_fill(Some(fill(span.color, span.opacity.unwrap_or(span.color.alpha))));
+            let ink = fill(span.color, span.opacity.unwrap_or(span.color.alpha));
+
+            surface.set_fill(Some(ink.clone()));
+
+            if span.slanted {
+                // A family without an italic face is slanted about the baseline, as CSS
+                // synthesizes an oblique face.
+                surface.push_transform(&Transform::from_row(
+                    1.0,
+                    0.0,
+                    -SYNTHETIC_SLANT,
+                    1.0,
+                    SYNTHETIC_SLANT * baseline,
+                    0.0,
+                ));
+            }
+
             surface.draw_glyphs(
                 Point::from_xy(run_start, baseline),
                 &glyphs,
@@ -513,6 +531,31 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds) {
                 span.size,
                 false,
             );
+
+            if span.slanted {
+                surface.pop();
+            }
+
+            let decorations = [
+                (span.decoration.underline, face.underline),
+                (span.decoration.line_through, face.strikeout),
+            ];
+
+            for (drawn, (position, thickness)) in decorations {
+                let top = baseline - (position + thickness / 2.0) * span.size;
+
+                if drawn
+                    && let Some(path) = polygon(&[
+                        (run_start, top),
+                        (pen, top),
+                        (pen, top + thickness * span.size),
+                        (run_start, top + thickness * span.size),
+                    ])
+                {
+                    surface.set_fill(Some(ink.clone()));
+                    surface.draw_path(&path);
+                }
+            }
         }
     }
 }

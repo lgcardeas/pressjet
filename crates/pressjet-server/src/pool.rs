@@ -163,10 +163,15 @@ fn check_result_frame(status: u8, length: usize, maximum: usize) -> std::io::Res
 
 impl Worker {
     fn start(executable: &PathBuf, heap_mb: usize) -> std::io::Result<Worker> {
-        let mut child = Command::new(executable)
-            .arg("worker")
-            .arg(heap_mb.to_string())
-            .env_clear()
+        let mut command = Command::new(executable);
+
+        command.arg("worker").arg(heap_mb.to_string()).env_clear();
+
+        if let Some(directory) = std::env::var_os(crate::fonts::VARIABLE) {
+            command.env(crate::fonts::VARIABLE, directory);
+        }
+
+        let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())

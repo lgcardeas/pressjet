@@ -19,7 +19,7 @@ use axum::http::header::{
 };
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use axum::response::Response;
-use pressjet_engine::{FONT_FAMILIES, Operation, PAGE_SIZES, PROTOCOL_VERSION};
+use pressjet_engine::{Operation, PAGE_SIZES, PROTOCOL_VERSION, font_families};
 
 use crate::config::{Authentication, Config};
 use crate::keys::{Key, KeyRing, Kind, RateLimit, operation_name};
@@ -228,7 +228,7 @@ impl App {
             "version": VERSION,
             "protocolVersion": PROTOCOL_VERSION,
             "operations": self.operations(),
-            "fonts": FONT_FAMILIES,
+            "fonts": font_families(),
             "pageSizes": PAGE_SIZES,
             "limits": {
                 "maxPages": config.limits.maximum_pages,

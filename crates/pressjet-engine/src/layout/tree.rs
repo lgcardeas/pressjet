@@ -49,6 +49,8 @@ pub(crate) const STYLE_KEYS: &[&str] = &[
     "fontFamily",
     "fontSize",
     "fontWeight",
+    "fontStyle",
+    "textDecoration",
     "letterSpacing",
     "lineHeight",
     "textAlign",
@@ -326,13 +328,17 @@ fn quoted(key: &str) -> String {
 }
 
 fn span(style: &Style, text: String, background: Option<Color>) -> Span {
-    let family = style.font_family.unwrap_or(Family::Helvetica);
+    let family = style.font_family.unwrap_or(Family::HELVETICA);
     let weight = style.font_weight.unwrap_or(400.0);
     let size = style.font_size.unwrap_or(DEFAULT_FONT_SIZE);
+    let (face, slanted) = fonts().resolve(family, weight, style.italic.unwrap_or(false));
 
     Span {
         text,
-        face: fonts().resolve(family, weight),
+        face,
+        slanted,
+        requested_weight: weight,
+        decoration: style.decoration.unwrap_or_default(),
         size,
         color: style.color.unwrap_or(Color::BLACK),
         opacity: style.opacity,

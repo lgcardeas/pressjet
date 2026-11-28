@@ -41,8 +41,9 @@ pub use sign::{Identity, Signer};
 /// The version of the request body format this engine reads (the `version` field).
 pub const PROTOCOL_VERSION: u32 = 1;
 
-/// The font families a style may name in `fontFamily`, each with a regular and a bold face.
-pub const FONT_FAMILIES: [&str; 4] = ["Helvetica", "Times-Roman", "Courier", "Archivo"];
+/// The font families every document may name in `fontFamily`: the embedded ones, then those
+/// installed with [`install_fonts`]. A request may add its own with `fonts`.
+pub use fonts::{font_families, install_fonts};
 
 /// The page sizes a page may name in `size`. Without one a page is `LETTER`.
 pub const PAGE_SIZES: [&str; 4] = ["LETTER", "A4", "LEGAL", "A5"];

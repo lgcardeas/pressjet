@@ -40,7 +40,15 @@ fn lay_out(sources: Vec<PageSource>, limits: &Limits) -> Result<Laid, String> {
 }
 
 /// Renders the layout tree of a request into a PDF.
-pub fn generate(layout: Option<&Value>, limits: &Limits) -> Result<Vec<u8>, String> {
+pub fn generate(
+    layout: Option<&Value>,
+    fonts: Option<&Value>,
+    limits: &Limits,
+) -> Result<Vec<u8>, String> {
+    crate::fonts::with_request_fonts(fonts, || generate_with_fonts(layout, limits))
+}
+
+fn generate_with_fonts(layout: Option<&Value>, limits: &Limits) -> Result<Vec<u8>, String> {
     let document = tree::build(layout, limits)?;
     let pages = lay_out(document.pages, limits)?.pages;
     let pdf = paint::write(document.title, document.author, &pages)?;
@@ -88,6 +96,7 @@ mod tests {
     fn renders_a_readable_document() {
         let pdf = generate(
             Some(&document(vec![node("text", json!({}), vec![json!("Readable envío 123")])])),
+            None,
             &LIMITS,
         )
         .expect("a PDF");
@@ -101,14 +110,14 @@ mod tests {
         let layout = document(vec![node("text", json!({}), vec![json!("Stable output")])]);
 
         assert_eq!(
-            generate(Some(&layout), &LIMITS).expect("a PDF"),
-            generate(Some(&layout), &LIMITS).expect("a PDF")
+            generate(Some(&layout), None, &LIMITS).expect("a PDF"),
+            generate(Some(&layout), None, &LIMITS).expect("a PDF")
         );
     }
 
     #[test]
     fn refuses_what_the_contract_does_not_name() {
-        let refused = |layout: Value| generate(Some(&layout), &LIMITS).is_err();
+        let refused = |layout: Value| generate(Some(&layout), None, &LIMITS).is_err();
         let mut executable = document(vec![]);
 
         executable["children"][0]["properties"]["render"] = json!("arbitrary code");
@@ -138,7 +147,7 @@ mod tests {
         assert!(refused(document(vec![node("page", json!({}), vec![])])));
         assert!(refused(node("document", json!({}), vec![])));
         assert!(refused(node("page", json!({}), vec![])));
-        assert!(generate(None, &LIMITS).is_err());
+        assert!(generate(None, None, &LIMITS).is_err());
     }
 
     #[test]
@@ -149,8 +158,8 @@ mod tests {
             (0..12).map(|_| node("view", json!({ "style": { "height": 700 } }), vec![])).collect(),
         );
 
-        assert!(generate(Some(&many_nodes), &LIMITS).is_err());
-        assert!(generate(Some(&many_pages), &LIMITS).is_err());
+        assert!(generate(Some(&many_nodes), None, &LIMITS).is_err());
+        assert!(generate(Some(&many_pages), None, &LIMITS).is_err());
     }
 
     #[test]
@@ -160,7 +169,7 @@ mod tests {
             json!({ "style": { "width": 220, "height": 54, "borderBottomWidth": 0.75 } }),
             vec![],
         );
-        let pdf = generate(Some(&document(vec![rule])), &LIMITS).expect("a PDF");
+        let pdf = generate(Some(&document(vec![rule])), None, &LIMITS).expect("a PDF");
         let doc = lopdf::Document::load_mem(&pdf).expect("a readable PDF");
         let content = doc.get_and_decode_page_content(doc.get_pages()[&1]).expect("page content");
         // A full-area clip with coincident edges can leave hairlines in PDF readers.
@@ -186,7 +195,7 @@ mod tests {
                 json!({ "style": { "width": 200, "height": 100, key: "2 solid #333333" } }),
                 vec![],
             );
-            let pdf = generate(Some(&document(vec![rule])), &LIMITS).expect("a PDF");
+            let pdf = generate(Some(&document(vec![rule])), None, &LIMITS).expect("a PDF");
             let doc = lopdf::Document::load_mem(&pdf).expect("a readable PDF");
             let content = doc.get_and_decode_page_content(doc.get_pages()[&1]).expect("content");
             let points: Vec<(f32, f32)> = content
@@ -211,6 +220,33 @@ mod tests {
             );
             assert!(!points.is_empty() && points.into_iter().all(inside), "{key}");
         }
+    }
+
+    #[test]
+    fn a_request_font_is_matched_by_family_weight_and_style() {
+        use base64::Engine;
+
+        let bold = base64::engine::general_purpose::STANDARD
+            .encode(include_bytes!("../../fonts/Archivo_700Bold.ttf"));
+        let fonts = json!([{ "family": "Brand", "src": bold }]);
+        let text = |style: Value| node("text", json!({ "style": style }), vec![json!("Brand")]);
+        let layout = document(vec![
+            text(json!({ "fontFamily": "Brand", "fontWeight": "bold" })),
+            text(
+                json!({ "fontFamily": "Missing, Brand", "fontWeight": 300, "fontStyle": "italic" }),
+            ),
+        ]);
+        let pdf = generate(Some(&layout), Some(&fonts), &LIMITS).expect("a PDF");
+
+        assert!(pdf.windows(12).any(|window| window == b"Archivo-Bold"));
+        assert!(generate(Some(&layout), None, &LIMITS).is_err());
+        assert!(
+            generate(Some(&layout), Some(&json!([{ "family": "Brand", "src": "AAAA" }])), &LIMITS)
+                .is_err()
+        );
+        assert!(
+            generate(Some(&layout), Some(&json!([{ "src": bold, "url": "x" }])), &LIMITS).is_err()
+        );
     }
 
     #[test]
@@ -257,6 +293,6 @@ mod tests {
             ),
         ]);
 
-        assert_eq!(page_count(&generate(Some(&layout), &LIMITS).expect("a PDF")), 1);
+        assert_eq!(page_count(&generate(Some(&layout), None, &LIMITS).expect("a PDF")), 1);
     }
 }

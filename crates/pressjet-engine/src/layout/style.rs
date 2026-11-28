@@ -3,6 +3,7 @@
 use serde_json::{Map, Value};
 
 use crate::fonts::Family;
+use crate::layout::text::Decoration;
 
 /// Default font size in points.
 pub const DEFAULT_FONT_SIZE: f32 = 18.0;
@@ -167,6 +168,11 @@ pub struct Style {
     pub font_family: Option<Family>,
     pub font_size: Option<f32>,
     pub font_weight: Option<f32>,
+    /// Whether text is italic; inherited.
+    pub italic: Option<bool>,
+    /// Lines drawn with the text; carried to nested text, as CSS draws a parent's decoration
+    /// across its inline children.
+    pub decoration: Option<Decoration>,
     pub letter_spacing: Option<f32>,
     /// A multiple of the font size or a height in points. A multiple is inherited as a multiple,
     /// as in CSS, so each text resolves it against its own font size.
@@ -214,6 +220,8 @@ impl Default for Style {
             font_family: None,
             font_size: None,
             font_weight: None,
+            italic: None,
+            decoration: None,
             letter_spacing: None,
             line_height: None,
             text_align: None,
@@ -496,6 +504,27 @@ impl Style {
             "fontWeight" => {
                 self.font_weight = Some(font_weight(value).ok_or("Unsupported font weight")?);
             }
+            "fontStyle" => {
+                self.italic = match text {
+                    Some("normal") => Some(false),
+                    Some("italic" | "oblique") => Some(true),
+                    _ => return Err("fontStyle is normal or italic".into()),
+                }
+            }
+            "textDecoration" | "textDecorationLine" => {
+                let mut lines = Decoration::default();
+
+                for word in text.unwrap_or_default().split_whitespace() {
+                    match word {
+                        "underline" => lines.underline = true,
+                        "line-through" => lines.line_through = true,
+                        "none" => {}
+                        _ => return Err("textDecoration is none, underline or line-through".into()),
+                    }
+                }
+
+                self.decoration = Some(lines);
+            }
             "letterSpacing" => self.letter_spacing = points(value, container),
             "lineHeight" => self.line_height = line_height(value, container),
             "textAlign" => {
@@ -645,6 +674,8 @@ impl Style {
         self.font_family = self.font_family.or(parent.font_family);
         self.font_size = self.font_size.or(parent.font_size);
         self.font_weight = self.font_weight.or(parent.font_weight);
+        self.italic = self.italic.or(parent.italic);
+        self.decoration = self.decoration.or(parent.decoration);
         self.letter_spacing = self.letter_spacing.or(parent.letter_spacing);
         self.line_height = self.line_height.or(parent.line_height);
         self.text_align = self.text_align.or(parent.text_align);

@@ -406,7 +406,7 @@ mod tests {
     use sha2::{Digest, Sha256};
 
     use super::Signer;
-    use super::{find, read_signature_details, sign_document, Identity, RESERVED_BYTES};
+    use super::{Identity, RESERVED_BYTES, find, read_signature_details, sign_document};
     use crate::der;
     use crate::flow::draw_flow;
     use crate::limits::Limits;

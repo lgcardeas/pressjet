@@ -16,6 +16,7 @@ All notable changes are listed here. The format follows
   3.11, Go 1.26 and PHP 8.3 or newer; Node 18 and 20, Python 3.9 and 3.10, Go 1.22 to 1.25 and
   PHP 8.1 and 8.2 have reached or are about to reach their end of life. CI tests every supported
   version up to Node 26, Python 3.15, Go 1.27 and PHP 8.5.
+- The crates use Rust edition 2024. Output is unchanged.
 - Rust 1.100 builds the engine and the server (was 1.92). The server image runs on distroless
   Debian 13 and the HTML service on Python 3.15.
 - Python SDK: `ErrorCode` and `DiagnosticCode` are `StrEnum`s, so `str(code)` is the code itself

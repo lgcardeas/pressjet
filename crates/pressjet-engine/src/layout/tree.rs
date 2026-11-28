@@ -11,9 +11,9 @@ use std::sync::Arc;
 
 use serde_json::{Map, Value};
 
-use crate::fonts::{fonts, Family};
-use crate::images::{decode_base64, Picture, PixelBudget};
-use crate::layout::style::{Color, Container, Style, TextAlign, DEFAULT_FONT_SIZE};
+use crate::fonts::{Family, fonts};
+use crate::images::{Picture, PixelBudget, decode_base64};
+use crate::layout::style::{Color, Container, DEFAULT_FONT_SIZE, Style, TextAlign};
 use crate::layout::text::{Line, Shaped, Span};
 use crate::limits::Limits;
 

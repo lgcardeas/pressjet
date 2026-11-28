@@ -10,11 +10,7 @@ fn count(report: &Value, severity: &str) -> usize {
 }
 
 fn plural(count: usize, word: &str) -> String {
-    if count == 1 {
-        format!("1 {word}")
-    } else {
-        format!("{count} {word}s")
-    }
+    if count == 1 { format!("1 {word}") } else { format!("{count} {word}s") }
 }
 
 /// Writes the report of `subject` (a file name) as text.

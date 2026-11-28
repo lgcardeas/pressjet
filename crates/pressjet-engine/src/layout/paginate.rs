@@ -17,8 +17,8 @@
 
 use std::collections::VecDeque;
 
-use crate::layout::engine::{layout_page, layout_remaining, Reach};
-use crate::layout::style::{Length, BOTTOM, BOTTOM_LEFT, BOTTOM_RIGHT, TOP, TOP_LEFT, TOP_RIGHT};
+use crate::layout::engine::{Reach, layout_page, layout_remaining};
+use crate::layout::style::{BOTTOM, BOTTOM_LEFT, BOTTOM_RIGHT, Length, TOP, TOP_LEFT, TOP_RIGHT};
 use crate::layout::tree::{Kind, Node, PageSource};
 
 /// Keeps a node from being cut by a rounding error.
@@ -493,11 +493,11 @@ pub fn number_pages(pages: &mut [LaidPage]) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::{json, Value};
+    use serde_json::{Value, json};
 
-    use super::{number_pages, paginate, paginate_with, LaidPage};
+    use super::{LaidPage, number_pages, paginate, paginate_with};
     use crate::layout::engine::Reach;
-    use crate::layout::tree::{build, Kind, Node};
+    use crate::layout::tree::{Kind, Node, build};
     use crate::limits::Limits;
 
     const LIMITS: Limits = Limits {

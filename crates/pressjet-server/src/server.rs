@@ -9,7 +9,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use axum::body::{to_bytes, Body};
+use axum::Router;
+use axum::body::{Body, to_bytes};
 use axum::extract::{Request, State};
 use axum::http::header::{
     ACCESS_CONTROL_ALLOW_HEADERS, ACCESS_CONTROL_ALLOW_METHODS, ACCESS_CONTROL_ALLOW_ORIGIN,
@@ -18,11 +19,10 @@ use axum::http::header::{
 };
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use axum::response::Response;
-use axum::Router;
-use pressjet_engine::{Operation, FONT_FAMILIES, PAGE_SIZES, PROTOCOL_VERSION};
+use pressjet_engine::{FONT_FAMILIES, Operation, PAGE_SIZES, PROTOCOL_VERSION};
 
 use crate::config::{Authentication, Config};
-use crate::keys::{operation_name, Key, KeyRing, Kind, RateLimit};
+use crate::keys::{Key, KeyRing, Kind, RateLimit, operation_name};
 use crate::limiter::{Decision, Limiter};
 use crate::metrics::Metrics;
 use crate::pool::{Failure, Pool};
@@ -331,11 +331,7 @@ impl App {
 
         exchange.rate = Some(decision);
 
-        if decision.allowed {
-            Ok(())
-        } else {
-            Err(Failure::new(429, "rate_limited"))
-        }
+        if decision.allowed { Ok(()) } else { Err(Failure::new(429, "rate_limited")) }
     }
 
     async fn render(&self, request: Request, exchange: &mut Exchange) -> Result<Response, Failure> {

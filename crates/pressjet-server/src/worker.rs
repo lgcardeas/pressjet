@@ -3,7 +3,7 @@
 
 use std::io::{self, BufReader, BufWriter};
 
-use pressjet_engine::{run as render, Error, ErrorKind};
+use pressjet_engine::{Error, ErrorKind, run as render};
 
 use crate::protocol::{read_job, write_result};
 

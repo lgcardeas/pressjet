@@ -15,12 +15,12 @@
 
 use std::collections::HashSet;
 
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::fonts::fonts;
-use crate::layout::style::{Color, Direction, BOTTOM, LEFT, RIGHT, TOP};
+use crate::layout::style::{BOTTOM, Color, Direction, LEFT, RIGHT, TOP};
 use crate::layout::tree::{self, Kind, Node, STYLE_KEYS};
-use crate::layout::{lay_out, Laid};
+use crate::layout::{Laid, lay_out};
 use crate::limits::Limits;
 
 /// A box may pass an edge by this much before it is reported, so rounding is never a finding.
@@ -192,7 +192,9 @@ fn style_advice(key: &str) -> String {
         | "borderLeftColor" | "borderRightColor" => {
             "Only the top and bottom borders can differ from borderWidth. Draw a side rule as a view with width: 1 and a backgroundColor."
         }
-        "borderTopLeftRadius" | "borderTopRightRadius" | "borderBottomLeftRadius"
+        "borderTopLeftRadius"
+        | "borderTopRightRadius"
+        | "borderBottomLeftRadius"
         | "borderBottomRightRadius" => "Use borderRadius; the four corners share it.",
         "flexGrow" | "flexShrink" | "flexBasis" => {
             "Use flex: \"grow shrink basis\"; flex: 1 grows and shrinks from a basis of 0."
@@ -204,10 +206,14 @@ fn style_advice(key: &str) -> String {
             "Underlines are not drawn. Wrap the text in a view with borderBottomWidth."
         }
         "textTransform" => "Write the text in the case you need.",
-        "display" => "Every view is a flex container. Remove display; to hide a node, leave it out.",
+        "display" => {
+            "Every view is a flex container. Remove display; to hide a node, leave it out."
+        }
         "overflow" | "textOverflow" => "Nothing is clipped. Size the content so it fits.",
         "zIndex" => "Nodes are painted in the order written; write the one on top last.",
-        "verticalAlign" | "textAlignVertical" => "Use justifyContent or alignItems on the parent view.",
+        "verticalAlign" | "textAlignVertical" => {
+            "Use justifyContent or alignItems on the parent view."
+        }
         "alignContent" => "Use alignItems on the view, or alignSelf on a child.",
         "whiteSpace" | "wordBreak" | "wordWrap" | "hyphens" => {
             "Line breaking is not configurable. Use \"\\n\" in a string for a forced break."
@@ -218,7 +224,9 @@ fn style_advice(key: &str) -> String {
         "fixed" | "wrap" | "break" | "pageNumberText" | "src" => {
             "It is a property, not a style: move it out of \"style\", beside it in \"properties\"."
         }
-        "size" | "orientation" => "Page size is the page's \"size\" property: LETTER, A4, LEGAL or A5.",
+        "size" | "orientation" => {
+            "Page size is the page's \"size\" property: LETTER, A4, LEGAL or A5."
+        }
         _ => "",
     };
 
@@ -241,7 +249,9 @@ fn kind_advice(kind: &str) -> String {
         "div" | "section" | "box" | "container" | "block" | "group" | "stack" | "header"
         | "footer" => "Use \"view\".",
         "span" | "p" | "paragraph" | "heading" | "title" | "label" | "h1" | "h2" | "h3" | "h4"
-        | "strong" | "b" | "em" => "Use \"text\"; nested text nodes are spans with their own style.",
+        | "strong" | "b" | "em" => {
+            "Use \"text\"; nested text nodes are spans with their own style."
+        }
         "img" | "picture" | "logo" => "Use \"image\" with a base64 \"src\".",
         "link" | "a" => "Links are not supported yet. Write the address as text.",
         "svg" | "canvas" | "line" | "rect" | "path" | "hr" | "divider" | "chart" => {
@@ -955,17 +965,17 @@ fn inspect(laid: &Laid, pointers: &[String], report: &mut Report) -> Vec<Value> 
             let heading = closing_text(&page.node);
             let body = opening_text(&laid.pages[index + 1].node);
 
-            if let (Some(heading), Some(body)) = (heading, body) {
-                if is_stranded_heading(heading, body) {
-                    inspector.find(
-                        "stranded_heading",
-                        Severity::Warning,
-                        heading,
-                        "a heading is the last thing on the page and what it introduces starts on the next".to_owned(),
-                        "Set break: true on the heading, or wrap the heading and the block after it in a view with wrap: false.",
-                        Vec::new(),
-                    );
-                }
+            if let (Some(heading), Some(body)) = (heading, body)
+                && is_stranded_heading(heading, body)
+            {
+                inspector.find(
+                    "stranded_heading",
+                    Severity::Warning,
+                    heading,
+                    "a heading is the last thing on the page and what it introduces starts on the next".to_owned(),
+                    "Set break: true on the heading, or wrap the heading and the block after it in a view with wrap: false.",
+                    Vec::new(),
+                );
             }
         }
 
@@ -1016,7 +1026,7 @@ pub fn check(layout: Option<&Value>, limits: &Limits) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::{json, Value};
+    use serde_json::{Value, json};
 
     use super::check;
     use crate::limits::Limits;

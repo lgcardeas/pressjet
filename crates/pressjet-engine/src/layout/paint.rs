@@ -3,6 +3,7 @@
 //! Clip the background to the rounded box, paint each border, then paint the node's content
 //! and its children. Each paint uses its own opacity.
 
+use krilla::Document as PdfDocument;
 use krilla::color::rgb;
 use krilla::geom::{Path, PathBuilder, Point};
 use krilla::metadata::Metadata;
@@ -11,12 +12,11 @@ use krilla::page::PageSettings;
 use krilla::paint::{Fill, FillRule, LineCap, LineJoin, Stroke, StrokeDash};
 use krilla::surface::Surface;
 use krilla::text::{GlyphId, KrillaGlyph};
-use krilla::Document as PdfDocument;
 
 use crate::fonts::fonts;
 use crate::layout::paginate::LaidPage;
 use crate::layout::style::{
-    BorderStyle, Color, Length, ObjectFit, BOTTOM, BOTTOM_LEFT, BOTTOM_RIGHT, LEFT, RIGHT, TOP,
+    BOTTOM, BOTTOM_LEFT, BOTTOM_RIGHT, BorderStyle, Color, LEFT, Length, ObjectFit, RIGHT, TOP,
     TOP_LEFT, TOP_RIGHT,
 };
 use crate::layout::tree::{Kind, Node};
@@ -403,16 +403,16 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds) {
                 ));
             }
 
-            if let Some(background) = span.background {
-                if let Some(path) = polygon(&[
+            if let Some(background) = span.background
+                && let Some(path) = polygon(&[
                     (run_start, origin_y + line.y),
                     (pen, origin_y + line.y),
                     (pen, origin_y + line.y + line.height),
                     (run_start, origin_y + line.y + line.height),
-                ]) {
-                    surface.set_fill(Some(fill(background, background.alpha)));
-                    surface.draw_path(&path);
-                }
+                ])
+            {
+                surface.set_fill(Some(fill(background, background.alpha)));
+                surface.draw_path(&path);
             }
 
             surface.set_fill(Some(fill(span.color, span.opacity.unwrap_or(span.color.alpha))));
@@ -502,11 +502,7 @@ fn object_fit(node: &Node, container: (f32, f32), image: (f32, f32)) -> (f32, f3
         ObjectFit::ScaleDown => {
             let (contained, natural) = (contain(), none());
 
-            if contained.0 < natural.0 {
-                contained
-            } else {
-                natural
-            }
+            if contained.0 < natural.0 { contained } else { natural }
         }
         ObjectFit::Fill => (cw, ch, points(px).unwrap_or(0.0), points(py).unwrap_or(0.0)),
     }

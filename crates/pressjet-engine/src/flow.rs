@@ -5,6 +5,7 @@
 
 use std::sync::Arc;
 
+use krilla::Document as PdfDocument;
 use krilla::color::rgb;
 use krilla::geom::Point;
 use krilla::metadata::{DateTime, Metadata};
@@ -12,13 +13,12 @@ use krilla::num::NormalizedF32;
 use krilla::page::PageSettings;
 use krilla::paint::{Fill, FillRule};
 use krilla::text::TextDirection;
-use krilla::Document as PdfDocument;
 use serde_json::{Map, Value};
 use time::OffsetDateTime;
 
 use crate::dates;
-use crate::fonts::{fonts, FaceId, ARCHIVO_REGULAR, ARCHIVO_SEMIBOLD};
-use crate::images::{decode_base64, Picture, PixelBudget};
+use crate::fonts::{ARCHIVO_REGULAR, ARCHIVO_SEMIBOLD, FaceId, fonts};
+use crate::images::{Picture, PixelBudget, decode_base64};
 use crate::layout::text::measure;
 use crate::limits::Limits;
 use crate::merge::{merge_documents, read_pdf_list};
@@ -526,7 +526,7 @@ fn write(flow: &Flow, pages: &[Vec<Mark>]) -> Result<Vec<u8>, String> {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::{json, Value};
+    use serde_json::{Value, json};
 
     use super::{draw_flow, wrap};
     use crate::fonts::ARCHIVO_REGULAR;
@@ -594,9 +594,9 @@ mod tests {
 
         unknown["script"] = json!("x");
 
-        assert!(refused(flow(json!((0..LIMITS.maximum_pages)
-            .map(|_| json!({ "type": "page" }))
-            .collect::<Vec<_>>()))));
+        assert!(refused(flow(json!(
+            (0..LIMITS.maximum_pages).map(|_| json!({ "type": "page" })).collect::<Vec<_>>()
+        ))));
         assert!(refused(flow(image("http://127.0.0.1/private"))));
         assert!(refused(flow(json!([{ "type": "reserve", "amount": 261 }]))));
         assert!(refused(flow(json!([{ "type": "text", "text": "x", "color": "red" }]))));

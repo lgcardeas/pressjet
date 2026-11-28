@@ -2,13 +2,13 @@
 //! is zero and the default shrink factor is one. Layout coordinates stay unrounded.
 
 use taffy::prelude::{
-    auto, length, percent, AlignContent, AlignItems, AvailableSpace, Dimension, Display,
-    FlexDirection, FlexWrap, JustifyContent, LengthPercentage, LengthPercentageAuto, NodeId,
-    Position, Rect, Size, TaffyTree,
+    AlignContent, AlignItems, AvailableSpace, Dimension, Display, FlexDirection, FlexWrap,
+    JustifyContent, LengthPercentage, LengthPercentageAuto, NodeId, Position, Rect, Size,
+    TaffyTree, auto, length, percent,
 };
-use taffy::{compute_leaf_layout, Style as TaffyStyle};
+use taffy::{Style as TaffyStyle, compute_leaf_layout};
 
-use crate::layout::style::{Align, Direction, Length, Style, Wrap, BOTTOM, LEFT, RIGHT, TOP};
+use crate::layout::style::{Align, BOTTOM, Direction, LEFT, Length, RIGHT, Style, TOP, Wrap};
 use crate::layout::text::Line;
 use crate::layout::tree::{Frame, Kind, Node};
 
@@ -279,11 +279,7 @@ struct Pass<'a> {
 
 /// The children a pass lays out.
 fn laid_out(node: &Node, windowed: bool) -> usize {
-    if windowed {
-        node.window_end.min(node.children.len())
-    } else {
-        node.children.len()
-    }
+    if windowed { node.window_end.min(node.children.len()) } else { node.children.len() }
 }
 
 impl<'a> Pass<'a> {
@@ -615,7 +611,7 @@ pub fn layout_remaining(
 mod tests {
     use serde_json::json;
 
-    use super::{layout_remaining, plan_windows, run_pass, Reach};
+    use super::{Reach, layout_remaining, plan_windows, run_pass};
     use crate::layout::tree::build;
     use crate::limits::Limits;
 

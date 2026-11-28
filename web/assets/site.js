@@ -1,3 +1,5 @@
+import { updateCode } from "./code.js";
+
 async function readAsset(name, type = "json") {
   const response = await fetch(new URL(name, import.meta.url));
   if (!response.ok) throw new Error("Could not load " + name);
@@ -49,11 +51,7 @@ const saveJSON = (v, n) =>
   save(new Blob([JSON.stringify(v, null, 2)], { type: "application/json" }), n);
 function previewDoc(el, d) {
   el.replaceChildren();
-  el.append(
-    make("small", "PRESSJET   /   DOCUMENT STUDIO"),
-    make("h3", d.title),
-    make("p", d.intro),
-  );
+  el.append(make("small", "PRESSJET"), make("h3", d.title), make("p", d.intro));
   d.sections.forEach((s) => {
     const row = make("div");
     row.append(make("h4", s.label), make("p", s.example));
@@ -72,7 +70,7 @@ function selectSample(i) {
   $("#sheet").replaceChildren(im);
   $("#previewLabel").textContent = "Native PDF / A4";
   $("#pdf").textContent = "Download sample PDF ↓";
-  $("#code").textContent = JSON.stringify(active.template, null, 2);
+  updateCode($("#code"), JSON.stringify(active.template, null, 2), "json");
   $("#status").textContent =
     "Sample loaded. Try a brief such as “Make an agenda”. Local AI may download a model. Offline mode matches three sample layouts.";
   [...$("#samples").children].forEach((b, j) =>
@@ -94,15 +92,6 @@ $("#pdf").onclick = () => {
 };
 $("#template").onclick = () => saveJSON(active.template, "template.json");
 $("#data").onclick = () => saveJSON(active.data, "data.json");
-$("#icon").onclick = async () => {
-  const u = document.querySelector(".brand img").src;
-  const a = make("a");
-  a.download = "pressjet-icon.svg";
-  a.href = u;
-  document.body.append(a);
-  a.click();
-  a.remove();
-};
 const schema = {
   type: "object",
   properties: {
@@ -143,7 +132,7 @@ function compile(d) {
       size: "A4",
       style: { padding: 46, fontFamily: "Helvetica", color: "#182b27" },
     },
-    text("PRESSJET   /   DOCUMENT STUDIO", {
+    text("PRESSJET", {
       fontSize: 10,
       color: "#a32d12",
       marginBottom: 24,
@@ -252,7 +241,7 @@ $("#form").onsubmit = async (e) => {
     previewDoc($("#printout"), d);
     $("#previewLabel").textContent = "Browser layout preview / A4";
     $("#pdf").textContent = "Render draft PDF ↓";
-    $("#code").textContent = JSON.stringify(active.template, null, 2);
+    updateCode($("#code"), JSON.stringify(active.template, null, 2), "json");
     [...$("#samples").children].forEach((b) =>
       b.setAttribute("aria-pressed", "false"),
     );
@@ -366,6 +355,11 @@ function perf() {
       metrics.map((m) => m[k] + " " + unit).join(", "),
   );
 }
+const selectedPages = Number(new URLSearchParams(location.search).get("pages"));
+const selectedSize = metrics.findIndex(
+  (entry) => entry.pages === selectedPages,
+);
+if (selectedSize !== -1) $("#pages").value = selectedSize;
 $("#pages").oninput = perf;
 $("#metric").onchange = perf;
 perf();
@@ -550,10 +544,11 @@ function showFormat(f) {
   $("#fmtDesc").textContent = html
     ? "Populated markup and print CSS for the isolated HTML worker."
     : "A document contains pages. Each page holds the text, images and views to lay out.";
-  $("#sourcecode").textContent = html
-    ? a.body.html
-    : JSON.stringify(a.body, null, 2);
-  $("#sourcecode").scrollTop = 0;
+  updateCode(
+    $("#sourcecode"),
+    html ? a.body.html : JSON.stringify(a.body, null, 2),
+    html ? "xml" : "json",
+  );
   $("#proof").src = a.image;
   $("#proof").alt =
     "Invoice 1042 rendered from " + (html ? "HTML" : "native JSON");
@@ -568,30 +563,6 @@ $("#signed").onclick = () =>
   downloadFile(invoice.signed, "invoice-1042-test-signed.pdf");
 $("#getrequest").onclick = () =>
   saveJSON(invoice[format].body, "invoice-1042-" + format + "-request.json");
-document.querySelectorAll(".copy").forEach(
-  (btn) =>
-    (btn.onclick = async () => {
-      const text = document.getElementById(btn.dataset.copy).textContent;
-      try {
-        await navigator.clipboard.writeText(text);
-        btn.textContent = "Copied ✓";
-      } catch {
-        const r = document.createRange();
-        r.selectNodeContents(document.getElementById(btn.dataset.copy));
-        const s = getSelection();
-        s.removeAllRanges();
-        s.addRange(r);
-        btn.textContent = "Selected · copy with keyboard";
-      }
-      setTimeout(
-        () =>
-          (btn.textContent =
-            btn.dataset.copy === "startup" ? "Copy commands" : "Copy source"),
-        2200,
-      );
-    }),
-);
-
 function renderOnDevice(template, data) {
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL("./render-worker.js", import.meta.url), {

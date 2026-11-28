@@ -10,6 +10,7 @@
     <title>Install Beta 1 · Pressjet</title>
     <link rel="stylesheet" href="blog/blog.css" />
     <link rel="icon" href="pressjet-icon.svg" />
+    <link rel="stylesheet" href="assets/code.css" />
   </head>
   <body>
     <header>
@@ -53,7 +54,9 @@
             and its matching checksum from the release. Extract the archive and
             run these commands inside it.
           </p>
-          <pre><code>printf '%s\n' '{"type":"document","properties":{},"children":[{"type":"page","properties":{},"children":[{"type":"text","properties":{},"children":["First print"]}]}]}' &gt; hello.json
+          <pre
+            data-language="bash"
+          ><code>printf '%s\n' '{"type":"document","properties":{},"children":[{"type":"page","properties":{},"children":[{"type":"text","properties":{},"children":["First print"]}]}]}' &gt; hello.json
 ./pressjet render hello.json -o hello.pdf</code></pre>
           <h2 id="sdks">Install the SDK for your app</h2>
           <ul>
@@ -85,7 +88,9 @@
             >
           </p>
           <h2 id="service">Run the HTTP service</h2>
-          <pre><code>export PRESSJET_API_KEY="$(openssl rand -hex 32)"
+          <pre
+            data-language="bash"
+          ><code>export PRESSJET_API_KEY="$(openssl rand -hex 32)"
 docker run --rm -p 127.0.0.1:8080:8080 \
   -e PRESSJET_API_KEY ghcr.io/tonysantana1492/pressjet:0.1.0-beta.1</code></pre>
           <p>
@@ -118,5 +123,20 @@ docker run --rm -p 127.0.0.1:8080:8080 \
         </aside>
       </div>
     </main>
+    <footer class="site-footer">
+      <div class="wrap footer-layout">
+        <a class="brand" href="index.html"
+          ><img src="pressjet-icon.svg" alt="" />Pressjet</a
+        >
+        <nav class="footer-links" aria-label="Footer">
+          <a href="index.html#benchmarks">Benchmarks</a>
+          <a href="blog/index.html">Blog</a>
+          <a href="beta.html">Install beta</a>
+          <a href="https://github.com/tonysantana1492/pressjet">GitHub ↗</a>
+        </nav>
+        <p class="footer-copyright">© 2026 Pressjet. All rights reserved.</p>
+      </div>
+    </footer>
+    <script type="module" src="assets/code.js"></script>
   </body>
 </html>

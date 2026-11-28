@@ -1081,10 +1081,9 @@ footer .wrap {
 }
 .raceRow,
 .darkpanel .raceRow {
-  grid-template-columns: minmax(86px, 1fr) minmax(48px, 2.1fr) minmax(
-      76px,
-      1fr
-    ) minmax(84px, 1fr);
+  grid-template-columns:
+    minmax(86px, 1fr) minmax(48px, 2.1fr) minmax(76px, 1fr)
+    minmax(84px, 1fr);
 }
 .versus {
   font: 600 11px/1.35 var(--mono);
@@ -1236,4 +1235,78 @@ footer .wrap {
   .hero .intro {
     line-height: 1.4;
   }
+}
+
+/* Allow code and chart columns to shrink before scrolling their contents. */
+.hero,
+.lab,
+.benchgrid,
+.deploygrid,
+.formatgrid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.lab > *,
+.benchgrid > *,
+.deploygrid > *,
+.formatgrid > *,
+.racedata > * {
+  min-width: 0;
+}
+.raceRow > span:first-child {
+  overflow-wrap: anywhere;
+}
+.pills {
+  flex-wrap: wrap;
+}
+.scale-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-top: 17px;
+  font-size: 14px;
+}
+.service-lead {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+  font-size: 15px;
+}
+.hero .art {
+  align-self: center;
+}
+#native-benchmark {
+  scroll-margin-top: 20px;
+}
+.sourcepanel .code-frame pre,
+.controls .code-frame pre,
+.install .code-frame pre {
+  background: transparent;
+  color: inherit;
+  height: auto;
+  border: 0;
+  max-height: 17rem;
+  font: inherit;
+}
+@media (max-width: 720px) {
+  .hero,
+  .lab,
+  .benchgrid,
+  .deploygrid,
+  .formatgrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 410px) {
+  .raceRow,
+  .darkpanel .raceRow {
+    grid-template-columns: minmax(0, 1fr) minmax(45px, 0.5fr) minmax(63px, auto);
+    gap: 4px 8px;
+    padding-block: 5px;
+  }
+  .raceRow .track {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+}
+.workload-note {
+  margin: 13px 0;
 }

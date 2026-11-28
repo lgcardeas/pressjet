@@ -10,6 +10,7 @@
     <title>Move one invoice off Gotenberg · Pressjet Blog</title>
     <link rel="icon" href="../pressjet-icon.svg" />
     <link rel="stylesheet" href="blog.css" />
+    <link rel="stylesheet" href="../assets/code.css" />
   </head>
   <body>
     <header>
@@ -60,13 +61,102 @@
             you send and has no external network access. Here is a request for
             an invoice with inline CSS and no external assets.
           </p>
-          <pre
-            tabindex="0"
-          ><code>jq -n --rawfile html invoice.html &#x27;{version: 1, html: $html}&#x27; |
+          <label class="example-language" hidden
+            >Example language
+            <select id="example-language" aria-controls="article-example">
+              <option value="bash">Shell</option>
+              <option value="javascript">JavaScript</option>
+              <option value="typescript">TypeScript</option>
+              <option value="python">Python</option>
+              <option value="go">Go</option>
+              <option value="php">PHP</option>
+            </select></label
+          >
+          <div id="article-example" data-code-example>
+            <pre
+              tabindex="0"
+              data-language="bash"
+            ><code>jq -n --rawfile html invoice.html '{version: 1, html: $html}' |
   curl --fail-with-body -sS http://localhost:8080/v1/html \
-    -H &quot;Authorization: Bearer $PRESSJET_API_KEY&quot; \
-    -H &#x27;Content-Type: application/json&#x27; \
+    -H "Authorization: Bearer $PRESSJET_API_KEY" \
+    -H 'Content-Type: application/json' \
     --data-binary @- -o candidate.pdf</code></pre>
+            <template data-language="javascript">
+              <pre><code>import { readFile, writeFile } from "node:fs/promises";
+import { Pressjet } from "pressjet";
+
+const client = new Pressjet({
+  baseUrl: "http://localhost:8080",
+  apiKey: process.env.PRESSJET_API_KEY
+});
+const html = await readFile("invoice.html", "utf8");
+const pdf = await client.html(html);
+await writeFile("candidate.pdf", pdf);</code></pre></template
+            ><template data-language="typescript">
+              <pre><code>import { readFile, writeFile } from "node:fs/promises";
+import { Pressjet } from "pressjet";
+
+const client = new Pressjet({
+  baseUrl: "http://localhost:8080",
+  apiKey: process.env.PRESSJET_API_KEY
+});
+const html: string = await readFile("invoice.html", "utf8");
+const pdf = await client.html(html);
+await writeFile("candidate.pdf", pdf);</code></pre></template
+            ><template data-language="python">
+              <pre><code>from os import environ
+from pathlib import Path
+
+import pressjet
+
+html = Path("invoice.html").read_text(encoding="utf-8")
+
+with pressjet.Client(api_key=environ["PRESSJET_API_KEY"], base_url="http://localhost:8080") as client:
+    Path("candidate.pdf").write_bytes(client.html(html))</code></pre></template
+            ><template data-language="go">
+              <pre><code>package main
+
+import (
+	"context"
+	"os"
+
+    pressjet "github.com/tonysantana1492/pressjet/sdks/go"
+)
+
+func must[T any](value T, err error) T {
+    if err != nil {
+        panic(err)
+    }
+    return value
+}
+
+func main() {
+    ctx := context.Background()
+    client := pressjet.NewClient()
+    html := must(os.ReadFile("invoice.html"))
+    pdf := must(client.HTML(ctx, string(html), nil))
+    if err := os.WriteFile("candidate.pdf", pdf, 0644); err != nil {
+        panic(err)
+    }
+}</code></pre></template
+            ><template data-language="php">
+              <pre><code>&lt;?php
+require __DIR__ . '/vendor/autoload.php';
+
+use Pressjet\Client;
+
+$client = new Client(
+    apiKey: getenv('PRESSJET_API_KEY'),
+    baseUrl: 'http://localhost:8080',
+);
+
+$html = file_get_contents('invoice.html');
+if ($html === false) {
+    throw new RuntimeException('Could not read invoice.html');
+}
+file_put_contents('candidate.pdf', $client-&gt;html($html));</code></pre>
+            </template>
+          </div>
           <h2 id="section-2">Give both PDFs the same inspection</h2>
           <p>
             Extract the text from each with <code>pdftotext -layout</code>.
@@ -110,12 +200,20 @@
         ><a href="index.html">All articles ↗</a>
       </div>
     </main>
-    <footer>
-      <div class="wrap end">
+    <footer class="site-footer">
+      <div class="wrap footer-layout">
         <a class="brand" href="../index.html"
-          ><img alt="" src="../pressjet-icon.svg" />Pressjet</a
-        ><a href="index.html">All articles ↑</a>
+          ><img src="../pressjet-icon.svg" alt="" />Pressjet</a
+        >
+        <nav class="footer-links" aria-label="Footer">
+          <a href="../index.html#benchmarks">Benchmarks</a>
+          <a href="../blog/index.html">Blog</a>
+          <a href="../beta.html">Install beta</a>
+          <a href="https://github.com/tonysantana1492/pressjet">GitHub ↗</a>
+        </nav>
+        <p class="footer-copyright">© 2026 Pressjet. All rights reserved.</p>
       </div>
     </footer>
+    <script type="module" src="../assets/code.js"></script>
   </body>
 </html>

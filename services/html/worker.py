@@ -17,7 +17,7 @@ from urllib.parse import urljoin
 
 from accessible import finish_tables
 from fontTools.ttLib import TTFont
-from print_html import document_tree, layout_html
+from print_html import css_diagnostics, document_tree, layout_html
 from print_input import BASE, ProfileError
 
 MIB = 1024 * 1024
@@ -171,11 +171,15 @@ def render(data, limits, families, html_limit):
             return super().write(chunk)
 
     output = BoundedOutput()
-    layout.write_pdf(
-        output,
-        pdf_variant="pdf/ua-1" if profile == "pdf-ua-1" else None,
-        finisher=finish_tables if profile == "pdf-ua-1" else None,
-    )
+    decorative = {
+        e.get("src") for e in doc.etree_element.iter("img") if e.get("alt") == ""
+    }
+    with css_diagnostics(assets.omissions, decorative):
+        layout.write_pdf(
+            output,
+            pdf_variant="pdf/ua-1" if profile == "pdf-ua-1" else None,
+            finisher=finish_tables if profile == "pdf-ua-1" else None,
+        )
     return 4, output.getvalue()
 
 

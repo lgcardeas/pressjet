@@ -198,7 +198,7 @@ def page_nodes(page, assets, budget):
 
 
 @contextmanager
-def css_diagnostics(omissions):
+def css_diagnostics(omissions, decorative_images=()):
     """Stop on invalid print rules even when the layout library normally just logs them."""
 
     class Diagnostic(logging.Handler):
@@ -208,6 +208,10 @@ def css_diagnostics(omissions):
                 if query.startswith("screen ") and "," not in query:
                     return
             if record.msg == "Failed to load image at %r: %s" and record.args[0] in omissions:
+                return
+            if (record.msg == 'Image "%s" has no required alt description'
+                    and record.args[0] in decorative_images):
+                # The PDF finisher marks explicitly decorative images as artifacts.
                 return
             if record.levelno >= logging.WARNING:
                 # Log records can contain customer text, stylesheet values or resource URLs.

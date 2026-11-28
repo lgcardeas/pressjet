@@ -84,6 +84,10 @@ def main():
     assert post({"version": 1, "html": source}, authenticated=False)[0] == 401
     for payload, code in [
         ({"version": 1, "html": source, "extra": True}, "invalid_request"),
+        (
+            {"version": 1, "html": "<p>\U0010ffff</p>", "fontFamily": "Archivo"},
+            "invalid_document",
+        ),
         ({"version": 1, "html": " " * 262145}, "limit_exceeded"),
         (
             {
@@ -106,6 +110,19 @@ def main():
     ]:
         status, body = post(payload)
         assert status in (400, 422) and json.loads(body)["code"] == code, (status, body)
+
+    logo = (
+        Path(__file__).resolve().parents[2]
+        / "experiments/html-invoices/references/sparksuite/logo.png"
+    )
+    encoded = base64.b64encode(logo.read_bytes()).decode()
+    for alternative in ["", "Company logo"]:
+        illustrated = source.replace(
+            "<h1>", f'<img src="logo" alt="{alternative}" width="20"><h1>', 1
+        )
+        data = pdf(illustrated, profile="pdf-ua-1", images={"logo": encoded})
+        tags = subprocess.check_output(["pdfinfo", "-struct", "-"], input=data).decode()
+        assert ("Figure" in tags) == bool(alternative)
 
     def invoice(count):
         rows = "".join(

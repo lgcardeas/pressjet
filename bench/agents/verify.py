@@ -120,13 +120,14 @@ def verify(checks: dict, pdf: str) -> dict:
         results.append({"check": name, "pass": bool(passed), "detail": "" if passed else detail[:300]})
 
     try:
-        count = int(re.search(r"^Pages:\s+(\d+)", run("pdfinfo", pdf), re.M).group(1))
+        info = run("pdfinfo", pdf)
+        count = int(re.search(r"^Pages:\s+(\d+)", info, re.M).group(1))
         pages = page_texts(pdf, count)
         boxes = word_boxes(pdf)
         record("readable", count > 0, "no pages")
     except Exception as error:  # A file poppler cannot read fails every check.
         record("readable", False, f"{type(error).__name__}: {error}")
-        count, pages, boxes = 0, [], []
+        count, pages, boxes, info = 0, [], [], ""
 
     squeezed = [squeeze(page) for page in pages]
     whole = "".join(squeezed)
@@ -135,6 +136,19 @@ def verify(checks: dict, pdf: str) -> dict:
     if "pages" in checks:
         bounds = checks["pages"]
         record("pages", bounds["min"] <= total <= bounds["max"], f"{total} pages, expected {bounds['min']} to {bounds['max']}")
+
+    if "page_labels" in checks:
+        record("page_labels", [page.strip() for page in pages] == checks["page_labels"],
+               "per-page text differs from the labels in source order")
+
+    if checks.get("a4_portrait"):
+        record("a4_portrait", len(boxes) == total > 0 and all(
+            abs(w - 595.28) <= 1 and abs(h - 841.89) <= 1 for w, h, _ in boxes
+        ), "page dimensions differ from A4 portrait")
+
+    if "pdf_title" in checks:
+        title = re.search(r"^Title:\s*(.*?)$", info, re.M)
+        record("pdf_title", title is not None and title.group(1) == checks["pdf_title"], "PDF title differs")
 
     if "required_text" in checks:
         missing = [text for text in checks["required_text"] if squeeze(text) not in whole]

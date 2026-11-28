@@ -7,6 +7,7 @@ same on every machine.
 """
 
 import csv
+import hashlib
 import json
 import pathlib
 
@@ -240,6 +241,18 @@ def contract() -> None:
     (folder / "checks.json").write_text(json.dumps(checks, indent=1, ensure_ascii=False) + "\n")
 
 
+def dispatch(count: int) -> None:
+    folder = TASKS / f"dispatch-{count}"
+    folder.mkdir(exist_ok=True)
+    labels = ["Dispatch " + hashlib.sha256(f"pressjet-test/{i}".encode()).hexdigest()[:12]
+              for i in range(count)]
+    data = {"pages": [{"label": label} for label in labels]}
+    checks = {"pages": {"min": count, "max": count}, "page_labels": labels,
+              "a4_portrait": True, "pdf_title": "Dispatch slips"}
+    (folder / "labels.json").write_text(json.dumps(data, indent=2) + "\n")
+    (folder / "checks.json").write_text(json.dumps(checks, indent=2) + "\n")
+
+
 if __name__ == "__main__":
     for name in ("invoice", "report", "datasheet", "contract"):
         (TASKS / name).mkdir(exist_ok=True)
@@ -248,3 +261,5 @@ if __name__ == "__main__":
     report()
     datasheet()
     contract()
+    for count in (1, 200):
+        dispatch(count)

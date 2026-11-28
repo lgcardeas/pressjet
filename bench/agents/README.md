@@ -3,8 +3,20 @@
 This benchmark answers one question: when an AI coding agent is asked for a PDF, what does it
 cost, and is the PDF correct, with the agent as it comes and with the agent given Pressjet?
 
-Everything needed to check or repeat it is here: the tasks, the checks, the harness, and for every
-run the agent's unedited transcript, the files it wrote and the PDF it produced.
+The [72-session replication](results/2026-11-28-matched/README.md) archives the task inputs,
+independent checks, provider counters and generated PDFs. The [guided follow-up](results/2026-11-28-guided/README.md)
+measures dispatch exports when the app supplies its installed template command.
+
+The original study below used the native binary and project skill. The replication also makes
+the template CLI available in the Pressjet condition. Its public event logs retain usage and
+tool types, and omit conversation contents, local paths and account identifiers.
+
+## Measuring template authoring
+
+[Live model trials](template-trials/README.md) compare literal native JSON, a new template, SDK
+code, and selecting an existing layout. A second task asks the model for original paragraphs.
+[Scaling benchmarks](tokens/README.md) count both sides of each model payload and verify PDF
+bytes, physical pages, text order and timings for documents of 1 to 200 pages.
 
 ## What is compared
 
@@ -37,7 +49,12 @@ Each task is a folder in [tasks](tasks) with a `TASK.md` the agent reads, its da
 | [datasheet](tasks/datasheet/TASK.md) | A one-page A4 data sheet with three tables | Symbols (±, ≤, µ, Ω, ², ₂, →, ⌀, τ) and names in Greek, Cyrillic, Polish, Turkish and Danish, all as real text |
 | [contract](tasks/contract/TASK.md) | A Letter contract with 14 clauses and a signature block | Long justified text, headings kept with their clause, a two-column block that must not split |
 
-The tasks were written before any agent ran, and are not changed after seeing results. Writing
+The replication adds [one dispatch slip](tasks/dispatch-1/TASK.md) and [200 slips](tasks/dispatch-200/TASK.md).
+Their seven checks cover readability, page count, exact selectable text on each page, A4 portrait
+dimensions, PDF title, text inside the page and word overlap. The measured dispatch outcome does
+not test the exact font size or inset. The four general tasks retain their original checks.
+
+The four original tasks were written before any agent ran, and are not changed after seeing results. Writing
 them exposed one gap, closed before the first run: the data sheet contains `⌀` (U+2300), which
 the embedded fonts did not have, so a symbol font (DejaVu Sans) was added to the engine as a
 fallback. No task uses CJK, Arabic, Hebrew or emoji, which Pressjet cannot draw yet; a task that
@@ -78,7 +95,8 @@ Known limits of the checks:
 | Time | wall clock of the whole process | the same |
 
 Input tokens count every token the model read in every turn, so a run with more turns re-reads its
-context more times. That is what a user pays for, at the cached rate where it applies.
+context more times. The token counts measure work processed. Cache reads, cache writes and output
+can have different rates. Claude's USD figure is the CLI's estimate for the session.
 
 ## Running it
 

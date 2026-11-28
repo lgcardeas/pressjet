@@ -1,0 +1,19 @@
+# Measuring token use and PDF quality by task
+
+## Unit of observation
+
+A session starts with the brief and ends when the agent finishes producing and checking the PDF. Retries, tool calls and repeated reads of context count toward the session. Elapsed time includes the provider, network, tools and local rendering. Claude's final event reports ordinary input, cache creation and cache reads separately. Total input adds all three. Codex reports input that already includes cache reads. Subtracting reads once gives fresh input. Only Claude provides a CLI dollar estimate. [Audit implementation](../../bench/agents/matched_stats.py) · [Claude cache accounting](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) · [Codex events](https://developers.openai.com/codex/noninteractive/)
+
+The general suite weights four tasks equally by frequency. Each dispatch size has its own result. Percent savings is the reduction in the sum of resources relative to the default condition. A reduction in output can coincide with higher input or a higher dollar estimate. [Design and definitions](../../bench/agents/results/2026-11-28-matched/README.md)
+
+## Attribution and uncertainty
+
+Each pair shares an agent, task and repetition number. The descriptive 95% percentile interval uses 10,000 resamples of pairs within each task, holding the task mix fixed. Successful renderer invocations and PDF producer metadata establish adoption. Poppler checks content, pagination and selected geometry against each task's criteria. Three repetitions describe variation within the sampled tasks. They give limited evidence about other sectors, languages, models or dates. The checks capture only part of visual quality. A task with a matching saved layout gets its own reuse result. [Statistical calculation](../../bench/agents/matched_stats.py) · [Verifier](../../bench/agents/verify.py) · [Scope of checks](../../bench/agents/README.md)
+
+## Results suitable for publication
+
+- For Codex, mean output fell from 2,440.75 to 1,287.92 tokens, total input fell from 214,820.67 to 158,904.08 and time fell from 57.325 to 35.15 seconds. Fresh input rose from 18,042 to 18,701. Output savings averaged 47.2%, with a descriptive paired interval of 44.4% to 50.1%. All twelve PDFs in each condition passed. [Means](../../bench/agents/results/2026-11-28-matched/summary.csv) · [Intervals](../../bench/agents/results/2026-11-28-matched/paired.csv)
+- For Claude Code, mean output fell from 2,340.5 to 2,202.5 tokens. The 5.9% mean savings had an interval from −11.1% to +20.8%. Total input rose 27.8% and estimated cost rose from $0.08055 to $0.09468 per attempt. Twelve default PDFs and eleven Pressjet PDFs passed. A table heading wrapped in the remaining PDF. [Results and affected PDF](../../bench/agents/results/2026-11-28-matched/README.md)
+- At 200 pages the default agents used procedural generators and averaged 906 output tokens for Claude and 875 for Codex. With Pressjet available they averaged 725 and 652, respectively. All 24 dispatch PDFs across both sizes passed. All 36 primary treatment PDFs identified Pressjet and each recorded a successful native render. Neither agent independently selected the template CLI. [Session outcomes and producers](../../bench/agents/results/2026-11-28-matched/runs.csv)
+
+The most consistent finding is the reduction in Codex output on the four general documents. An ordinary agent session includes scripts, caching and verification. A request to generate a particular representation measures a different task. These data cover one day, two models and one host. Claude's interval allows increases as well as reductions. The passing PDF counts describe these attempts and do not establish equal reliability across future documents. [Protocol and limitations](../../bench/agents/results/2026-11-28-matched/README.md)

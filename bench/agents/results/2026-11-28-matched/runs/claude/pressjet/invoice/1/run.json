@@ -1,0 +1,86 @@
+{
+ "agent": "claude",
+ "arm": "pressjet",
+ "task": "invoice",
+ "repetition": 1,
+ "seconds": 19.4,
+ "timedOut": false,
+ "model": "claude-sonnet-5-5",
+ "agentVersion": "2.1.310",
+ "skills": [
+  "pressjet-pdf"
+ ],
+ "failed": false,
+ "inputTokens": 165837,
+ "cachedInputTokens": 150787,
+ "outputTokens": 2360,
+ "costUsd": 0.09884670000000001,
+ "turns": 9,
+ "toolCalls": 7,
+ "usedPressjet": true,
+ "usedSkill": true,
+ "verify": {
+  "ok": true,
+  "passed": 10,
+  "total": 10,
+  "pages": 6,
+  "checks": [
+   {
+    "check": "readable",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "pages",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "required_text",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "once_each",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "each_page_text",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "page_numbers",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "same_page",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "rows_not_split",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "inside_page",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "no_overlap",
+    "pass": true,
+    "detail": ""
+   }
+  ]
+ },
+ "exitCode": 0,
+ "rendererOperations": {
+  "pressjet render (0)": 2,
+  "pressjet render (1)": 1
+ },
+ "usageReported": true
+}

@@ -1,0 +1,85 @@
+{
+ "agent": "claude",
+ "arm": "pressjet",
+ "task": "report",
+ "repetition": 3,
+ "seconds": 23.1,
+ "timedOut": false,
+ "model": "claude-sonnet-5-5",
+ "agentVersion": "2.1.310",
+ "skills": [
+  "pressjet-pdf"
+ ],
+ "failed": false,
+ "inputTokens": 167722,
+ "cachedInputTokens": 152019,
+ "outputTokens": 2815,
+ "costUsd": 0.10613189999999999,
+ "turns": 11,
+ "toolCalls": 9,
+ "usedPressjet": true,
+ "usedSkill": true,
+ "verify": {
+  "ok": false,
+  "passed": 9,
+  "total": 10,
+  "pages": 3,
+  "checks": [
+   {
+    "check": "readable",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "pages",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "required_text",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "ordered",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "each_page_after_first_text",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "page_numbers",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "same_line",
+    "pass": false,
+    "detail": "not on one line: [['Region', 'Loads delivered', 'Revenue (k$)']]"
+   },
+   {
+    "check": "not_last_on_page",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "inside_page",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "no_overlap",
+    "pass": true,
+    "detail": ""
+   }
+  ]
+ },
+ "exitCode": 0,
+ "rendererOperations": {
+  "pressjet render (0)": 2
+ },
+ "usageReported": true
+}

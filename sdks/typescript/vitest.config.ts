@@ -8,6 +8,7 @@ export default defineConfig({
     alias: [
       { find: /^pressjet\/jsx-runtime$/, replacement: source("jsx-runtime.ts") },
       { find: /^pressjet\/jsx-dev-runtime$/, replacement: source("jsx-dev-runtime.ts") },
+      { find: /^pressjet\/template$/, replacement: source("template.ts") },
       { find: /^pressjet\/local$/, replacement: source("local.ts") },
       { find: /^pressjet$/, replacement: source("index.ts") },
     ],

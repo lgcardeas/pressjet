@@ -9,6 +9,7 @@
     "types": ["node"],
     "paths": {
       "pressjet": ["./src/index.ts"],
+      "pressjet/template": ["./src/template.ts"],
       "pressjet/local": ["./src/local.ts"],
       "pressjet/jsx-runtime": ["./src/jsx-runtime.ts"],
       "pressjet/jsx-dev-runtime": ["./src/jsx-dev-runtime.ts"]

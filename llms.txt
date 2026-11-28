@@ -4,6 +4,10 @@
 > milliseconds, as one self-contained binary with no browser. It also says what is wrong with a
 > document's layout, as data: each problem with its place and its fix.
 
+For an installed Node SDK and application-owned data, `pressjet-template --help` prints the
+compact authoring contract. Supply the model with field names and the desired layout. Render
+the saved template or a bundled layout against the actual records outside the model context.
+
 If you are an AI agent asked to make a PDF and the `pressjet` binary is available, read the guide
 first (it is short), write the document as JSON or with a small script, then run
 `pressjet render doc.json -o out.pdf` and act on the report it prints. `pressjet guide` prints the

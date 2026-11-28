@@ -1,0 +1,170 @@
+import { readFileSync } from "node:fs";
+import { document, image, page as nativePage, type PressjetNode } from "pressjet";
+import { renderLocal } from "pressjet/local";
+import { expandTemplate } from "pressjet/template";
+import { describe, expect, it } from "vitest";
+import { INVOICE_PNG, INVOICE_PNG_BASE64, readFixtureJson } from "./fixtures.js";
+import { buildInvoice } from "./invoice.js";
+
+const page = (...children: unknown[]) => ({ v: 1, root: ["document", ["page", ...children]] });
+const repeated = (child: unknown) => page(["each", "rows", child]);
+const field = (key: string) => ["field", key];
+
+describe("document templates", () => {
+  it("expands every node and property of the native conformance invoice", () => {
+    function compact(node: PressjetNode | string): unknown {
+      if (typeof node === "string") return node;
+      return [node.type, node.properties, ...node.children.map(compact)];
+    }
+    expect(expandTemplate({ v: 1, root: compact(buildInvoice()) })).toStrictEqual(
+      readFixtureJson("invoice.document.json"),
+    );
+  });
+
+  it("binds embedded images from the current row without interpolating arbitrary properties", () => {
+    const t = repeated(["image", { src: field("logo") }]);
+    for (const logo of [INVOICE_PNG_BASE64, `data:image/png;base64,${INVOICE_PNG_BASE64}`]) {
+      expect(expandTemplate(t, { rows: [{ logo }] })).toStrictEqual(
+        document({}, nativePage({}, image({ src: logo }))),
+      );
+    }
+    for (const logo of [
+      null,
+      true,
+      0,
+      [],
+      "bad===",
+      "https://example.org/image.png",
+      "logo.png",
+      "/etc/hosts",
+      "data:text/html;base64,PHAgLz4=",
+    ]) {
+      expect(() => expandTemplate(t, { rows: [{ logo }] })).toThrow("/1/src");
+    }
+    expect(() => expandTemplate(t, { rows: [{}] })).toThrow('expected own JSON field "logo"');
+    expect(() => expandTemplate(t, { rows: [{ logo: "/9j/".repeat(4_200_000) }] })).toThrow("size limit");
+    for (const input of [
+      repeated(["image", { src: ["field", "logo", "extra"] }]),
+      repeated(["image", { src: ["each", "logo", ["text"]] }]),
+      repeated(["image", { src: ["field", 33] }]),
+      repeated(["image", { src: field("logo"), style: field("style") }]),
+    ]) {
+      expect(() => expandTemplate(input, { rows: [] })).toThrow(/Pressjet template/);
+    }
+  });
+
+  it.skipIf(!process.env.PRESSJET_TEST_BINARY)(
+    "renders the bound image byte-identically to the native image builder",
+    async () => {
+      const options = { binaryPath: process.env.PRESSJET_TEST_BINARY! };
+      const t = page(["image", { src: field("logo") }]);
+      const [actual, native] = await Promise.all([
+        renderLocal(expandTemplate(t, { logo: INVOICE_PNG_BASE64 }), options),
+        renderLocal(document({}, nativePage({}, image({ src: INVOICE_PNG }))), options),
+      ]);
+      expect(Buffer.compare(actual, native)).toBe(0);
+      expect(Buffer.from(actual.subarray(0, 5)).toString()).toBe("%PDF-");
+    },
+  );
+
+  it("accepts all native style keys", () => {
+    const schema = JSON.parse(
+      readFileSync(new URL("../../../spec/document.schema.json", import.meta.url), "utf8"),
+    );
+    const style = Object.fromEntries(
+      Object.keys(schema.$defs.style.properties).map((key) => {
+        const rule = schema.$defs.style.properties[key];
+        const value =
+          rule.enum?.[0] ??
+          (rule.$ref === "#/$defs/color" ? "#123456" : rule.type === "string" ? "center" : 1);
+        return [key, value];
+      }),
+    );
+    expect(expandTemplate(page(["text", { style }, "x"])).children[0]?.children[0]?.properties.style).toEqual(
+      style,
+    );
+  });
+
+  it("keeps text verbatim and scopes nested repetitions to the current row", () => {
+    const template = repeated([
+      "text",
+      { style: { fontSize: 12 } },
+      field("__proto__"),
+      " ",
+      ["each", "parts", field("a.b")],
+    ]);
+    const row = { ["__proto__"]: '{"node":true}', parts: [{ "a.b": 0 }, { "a.b": "{{ignore}}" }] };
+    const result = expandTemplate(template, { rows: [row, row] });
+    const blocks = result.children[0]!.children;
+    expect(blocks[0]!.children).toEqual(['{"node":true}', " ", "0", "{{ignore}}"]);
+    expect(blocks[0]).toEqual(blocks[1]);
+    expect(blocks[0]!.properties.style).not.toBe(blocks[1]!.properties.style);
+  });
+
+  it("refuses missing values, implicit conversions and inherited fields", () => {
+    const t = page(["text", field("value")]);
+    for (const data of [
+      {},
+      { value: null },
+      { value: true },
+      { value: {} },
+      { value: [1] },
+      { value: Infinity },
+    ]) {
+      expect(() => expandTemplate(t, data)).toThrow(/field "value"/);
+    }
+    expect(() => expandTemplate(page(["text", field("constructor")]))).toThrow(
+      'expected own JSON field "constructor"',
+    );
+    expect(() =>
+      expandTemplate(
+        t,
+        Object.defineProperty({}, "value", {
+          enumerable: true,
+          get: () => {
+            throw new Error("called getter");
+          },
+        }),
+      ),
+    ).toThrow("expected own JSON field");
+    expect(() => expandTemplate(repeated(["text"]), { rows: [1] })).toThrow("must be an object");
+  });
+
+  it("validates the body of empty repetitions and preserves a valid empty section", () => {
+    expect(expandTemplate(repeated(["text", field("value")]), { rows: [] })).toEqual(expandTemplate(page()));
+    expect(() => expandTemplate(repeated(["unknown"]), { rows: [] })).toThrow("/root/1/1/2");
+    expect(() =>
+      expandTemplate({ v: 1, root: ["document", ["each", "rows", ["page"]]] }, { rows: [] }),
+    ).toThrow("at least one page");
+  });
+
+  it("rejects malformed descriptors, illegal children and filesystem image references", () => {
+    for (const template of [
+      { v: 2, root: ["document"] },
+      { v: 1, root: ["document"], typo: 1 },
+      { v: 1, root: ["each", "rows", ["document"]] },
+      page("plain text"),
+      page(["field", "name"]),
+      page(["each", "rows"]),
+      page(["text", ["view"]]),
+      page(["image", { src: "/tmp/logo.png" }]),
+      page(["image", { src: "AB==" }, "x"]),
+      page(["text", { margin: 2 }]),
+      page(["text", { style: { colour: "#222" } }]),
+    ]) {
+      expect(() => expandTemplate(template, { rows: [] })).toThrow(/Pressjet template at/);
+    }
+  });
+
+  it("bounds deep, oversized and repeatedly expanded inputs", () => {
+    let nested: unknown = ["text", "x"];
+    for (let i = 0; i < 40; i++) nested = ["view", nested];
+    expect(() => expandTemplate(page(nested))).toThrow("nesting");
+    const t = repeated(["text", field("body")]);
+    expect(() => expandTemplate(t, { rows: Array(500_001) })).toThrow("work limit");
+    expect(() => expandTemplate(t, { rows: [{ body: "x".repeat(100_001) }] })).toThrow("one text child");
+    expect(() => expandTemplate(t, { rows: Array(200).fill({ body: "x".repeat(100_000) }) })).toThrow(
+      "size limit",
+    );
+  });
+});

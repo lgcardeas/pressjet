@@ -1,0 +1,16 @@
+{
+  "v": 1,
+  "root": [
+    "document",
+    { "title": "Dispatch slips" },
+    [
+      "each",
+      "pages",
+      [
+        "page",
+        { "size": "A4", "style": { "padding": 32 } },
+        ["text", { "style": { "fontSize": 14 } }, ["field", "label"]]
+      ]
+    ]
+  ]
+}

@@ -1,0 +1,27 @@
+#!/bin/sh
+# Run from the repository root. Set PILOT_IMAGE and PRESSJET_BINARY to use existing builds.
+set -eu
+pilot="$PWD/experiments/html-invoices"
+out=${1:?supply an output directory}
+image=${PILOT_IMAGE:-pressjet-invoice-pilot}
+binary=${PRESSJET_BINARY:-target/static/release/pressjet}
+mkdir -p "$out"
+
+offline() {
+    timeout 30s docker run --rm -i --network none --read-only --tmpfs /tmp:size=32m \
+        --cap-drop ALL --security-opt=no-new-privileges --memory 256m --pids-limit 64 \
+        -v "$pilot:/pilot:ro" -w /pilot --entrypoint python "$image" -B "$@"
+}
+
+offline -m unittest
+for family in sparksuite anvil; do
+    offline references/render.py "$family" > "$out/$family.pdf"
+    offline migrate_reference.py "$family" < "$pilot/references/$family/invoice.html" > "$out/$family.json"
+    "$binary" render "$out/$family.json" -o "$out/$family-native.pdf"
+done
+offline import_invoice.py < "$pilot/references/anvil/items-pilot.html" > "$out/items.json"
+"$binary" render "$out/items.json" -o "$out/items.pdf"
+python3 "$pilot/references/check.py" --make-long > "$out/long.html"
+offline migrate_reference.py anvil < "$out/long.html" > "$out/long.json"
+"$binary" render "$out/long.json" -o "$out/long.pdf"
+python3 "$pilot/references/check.py" "$out"

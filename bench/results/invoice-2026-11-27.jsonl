@@ -1,0 +1,15 @@
+{"engine": "pressjet", "rows": 1, "pages": 1, "page_footers": true, "median_pdf_kib": 26.5, "samples_ms": [5.69, 6.82, 9.34, 6.3, 4.6, 4.32, 4.33], "median_ms": 5.69}
+{"engine": "gotenberg", "rows": 1, "pages": 1, "page_footers": true, "median_pdf_kib": 25.2, "samples_ms": [391.46, 510.04, 634.41, 424.79, 417.94, 315.08, 280.77], "median_ms": 417.94}
+{"engine": "browserless", "rows": 1, "pages": 1, "page_footers": true, "median_pdf_kib": 27.2, "samples_ms": [686.87, 775.87, 874.79, 877.19, 781.54, 862.23, 688.12], "median_ms": 781.54}
+{"engine": "weasyprint", "rows": 1, "pages": 1, "page_footers": true, "median_pdf_kib": 11.9, "samples_ms": [214.36, 248.28, 280.0, 166.91, 171.63, 163.57, 175.45], "median_ms": 175.45}
+{"engine": "react-pdf", "rows": 1, "pages": 1, "page_footers": true, "median_pdf_kib": 2.6, "samples_ms": [29.25, 15.2, 16.44, 18.81, 12.36, 14.75, 13.68], "median_ms": 15.2}
+{"engine": "pressjet", "rows": 100, "pages": 4, "page_footers": true, "median_pdf_kib": 42.9, "samples_ms": [18.96, 20.92, 17.87, 20.71, 24.45, 13.15, 14.65], "median_ms": 18.96}
+{"engine": "gotenberg", "rows": 100, "pages": 4, "page_footers": true, "median_pdf_kib": 32.7, "samples_ms": [435.1, 560.25, 446.89, 533.67, 412.78, 330.5, 347.55], "median_ms": 435.1}
+{"engine": "browserless", "rows": 100, "pages": 4, "page_footers": true, "median_pdf_kib": 96.8, "samples_ms": [766.99, 675.07, 693.21, 1198.93, 1259.09, 921.9, 996.63], "median_ms": 921.9}
+{"engine": "weasyprint", "rows": 100, "pages": 4, "page_footers": true, "median_pdf_kib": 21.0, "samples_ms": [861.18, 558.01, 975.46, 712.46, 460.05, 477.33, 461.22], "median_ms": 558.01}
+{"engine": "react-pdf", "rows": 100, "pages": 4, "page_footers": true, "median_pdf_kib": 11.6, "samples_ms": [838.58, 377.26, 471.03, 356.58, 110.21, 160.74, 151.69], "median_ms": 356.58}
+{"engine": "pressjet", "rows": 500, "pages": 17, "page_footers": true, "median_pdf_kib": 97.3, "samples_ms": [56.23, 79.86, 119.24, 86.57, 80.68, 84.06, 69.39], "median_ms": 80.68}
+{"engine": "gotenberg", "rows": 500, "pages": 17, "page_footers": true, "median_pdf_kib": 53.1, "samples_ms": [681.23, 575.62, 692.04, 648.08, 691.57, 378.64, 551.76], "median_ms": 648.08}
+{"engine": "browserless", "rows": 500, "pages": 17, "page_footers": true, "median_pdf_kib": 375.2, "samples_ms": [1217.85, 1195.44, 1267.97, 1238.78, 1292.24, 1063.67, 1239.33], "median_ms": 1238.78}
+{"engine": "weasyprint", "rows": 500, "pages": 17, "page_footers": true, "median_pdf_kib": 50.7, "samples_ms": [2069.32, 1998.29, 2119.41, 2034.6, 1720.79, 3186.78, 2583.78], "median_ms": 2069.32}
+{"engine": "react-pdf", "rows": 500, "pages": 17, "page_footers": true, "median_pdf_kib": 48.7, "samples_ms": [2710.93, 1918.1, 3610.63, 2695.56, 2257.79, 3426.27, 1896.82], "median_ms": 2695.56}

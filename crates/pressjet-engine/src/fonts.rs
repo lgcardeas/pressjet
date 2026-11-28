@@ -126,7 +126,7 @@ impl Face {
             }
         };
 
-        let metrics = |found: Option<ttf_parser::LineMetrics>, fallback: (f32, f32)| {
+        let metrics = |found: Option<rustybuzz::ttf_parser::LineMetrics>, fallback: (f32, f32)| {
             found.map_or(fallback, |line| {
                 (
                     f32::from(line.position) / units_per_em,
@@ -436,9 +436,10 @@ fn cached_face(
 /// What a font file says about itself: its family name, weight and whether it is italic. Fonts
 /// whose license forbids embedding them in a document are refused.
 fn describe(data: &[u8]) -> Result<(String, f32, bool), String> {
-    let face = ttf_parser::Face::parse(data, 0).map_err(|_| "a font could not be read")?;
+    let face =
+        rustybuzz::ttf_parser::Face::parse(data, 0).map_err(|_| "a font could not be read")?;
 
-    if face.permissions() == Some(ttf_parser::Permissions::Restricted) {
+    if face.permissions() == Some(rustybuzz::ttf_parser::Permissions::Restricted) {
         return Err("a font's license does not allow embedding it".into());
     }
 
@@ -448,8 +449,8 @@ fn describe(data: &[u8]) -> Result<(String, f32, bool), String> {
             .filter(|name| name.name_id == id && name.is_unicode())
             .find_map(|name| name.to_string())
     };
-    let family = name(ttf_parser::name_id::TYPOGRAPHIC_FAMILY)
-        .or_else(|| name(ttf_parser::name_id::FAMILY))
+    let family = name(rustybuzz::ttf_parser::name_id::TYPOGRAPHIC_FAMILY)
+        .or_else(|| name(rustybuzz::ttf_parser::name_id::FAMILY))
         .ok_or("a font has no family name")?;
 
     Ok((family, f32::from(face.weight().to_number()), face.is_italic()))

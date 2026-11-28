@@ -1663,7 +1663,6 @@ dependencies = [
  "sha2",
  "taffy",
  "time",
- "ttf-parser",
  "unicode-linebreak",
 ]
 

@@ -27,7 +27,6 @@ self_cell = "1"
 serde_json.workspace = true
 sha2.workspace = true
 taffy = "0.16"
-ttf-parser = { version = "0.25", default-features = false, features = ["std", "opentype-layout", "apple-layout", "variable-fonts", "glyph-names"] }
 time = { version = "0.3", features = ["parsing", "formatting", "macros"] }
 unicode-linebreak = "0.1"
 

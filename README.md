@@ -27,6 +27,23 @@ Compare Pressjet’s native JSON and public HTML endpoints with Gotenberg, Brows
 
 ## Quick start
 
+### Export a PDF from a Node.js app
+
+```ts
+import { writeFile } from "node:fs/promises";
+import { document, page, text } from "pressjet";
+import { renderLocal } from "pressjet/local";
+
+const invoice = document({ title: "Invoice 42" }, page({}, text({}, "Invoice 42")));
+await writeFile("invoice-42.pdf", await renderLocal(invoice));
+```
+
+The release package selects a native executable for Linux x64 or ARM64 during `npm install pressjet`.
+The app runs it on demand. For source builds and custom executable paths, see the
+[local SDK instructions](sdks/typescript/README.md#export-a-pdf-locally-in-nodejs).
+
+### Render over HTTP
+
 Run the server:
 
 ```bash

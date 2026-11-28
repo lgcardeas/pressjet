@@ -1,0 +1,77 @@
+import { execFile } from "node:child_process";
+import { DEFAULT_MAX_RESPONSE_BYTES, DEFAULT_TIMEOUT_MS, type DocumentInput } from "./client.js";
+
+export interface LocalRenderOptions {
+  /** An executable to use instead of the packaged binary. Also configurable via PRESSJET_BINARY. */
+  binaryPath?: string;
+  /** Maximum render time in milliseconds. Defaults to 60 seconds. */
+  timeoutMs?: number;
+  /** Cancels the render and stops its process. */
+  signal?: AbortSignal;
+}
+
+async function installedBinary(): Promise<string> {
+  if (process.platform === "linux" && (process.arch === "x64" || process.arch === "arm64")) {
+    try {
+      const renderer = await import(`pressjet-linux-${process.arch}`);
+      return renderer.default;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== "ERR_MODULE_NOT_FOUND" && code !== "MODULE_NOT_FOUND") throw error;
+    }
+  }
+  return "pressjet";
+}
+
+/** Renders a Pressjet document or JSX element to PDF bytes in a local Node.js child process. */
+export async function renderLocal(
+  document: DocumentInput,
+  options: LocalRenderOptions = {},
+): Promise<Uint8Array> {
+  const timeout = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  if (!Number.isInteger(timeout) || timeout < 1 || timeout > 2_147_483_647) {
+    throw new RangeError("timeoutMs must be an integer between 1 and 2147483647");
+  }
+  options.signal?.throwIfAborted();
+  const body = JSON.stringify({ version: 1, layout: document });
+  const binary = options.binaryPath ?? (process.env.PRESSJET_BINARY || (await installedBinary()));
+
+  return new Promise((resolve, reject) => {
+    const child = execFile(
+      binary,
+      ["render", "-", "--quiet", "--embedded-images-only"],
+      {
+        encoding: "buffer",
+        timeout,
+        maxBuffer: DEFAULT_MAX_RESPONSE_BYTES,
+        killSignal: "SIGKILL",
+        signal: options.signal,
+      },
+      (error, stdout, stderr) => {
+        if (!error) return resolve(stdout);
+        if (error.code === "ENOENT") {
+          return reject(
+            new Error(
+              `Cannot find the Pressjet executable "${binary}". Install the platform package or set PRESSJET_BINARY to its path.`,
+              { cause: error },
+            ),
+          );
+        }
+        if (error.killed && error.signal === "SIGKILL") {
+          return reject(new Error(`Local PDF render exceeded the ${timeout} ms timeout`, { cause: error }));
+        }
+        const detail = stderr.toString("utf8").trim();
+        reject(detail ? new Error(detail, { cause: error }) : error);
+      },
+    );
+    // A renderer that exits early can close its pipe before a large document finishes writing.
+    // In that case the process callback supplies the actual diagnostic.
+    child.stdin!.on("error", (error: NodeJS.ErrnoException) => {
+      if (error.code !== "EPIPE" && error.code !== "ECONNRESET") {
+        child.kill("SIGKILL");
+        reject(error);
+      }
+    });
+    child.stdin!.end(body);
+  });
+}

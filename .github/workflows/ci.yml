@@ -150,6 +150,29 @@ jobs:
       - run: pnpm lint
       - run: pnpm build
       - run: pnpm test
+        env:
+          PRESSJET_TEST_BINARY: ${{ github.workspace }}/target/static/release/pressjet
+      - name: Export from installed npm packages
+        run: |
+          stage=$(mktemp -d)
+          version=$(node -p "require('./package.json').version")
+          node scripts/stage-renderer.mjs x64 "$version" "$GITHUB_WORKSPACE/target/static/release/pressjet" "$stage/renderer"
+          npm pack --ignore-scripts --pack-destination "$stage" --silent
+          cd "$stage"
+          npm pack ./renderer --silent
+          mkdir app && cd app
+          npm init -y
+          npm install --offline --no-audit --no-fund ../*.tgz
+          node --input-type=module <<'JS'
+          import assert from "node:assert/strict";
+          import { createRequire } from "node:module";
+          import { document, page, text } from "pressjet";
+          import { renderLocal } from "pressjet/local";
+          const doc = document({}, page({}, text({}, "Local export")));
+          const pdf = await renderLocal(doc);
+          assert.equal(Buffer.from(pdf.subarray(0, 5)).toString(), "%PDF-");
+          assert.deepEqual(await createRequire(import.meta.url)("pressjet/local").renderLocal(doc), pdf);
+          JS
 
   go:
     name: Go SDK (Go ${{ matrix.go }})

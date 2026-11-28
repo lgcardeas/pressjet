@@ -4,7 +4,7 @@ The official TypeScript and JavaScript SDK for [Pressjet](https://github.com/ton
 the open PDF rendering service. Build documents with plain functions or JSX, and render, preview,
 merge, rasterize and sign PDFs on a Pressjet server.
 
-- No runtime dependencies.
+- The HTTP client uses the runtime’s built-in fetch.
 - Runs on Node 22+, Deno, Bun, browsers and edge runtimes: it only needs `fetch`.
 - ESM and CommonJS, with types.
 
@@ -15,9 +15,36 @@ pnpm add pressjet
 # or: npm install pressjet / yarn add pressjet / bun add pressjet
 ```
 
-You need a Pressjet server. Run one yourself; it listens on `http://localhost:8080` by default.
+## Export a PDF locally in Node.js
 
-## Quick start
+Use `pressjet/local` in the Node.js process of your application. Pass a document from the builders or
+a Pressjet JSX element. Each call runs the native renderer once and returns the PDF bytes in memory.
+
+```ts
+import { writeFile } from "node:fs/promises";
+import { document, page, text } from "pressjet";
+import { renderLocal } from "pressjet/local";
+
+const invoice = document({ title: "Invoice 42" }, page({}, text({}, "Invoice 42")));
+await writeFile("invoice-42.pdf", await renderLocal(invoice));
+```
+
+A tagged npm release includes an optional native package for Linux x64 or ARM64. Keep optional
+dependencies enabled when installing. When bundling a Node app, keep the SDK and its native
+package external and ship both with the app. The main SDK import also works in browsers.
+
+To supply your own matching executable, pass `{ binaryPath }` or set `PRESSJET_BINARY`. The SDK
+tries the explicit path, then the environment setting, then the installed platform package, then
+`pressjet` on `PATH`. In a source checkout, `scripts/build-binary.sh` builds a Linux binary at
+`target/static/release/pressjet` from the repository root.
+
+Use embedded image bytes, base64 or data URLs. Each render has a 60-second timeout, configurable
+with `timeoutMs`, and accepts an `AbortSignal` as `signal`. Renderer errors reject the promise
+with the CLI diagnostic. For HTML/CSS input, use the HTTP client’s `html` method.
+
+## Quick start with the HTTP client
+
+Run a Pressjet server and configure the client with its URL and API key.
 
 ```ts
 import { writeFile } from "node:fs/promises";

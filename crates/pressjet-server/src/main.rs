@@ -62,6 +62,7 @@ Usage:
       --scale <number>              Size of those images; 1 is 72 pixels per inch (default 1)
       --pages <list>                The pages to write as images, such as 1,3-5 (default: all)
       --quiet                       Do not print the layout report
+      --embedded-images-only        Read image data from the document only
   pressjet check <file> [--json]    Report layout problems without writing a PDF
   pressjet guide                    Print the document format guide for people and AI agents
   pressjet keys new [options]       Make an API key and the line for the key file
@@ -220,7 +221,7 @@ fn attach_images(node: &mut Value, base: &Path) -> Result<(), String> {
 }
 
 /// Reads a document or request file into a request body, with image files attached.
-fn read_request(input: &str) -> Result<Value, String> {
+fn read_request(input: &str, embedded_images_only: bool) -> Result<Value, String> {
     let mut text = Vec::new();
 
     if input == "-" {
@@ -241,7 +242,7 @@ fn read_request(input: &str) -> Result<Value, String> {
 
     let base = Path::new(input).parent().unwrap_or(Path::new(""));
 
-    if let Some(layout) = body.get_mut("layout") {
+    if !embedded_images_only && let Some(layout) = body.get_mut("layout") {
         attach_images(layout, base)?;
     }
 
@@ -330,7 +331,7 @@ fn write_page_images(
 fn render(arguments: &[&str]) -> Result<(), String> {
     const WITH_VALUE: [&str; 6] = ["-o", "--output", "--operation", "--png", "--scale", "--pages"];
 
-    known_flags(arguments, &WITH_VALUE, &["--quiet"])?;
+    known_flags(arguments, &WITH_VALUE, &["--quiet", "--embedded-images-only"])?;
 
     let inputs = positional(arguments, &WITH_VALUE);
     let [input] = inputs.as_slice() else {
@@ -357,12 +358,12 @@ fn render(arguments: &[&str]) -> Result<(), String> {
     let pages = option(arguments, &["--pages"])?.map(page_list).transpose()?;
     let quiet = arguments.contains(&"--quiet");
 
-    let body = read_request(input)?;
+    let body = read_request(input, arguments.contains(&"--embedded-images-only"))?;
     let subject = output.unwrap_or(input);
     let rendered =
         pressjet_engine::run(operation, body.to_string().as_bytes(), &LOCAL_LIMITS, None);
 
-    if operation != Operation::Generate {
+    if operation != Operation::Generate || (quiet && image_prefix.is_none() && rendered.is_ok()) {
         let bytes = rendered.map_err(|error| error.message)?;
 
         return write_result(output, &bytes);
@@ -410,7 +411,7 @@ fn check(arguments: &[&str]) -> Result<bool, String> {
     let [input] = inputs.as_slice() else {
         return Err("check needs exactly one file; see pressjet --help".into());
     };
-    let report = layout_report(&read_request(input)?)?;
+    let report = layout_report(&read_request(input, false)?)?;
 
     if arguments.contains(&"--json") {
         println!("{report}");

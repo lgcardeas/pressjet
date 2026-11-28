@@ -12,6 +12,6 @@
     "verbatimModuleSyntax": true,
     "forceConsistentCasingInFileNames": true,
     "skipLibCheck": false,
-    "types": []
+    "types": ["node"]
   }
 }

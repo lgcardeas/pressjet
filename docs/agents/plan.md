@@ -1,8 +1,8 @@
 # Pressjet for AI agents: plan
 
 The initial 16-session study established a baseline for the agent workflow. The follow-up
-compares the default and Pressjet configurations across 72 sessions. Phase 1 has two open
-items listed below, and the local template work in phase 3 is available in the TypeScript SDK.
+compares the default and Pressjet configurations across 72 sessions. Phase 1 has registry publishing open, and the local template work in phase 3 is available in the
+TypeScript SDK.
 [Agent benchmark](../../reports/pdf-agent-benchmark.md) · [Template authoring and scaling](../../reports/pdf-generation-tokens.md)
 
 ## Goal
@@ -76,7 +76,7 @@ repetition per cell, so it indicates and does not prove.
   judged by its own contestant.
 - Exit: a results table for Claude Code and Codex, with and without Pressjet, in the README.
 
-### Phase 1: the sandbox channel (built, two items open)
+### Phase 1: the sandbox channel
 
 | Item | Where | State |
 | --- | --- | --- |
@@ -87,7 +87,8 @@ repetition per cell, so it indicates and does not prove.
 | Agent Skill | `skills/pressjet-pdf/` | done |
 | Agent docs | `docs/agents/`, `llms.txt` | done |
 | `check()` in the four SDKs | `sdks/*` | done |
-| Binary on npm, PyPI and GitHub Releases | release workflow | not started; needs registry accounts |
+| GitHub Releases binaries for Linux x86-64 and ARM64 | release workflow | available since Beta 1 |
+| Binary on npm and PyPI | release workflow | registry publishing pending |
 | A symbol fallback font (arrows, check marks, technical symbols) | `crates/pressjet-engine/fonts` | done: DejaVu Sans |
 
 Exit: an agent with only the binary and the skill produces and corrects a PDF with no server and
@@ -111,7 +112,8 @@ not, keep the tree and publish provider-safe schema profiles for structured outp
 
 ### Phase 3: reuse
 
-- Local SDK templates with data, bounded expansion and a CLI are implemented.
+- Local templates with data and bounded expansion are available through the TypeScript SDK and
+  `pressjet-template`. Support in the native CLI is planned.
   [Authoring contract and examples](templates.md)
 - Hosted templates stored by content digest and rendered with data (`template` + `data`), so a repeated
   document spends no layout tokens. The agent designs the template once and proves it with the

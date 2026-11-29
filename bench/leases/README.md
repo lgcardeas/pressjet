@@ -66,6 +66,29 @@ one core of an Intel Core i7-1265U shared with other work:
 
 The CLI compiles and renders the print HTML of lease20 in 42 ms, process start included.
 
+## Moving off Gotenberg: time, CPU and memory
+
+[resources.py](resources.py) sends each lease to Gotenberg 8.39 (Chromium 156) as print HTML, and
+to Pressjet as the same HTML and as native JSON, in containers that share one pinned logical CPU
+and have 1 GiB each. One client sends the requests in turn, alternating the order every round
+after a warm-up. CPU time and the sampled memory peak come from each container's cgroup v2
+counters. Medians of seven requests on 29 November 2026, on an Intel Core i7-1265U:
+
+| Document | Pages | Gotenberg HTML | Pressjet HTML | Pressjet JSON |
+| --- | ---: | ---: | ---: | ---: |
+| Notice | 2 | 230.6 ms · 227.7 ms CPU · 533.4 MiB | 6.2 ms · 5.6 ms CPU · 25.0 MiB | 4.6 ms · 4.0 ms CPU · 24.5 MiB |
+| Addendum | 4 | 254.9 ms · 252.2 ms CPU · 538.3 MiB | 16.8 ms · 11.3 ms CPU · 25.8 MiB | 10.5 ms · 8.7 ms CPU · 25.5 MiB |
+| Lease, 16 clauses | 10 | 272.2 ms · 270.5 ms CPU · 542.5 MiB | 31.8 ms · 29.8 ms CPU · 27.9 MiB | 20.4 ms · 20.0 ms CPU · 27.0 MiB |
+| Lease, 40 clauses | 20 | 275.7 ms · 275.1 ms CPU · 550.8 MiB | 51.2 ms · 50.1 ms CPU · 30.6 MiB | 37.0 ms · 36.4 ms CPU · 29.2 MiB |
+| Lease, 104 clauses | 47 | 402.5 ms · 402.1 ms CPU · 570.0 MiB | 117.8 ms · 116.4 ms CPU · 37.4 MiB | 95.4 ms · 92.1 ms CPU · 35.2 MiB |
+
+Every PDF had Chromium's page count. [Every request](results/resources.csv) ·
+[Medians and p95](results/resources-summary.csv)
+
+```bash
+python3 bench/leases/resources.py --binary target/static/release/pressjet --cpu 2
+```
+
 ## What is not compared
 
 Alignment, column widths and spacing are not checked by numbers; look at the PDFs. Chromium's

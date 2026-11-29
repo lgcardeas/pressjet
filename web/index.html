@@ -433,6 +433,81 @@
             >Download summary CSV ↓</a
           >
         </details>
+        <article class="panel migration" id="migration">
+          <h3>Move documents off Gotenberg</h3>
+          <p class="small">
+            Five lease documents, printed from the same HTML and CSS by
+            Gotenberg (Chromium) and by Pressjet, and from native JSON by
+            Pressjet. Every Pressjet PDF has Chromium’s page count, page starts
+            and text. Each cell shows Gotenberg / Pressjet HTML / Pressjet JSON,
+            medians of seven warm requests on one logical CPU with 1 GiB per
+            service.
+          </p>
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Document</th>
+                  <th scope="col">Pages</th>
+                  <th scope="col">HTTP time (ms)</th>
+                  <th scope="col">CPU (ms)</th>
+                  <th scope="col">Peak RAM (MiB)</th>
+                </tr>
+              </thead>
+              <tbody>
+                  <tr>
+                    <th scope="row">Notice</th>
+                    <td>2</td>
+                    <td>230.6 / 6.2 / 4.6</td>
+                    <td>227.7 / 5.6 / 4.0</td>
+                    <td>533.4 / 25.0 / 24.5</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Addendum</th>
+                    <td>4</td>
+                    <td>254.9 / 16.8 / 10.5</td>
+                    <td>252.2 / 11.3 / 8.7</td>
+                    <td>538.3 / 25.8 / 25.5</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Lease, 16 clauses</th>
+                    <td>10</td>
+                    <td>272.2 / 31.8 / 20.4</td>
+                    <td>270.5 / 29.8 / 20.0</td>
+                    <td>542.5 / 27.9 / 27.0</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Lease, 40 clauses</th>
+                    <td>20</td>
+                    <td>275.7 / 51.2 / 37.0</td>
+                    <td>275.1 / 50.1 / 36.4</td>
+                    <td>550.8 / 30.6 / 29.2</td>
+                  </tr>
+                  <tr>
+                    <th scope="row">Lease, 104 clauses</th>
+                    <td>47</td>
+                    <td>402.5 / 117.8 / 95.4</td>
+                    <td>402.1 / 116.4 / 92.1</td>
+                    <td>570.0 / 37.4 / 35.2</td>
+                  </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="small">
+            On the 47-page lease, the same HTML took 70.7% less time, 71.1% less
+            CPU and 93.4% less peak memory in Pressjet. Measured on 29 November
+            2026.
+            <a
+              href="https://github.com/tonysantana1492/pressjet/tree/main/bench/leases"
+              >Method and reproduction ↗</a
+            >
+            ·
+            <a
+              href="https://github.com/tonysantana1492/pressjet/blob/main/bench/leases/results/resources.csv"
+              >Individual requests ↗</a
+            >
+          </p>
+        </article>
       </section>
       <section class="section" id="hosting">
         <div class="eyebrow"><i class="square"></i> Self-hosting</div>
@@ -1630,12 +1705,13 @@ export default document(
             <div id="bars" class="bars"></div>
             <p class="note" id="agentNote"></p>
             <p class="small">
-              Four fixed tasks, three repetitions per condition. Input includes
-              cache reads. Times cover the full agent session.
+              Four fixed tasks, five repetitions per condition, no skills of
+              the machine's user. Input includes cache reads. Times cover the
+              full agent session.
             </p>
             <a
               class="source"
-              href="https://github.com/tonysantana1492/pressjet/blob/d9803fa3fb6f4c6c88f6f9ca81c4d320d57d16a9/bench/agents/results/2026-11-28-matched/README.md"
+              href="https://github.com/tonysantana1492/pressjet/blob/main/bench/agents/results/2026-11-29-phase2/README.md"
               >Read the measured study ↗</a
             >
           </article>

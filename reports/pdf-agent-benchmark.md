@@ -1,36 +1,52 @@
-# Codex used fewer tokens to export PDFs with Pressjet
+# Claude Code and Codex spend less on PDFs with Pressjet
 
-Across four PDF tasks, **Codex used 47.2% fewer output tokens and finished 38.7% faster with Pressjet**. All 12 documents in each configuration passed the PDF checks. Claude Code showed a different pattern. Its mean output fell 5.9%, total input rose 27.8%, and its CLI estimated a 17.5% higher cost per attempt. These figures cover the whole session, from reading the brief to producing and checking the file. The primary study ran 72 sessions. A further 12 tested explicit reuse of an application template. [Primary study](../bench/agents/results/2026-11-28-matched/README.md) · [Template reuse study](../bench/agents/results/2026-11-28-guided/README.md)
+Across four PDF tasks, **Claude Code used 38.7% fewer output tokens, 11.7% less total input and
+29.0% less time with Pressjet, and Codex used 52.8% fewer output tokens, 37.5% less total input and
+45.0% less time.** All 20 Pressjet PDFs of each agent passed the independent checks. These figures
+cover the whole session, from reading the brief to producing and checking the file.
+[Study](../bench/agents/results/2026-11-29-phase2/README.md)
 
-## What the agents chose
+## What was measured
 
-Each agent received the same synthetic data, instructions and local PDF libraries in its default environment and its Pressjet environment. The brief left tool selection to the agent. On the four general tasks, a 140-line invoice, a report with a table, a data sheet and a contract, all 12 default Codex PDFs identified ReportLab as their producer. Claude Code used ReportLab ten times and WeasyPrint twice. When Pressjet was available, the agents used it in all 24 general-task sessions. Another 24 primary sessions produced one or 200 pages of dispatch slips. [PDFs and producers by session](../bench/agents/results/2026-11-28-matched/runs.csv)
+Each agent produced a 140-line invoice, a report with a table and a running header, a technical
+data sheet and a contract, five times with its own tools and five times with Pressjet available.
+The prompt never mentions Pressjet. The task files, prompt, model and installed PDF libraries were
+the same in both conditions. Codex ran with a home that held only its login, so no skill installed
+on the benchmark machine reached either condition.
 
-| Agent and configuration | PDFs passing all checks | Total input tokens | Fresh input tokens | Output tokens | Elapsed time | Estimated USD |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Codex default | 12/12 | 214,821 | 18,042 | 2,440.8 | 57.33 s | Unreported |
-| Codex with Pressjet | 12/12 | 158,904 | 18,701 | 1,287.9 | 35.15 s | Unreported |
-| Claude Code default | 12/12 | 114,023 | 11,735 | 2,340.5 | 20.25 s | $0.0806 |
-| Claude Code with Pressjet | 11/12 | 145,706 | 14,901 | 2,202.5 | 18.96 s | $0.0947 |
+| Agent and workflow | PDFs passing | Total input | Fresh input | Output | Time |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Claude Code default | 20/20 | 120,178 | 12,268 | 2,441 | 19.9 s |
+| Claude Code with Pressjet | 20/20 | 106,155 | 6,595 | 1,497 | 14.1 s |
+| Codex default | 19/20 | 139,288 | 9,996 | 2,178 | 51.9 s |
+| Codex with Pressjet | 20/20 | 86,998 | 10,428 | 1,028 | 28.5 s |
 
-Each mean includes all twelve assigned attempts, three per task. Total input includes cache reads. Fresh input excludes those reads and includes cache writes. Elapsed time covers model calls, network latency, tool use and the agent's local checks. Claude's CLI estimates usage in dollars. Subscription billing can differ. Codex reports token counts only. [Means, costs and check results](../bench/agents/results/2026-11-28-matched/summary.csv)
+Total input includes cache reads; fresh input excludes them. In the interleaved run, where both
+conditions alternated, Claude Code's estimated cost fell 11.1%. The Pressjet sessions in the table
+were rerun as a separate batch after a fix and started with a warm prompt cache, so their fresh
+input and cost are not compared. [Per-run CSV](../bench/agents/results/2026-11-29-phase2/runs.csv)
 
-## Codex reduced output in all twelve pairs
+## Why the earlier result was different
 
-Codex used fewer output tokens in **every matched task and repetition**. The descriptive 95% interval for mean output savings was **44.4% to 50.1%**. Total input fell 26.0% while fresh input rose 3.7%. Mean input and output combined fell from 217,261 to 160,192 tokens per attempt. For the invoice alone, mean output fell from 3,414 to 1,307 tokens and elapsed time from 74.5 to 34.5 seconds. [Per-task results](../bench/agents/results/2026-11-28-matched/tables.md)
+On 28 November, Claude Code used 27.8% more input with Pressjet, and Codex's 26.0% input saving
+compared against a default that read a ReportLab skill installed on the benchmark machine. The
+session transcripts showed where the tokens went:
 
-![Total input and output tokens for individual Claude Code and Codex sessions, grouped by task and available tools](../bench/agents/results/2026-11-28-matched/tokens-by-task.png)
+- The skill, about 3,800 tokens, was read again on every turn of the session.
+- Agents checked the PDF with pdftotext or page images, a turn or more each time.
+- Every Codex session first called `python`, which the host does not have.
+- No property gave a header that starts on page 2, so agents guessed and searched the guide.
 
-For Claude Code, the interval for mean output change ranged from an **11.1% increase to a 20.8% reduction**. Sessions finished 6.4% faster on average and used more fresh input in every pair. In one Pressjet report, the “Loads delivered” column heading wrapped onto a second line. The PDF contained the heading and the data, but failed the check that the headings shared a line. Across the primary study, **71 of 72 PDFs passed all checks, and 611 of 612 individual checks passed**. [Paired intervals](../bench/agents/results/2026-11-28-matched/paired.csv) · [PDF with the wrapped heading](../bench/agents/results/2026-11-28-matched/runs/claude/pressjet/report/3/out.pdf)
+The changes: a skill of about 1,000 tokens that points to `pressjet guide <topic>`; one command,
+`pressjet render build.py -o out.pdf`, that runs the script, renders and lists each page's first
+and last line; a `table` node; and `hideOnFirstPage`. A study with the first two changes alone
+measured 17.0% less input and 29.4% less output for Claude Code.
+[28 November study](../bench/agents/results/2026-11-28-matched/README.md) ·
+[Short skill only](../bench/agents/results/2026-11-29-clean/README.md)
 
-## Reusing a layout for 200 pages
+## Scope
 
-The default agents wrote programs that looped over dispatch records. At 200 pages they averaged **906 output tokens for Claude Code and 875 for Codex**. When Pressjet was available, the means fell to **725 and 652**. All twelve Pressjet dispatch sessions used the native renderer. None independently invoked the installed template command that matched the task. [Recorded render operations](../bench/agents/results/2026-11-28-matched/runs.csv)
-
-In the follow-up, the app supplied the exact template command. All twelve agents invoked it and delivered a PDF that passed. For **200 pages**, Claude Code averaged **613 output tokens** and **80,981 total input tokens**, down from 906 and 92,287 in the earlier default sessions. Its estimated cost fell from $0.0494 to $0.0461, while elapsed time rose from 11.47 to 12.13 seconds. Codex averaged **622 output tokens** and **108,248 total input tokens**, down from 875 and 126,810. Its elapsed time fell from 27.9 to 20.4 seconds. For one page, naming the template reduced output from 850 to 362 tokens for Claude and from 837 to 532 for Codex. This follow-up reused the original default observations and assumed the app already had a reviewed layout. [Guided-session results](../bench/agents/results/2026-11-28-guided/tables.md)
-
-An earlier format experiment measured **99.47% output savings** under a different brief. Claude had to emit either the entire 200-page JSON tree or a template for the app to populate. Median output fell from 15,787 tokens to 83. In the end-to-end benchmark, default agents could also write short programs to generate many pages. The end-to-end figures answer how much an agent saved when it could choose its tools. [Format experiment and model responses](../bench/agents/template-trials/README.md)
-
-## Scope of the result
-
-The four-task finding applies to Claude Code 2.1.310 with Sonnet 5.5 and Codex CLI 0.164.0 with GPT-6.1 Terra on one host. The intervals resample pairs within each fixed task and describe variation among those repetitions. Three repetitions per configuration and four general tasks provide limited evidence about other documents or models. Poppler checked selectable text, pagination and selected layout properties. The original PDFs are available for visual inspection. [Methods, environment and reproduction](../bench/agents/results/2026-11-28-matched/README.md) · [Claude Code notes](../research_notes/pdf-agent-benchmark/claude.md) · [Codex notes](../research_notes/pdf-agent-benchmark/codex.md) · [Statistical notes](../research_notes/pdf-agent-benchmark/statistics.md)
+Claude Code 2.1.310 with Sonnet 5.5 and Codex CLI 0.164.0 with GPT-6.1 Terra, on one host. Five
+repetitions of four documents is limited evidence for other documents, models or machines.
+Poppler checked selectable text, pagination and selected layout properties; the PDFs are
+available for visual inspection.

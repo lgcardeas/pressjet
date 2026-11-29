@@ -8,6 +8,12 @@ yourself as one small container, and call it from any language.
 
 **17 pages in 39.91 ms.** On a 500-item invoice, Pressjet served native JSON in 89.8–98.2% less time than Gotenberg, Browserless, react-pdf and WeasyPrint. Pressjet served the HTML version in 236.93 ms. These are median HTTP times from 21 warm sequential requests per configuration on one logical CPU. [Compare timings, CPU and memory](https://tonysantana1492.github.io/pressjet/#benchmarks) · [Method and data](#benchmarks)
 
+**A 47-page lease in 117.8 ms from the same HTML.** Gotenberg took 402.5 ms and peaked at 570 MiB;
+Pressjet peaked at 37 MiB with the same pages, text and page starts. [Migration benchmark](#moving-documents-off-gotenberg)
+
+**Agents spend less with Pressjet.** Claude Code used 38.7% fewer output tokens and 29.0% less
+time, and Codex 52.8% and 45.0%, than with their own PDF code. [Agent study](#measured-pdf-exports-with-claude-code-and-codex)
+
 **20 pages in 22.6 ms over HTTP.** The batch of itemized invoices took a median of 22.6 ms from Pressjet JSON and 288.9 ms from Gotenberg HTML. At 200 pages the medians were 226.6 ms and 1,064.5 ms. [Invoice downloads](https://tonysantana1492.github.io/pressjet/?pages=200#native-benchmark) · [Benchmark and raw data](bench/invoice-batch)
 
 ## Why Pressjet
@@ -199,72 +205,81 @@ and served at `POST /v1/check`. The [Agent Skill](skills/README.md) teaches an a
 
 ### Measured PDF exports with Claude Code and Codex
 
-**Codex used 47.2% fewer output tokens and took 38.7% less time with Pressjet on four PDF
-tasks.** All 12 Codex exports in each condition passed the independent PDF checks.
+**With Pressjet, Claude Code used 38.7% fewer output tokens, 11.7% less total input and 29.0%
+less time; Codex used 52.8% fewer output tokens, 37.5% less total input and 45.0% less time.**
+Every PDF made with Pressjet passed the independent checks.
 
-On 28 November 2026 we ran **72 complete agent sessions** with the same model, task files, prompt
-and installed PDF libraries within each agent. The default configuration let the agent choose its
-own tools. The Pressjet configuration also supplied the project skill, the native renderer and the
-template CLI. The primary prompt asked for a finished, checked PDF and left the method to the
-agent. A follow-up added **12 sessions** with an explicit instruction to use an installed layout.
-[Full benchmark report](reports/pdf-agent-benchmark.md) · [Study design and artifacts](bench/agents/results/2026-11-28-matched/README.md)
+On 29 November 2026 each agent produced the same four documents (a 140-line invoice, a report
+with a table and a running header, a technical data sheet and a contract) five times with its own
+tools and five times with Pressjet available. The prompt never mentions Pressjet; in the Pressjet
+condition the agent finds the [Agent Skill](skills/README.md) and the `pressjet` binary and decides
+for itself. Codex ran with a home that held only its login, so no skill installed on the machine
+reached either condition. Values are means per assigned export. Total input includes cache reads;
+fresh input excludes them. Time is wall clock for the whole CLI session. USD is Claude Code's own
+estimate; Codex reports none.
 
-**Four general tasks.** Each agent produced a 140-line invoice, a report with a table, a technical
-data sheet and a contract three times in each condition. Values are means per assigned export,
-including attempts whose PDF failed a check. Total input includes cache reads. Fresh input excludes
-those reads and includes cache writes. Time is wall clock for the entire CLI session. USD is
-Claude Code’s reported estimate. Codex did not report a price.
+| Agent | Workflow | PDFs passing | Total input | Fresh input | Output | Time |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Claude Code | Default | 20/20 | 120,178 | 12,268 | 2,441 | 19.9 s |
+| Claude Code | Pressjet | 20/20 | 106,155 | 6,595 | 1,497 | 14.1 s |
+| Codex | Default | 19/20 | 139,288 | 9,996 | 2,178 | 51.9 s |
+| Codex | Pressjet | 20/20 | 86,998 | 10,428 | 1,028 | 28.5 s |
 
-| Agent | Available workflow | PDFs passing all checks | Total input | Fresh input | Output | Time | USD per attempt |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Claude Code | Default | 12/12 | 114,023 | 11,735 | 2,340 | 20.2 s | $0.0806 |
-| Claude Code | Pressjet available | 11/12 | 145,706 | 14,901 | 2,202 | 19.0 s | $0.0947 |
-| Codex | Default | 12/12 | 214,821 | 18,042 | 2,441 | 57.3 s | — |
-| Codex | Pressjet available | 12/12 | 158,904 | 18,701 | 1,288 | 35.1 s | — |
+Every task improved for both agents. In the interleaved run, where both conditions alternated,
+Claude Code's estimated cost fell 11.1%; the Pressjet sessions above were rerun as a separate batch
+after a fix, with a warm prompt cache, so their fresh input and cost are not compared here.
+[Study, per-task results and caveats](bench/agents/results/2026-11-29-phase2/README.md) ·
+[Per-run CSV](bench/agents/results/2026-11-29-phase2/runs.csv)
 
-Output savings ranged from **44.4% to 50.1% for Codex** in a descriptive 95% bootstrap interval,
-resampling the three pairs within each fixed task. Claude Code averaged 5.9% less output, with
-a wider interval spanning an 11.1% increase to a 20.8% reduction.
-[Per-task results and intervals](bench/agents/results/2026-11-28-matched/tables.md)
+What made the difference, found in the session transcripts of an earlier study:
 
-Codex consumed 26.0% less total input with Pressjet while its fresh input rose 3.7%.
-Claude Code's total input rose 27.8% and its estimated cost per attempt rose 17.5%. One
-Pressjet report wrapped a column heading across two lines and missed the single-line check.
-The baseline PDFs identify their producers as ReportLab (all 12 Codex exports and 10 Claude
-exports) or WeasyPrint (two Claude exports). All 24 general-task treatment PDFs identify Pressjet.
-[Scored outputs and producer metadata](bench/agents/results/2026-11-28-matched/runs.csv)
+- **A short skill.** The skill is about 1,000 tokens and points to `pressjet guide <topic>` for the
+  rest. A loaded skill is read again on every turn, so its size is paid many times.
+- **One command that also checks.** `pressjet render build.py -o out.pdf` runs the agent's script,
+  renders the JSON it prints and lists the first and last line of each page as the PDF's text
+  reads. The agent needs no pdftotext, page images or verifier of its own.
+- **A `table` node and `hideOnFirstPage`.** A table with a repeating header is one node with
+  columns and rows, and a running header from page 2 on is one property, so the agent writes less
+  and guesses nothing.
 
-**One versus 200 dispatch slips.** These tasks fit an existing Pressjet layout. Each cell below shows
-mean **total input / output tokens** from three complete agent sessions. In the guided follow-up
-the application supplied the exact template command after earlier sessions had revealed how agents
-used the available tools. The default column reuses the original observations.
+The earlier study, on 28 November, found the opposite for Claude Code (27.8% more input) and
+overstated Codex's input savings: its default arm read a ReportLab skill installed on the
+benchmark machine. [That study](bench/agents/results/2026-11-28-matched/README.md) ·
+[Intermediate study with the short skill only](bench/agents/results/2026-11-29-clean/README.md)
 
-| Agent | Pages | Default | Pressjet available | Installed template named |
-| --- | ---: | ---: | ---: | ---: |
-| Claude Code | 1 | 91,218 / 850 | 83,900 / 723 | 73,245 / 362 |
-| Claude Code | 200 | 92,287 / 906 | 84,424 / 725 | 80,981 / 613 |
-| Codex | 1 | 97,092 / 837 | 96,461 / 392 | 88,774 / 532 |
-| Codex | 200 | 126,810 / 875 | 126,107 / 652 | 108,248 / 622 |
+When an application already has a reviewed layout, the template CLI renders it with no layout
+work by the model: naming the installed template cut 200-page dispatch output by 32.3% for Claude
+Code and 28.9% for Codex. [Guided-session results](bench/agents/results/2026-11-28-guided/tables.md) ·
+[Template authoring and scaling](reports/pdf-generation-tokens.md)
 
-Agents invoked the template CLI in **0/12** unprompted dispatch exports and **12/12**
-guided exports. At 200 pages, supplying the command reduced full-session output by **32.3% for
-Claude Code and 28.9% for Codex** relative to their default workflows. All 12 guided PDFs passed.
-The application already had the design, so the guided figures exclude initial template authoring.
-[Guided costs, times and PDFs](bench/agents/results/2026-11-28-guided/tables.md)
-
-An earlier authoring test measured 99.47% fewer output tokens when the alternative was asking
-the model to emit the full JSON document. In the end-to-end sessions above, the default agents
-could write a short program to iterate over the records locally. [Template authoring and scaling report](reports/pdf-generation-tokens.md) · [Exact prompts and results](bench/agents/template-trials/README.md)
-
-![Input and output tokens for every primary benchmark session, grouped by agent and task](bench/agents/results/2026-11-28-matched/tokens-by-task.png)
-
-Each dot is one session, including its tool calls and checks. These measurements use Claude Code
-2.1.310 with Sonnet 5.5 and Codex CLI 0.164.0 with GPT-6.1 Terra on this host. The default arm
-includes the PDF tooling installed here. Poppler checked selectable content, pagination and
-selected geometry. Visual design quality and some typography requirements need separate review.
-[Per-run CSV](bench/agents/results/2026-11-28-matched/runs.csv) · [Offline verification and reproduction](bench/agents/results/2026-11-28-matched/README.md) · [Earlier single-repetition study](bench/agents/results/2026-11-28/README.md)
+These measurements use Claude Code 2.1.310 with Sonnet 5.5 and Codex CLI 0.164.0 with GPT-6.1
+Terra on one host. Five repetitions of four documents is limited evidence for other documents,
+models or machines. Poppler checked selectable content, pagination and selected geometry; visual
+design needs separate review.
 
 ## Benchmarks
+
+### Moving documents off Gotenberg
+
+Five lease documents were printed from the same HTML and CSS by Gotenberg 8.39 (Chromium 156) and
+by Pressjet, and from native JSON by Pressjet. Each cell shows the median HTTP time, CPU time and
+sampled peak memory of seven warm requests. Both services had one pinned logical CPU and 1 GiB.
+Every Pressjet PDF had Chromium's page count, and the lease check confirms the same text and page
+starts on every page.
+
+| Document | Pages | Gotenberg HTML | Pressjet HTML | Pressjet JSON |
+| --- | ---: | ---: | ---: | ---: |
+| Notice | 2 | 230.6 ms · 227.7 ms CPU · 533.4 MiB | 6.2 ms · 5.6 ms CPU · 25.0 MiB | 4.6 ms · 4.0 ms CPU · 24.5 MiB |
+| Addendum | 4 | 254.9 ms · 252.2 ms CPU · 538.3 MiB | 16.8 ms · 11.3 ms CPU · 25.8 MiB | 10.5 ms · 8.7 ms CPU · 25.5 MiB |
+| Lease, 16 clauses | 10 | 272.2 ms · 270.5 ms CPU · 542.5 MiB | 31.8 ms · 29.8 ms CPU · 27.9 MiB | 20.4 ms · 20.0 ms CPU · 27.0 MiB |
+| Lease, 40 clauses | 20 | 275.7 ms · 275.1 ms CPU · 550.8 MiB | 51.2 ms · 50.1 ms CPU · 30.6 MiB | 37.0 ms · 36.4 ms CPU · 29.2 MiB |
+| Lease, 104 clauses | 47 | 402.5 ms · 402.1 ms CPU · 570.0 MiB | 117.8 ms · 116.4 ms CPU · 37.4 MiB | 95.4 ms · 92.1 ms CPU · 35.2 MiB |
+
+On the 47-page lease, moving the same HTML to Pressjet cut HTTP time by **70.7%**, CPU time by
+**71.1%** and peak memory by **93.4%** (570 MiB to 37 MiB). Native JSON was faster still. Measured
+on 29 November 2026. [Method and page-for-page check](bench/leases/README.md) ·
+[Individual requests](bench/leases/results/resources.csv) ·
+[Move one invoice off Gotenberg](https://tonysantana1492.github.io/pressjet/blog/migrate-one-invoice.html)
 
 ### Native JSON, HTML row layout and competing renderers
 

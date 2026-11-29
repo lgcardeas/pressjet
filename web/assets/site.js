@@ -294,16 +294,16 @@ $("#form").onsubmit = async (e) => {
 };
 const agents = {
   Codex: [
-    2440.75,
-    1287.92,
-    "47.2%",
-    "Mean total input fell 26.0%. Fresh input rose 3.7%. All 24 PDFs passed.",
+    2178.05,
+    1027.85,
+    "52.8%",
+    "Total input fell 37.5% and session time 45.0%. All 20 Pressjet PDFs passed.",
   ],
   "Claude Code": [
-    2340.5,
-    2202.5,
-    "5.9%",
-    "Mean total input rose 27.8% and estimated cost rose 17.5%. One Pressjet heading wrapped and missed a layout check.",
+    2440.95,
+    1496.75,
+    "38.7%",
+    "Total input fell 11.7% and session time 29.0%. All 20 Pressjet PDFs passed.",
   ],
 };
 function agentChart() {

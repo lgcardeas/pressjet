@@ -163,7 +163,7 @@ func TestIntegration(t *testing.T) {
 			t.Fatalf("report %+v, %v", report, err)
 		}
 		printed, err := client.HTML(ctx, "<p>Lease</p>", &pressjet.HTMLOptions{
-			Verification: &pressjet.Verification{ID: "KY-2026-0001", Position: pressjet.VerificationLeftEdge},
+			Verification: &pressjet.Verification{ID: "OH-2026-0417", Position: pressjet.VerificationLeftEdge},
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -174,9 +174,9 @@ func TestIntegration(t *testing.T) {
 		if err != nil || notACode.Valid || notACode.Reason == "" {
 			t.Fatalf("verify %+v, %v", notACode, err)
 		}
-		code := "PJV1:KY-2026-0001:" + verificationDigest(t, doc) + ":1/1"
+		code := "PJV1:OH-2026-0417:" + verificationDigest(t, doc) + ":1/1"
 		result, err := client.Verify(ctx, code, &pressjet.VerifyOptions{Layout: doc})
-		if err != nil || !result.Valid || result.ID != "KY-2026-0001" || result.Page != 1 ||
+		if err != nil || !result.Valid || result.ID != "OH-2026-0417" || result.Page != 1 ||
 			result.TotalPages != 1 || result.Signature != pressjet.SignatureAbsent ||
 			result.DocumentMatches == nil || !*result.DocumentMatches {
 			t.Fatalf("verify %+v, %v", result, err)

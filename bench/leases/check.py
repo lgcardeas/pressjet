@@ -2,8 +2,7 @@
 
     python3 bench/leases/check.py <pressjet binary> [--verapdf <docker image>] [--table]
 
-For each lease it renders the original HTML (compiled by Pressjet), the native JSON, PitaRent's
-0.1 port and the PDF/A-2b + PDF/UA-1 version, compares each with reference/<name>.pdf (Gotenberg
+For each lease it renders the print HTML (compiled by Pressjet), the native JSON, the 0.1 port and the PDF/A-2b + PDF/UA-1 version, compares each with reference/<name>.pdf (Gotenberg
 8.39, Chromium 156) using poppler only, and fails when the HTML or the native JSON differs from
 the reference in page count, text, page starts, footers or stranded headings. With --verapdf, the
 standards version must pass veraPDF's PDF/A-2b and PDF/UA-1 profiles. --table prints the results
@@ -20,7 +19,7 @@ from compare import compare
 
 HERE = pathlib.Path(__file__).resolve().parent
 NAMES = ["notice", "addendum", "lease10", "lease20", "lease50"]
-STRICT = {"html": "original HTML", "json": "native JSON"}
+STRICT = {"html": "print HTML", "json": "native JSON"}
 
 
 def render(binary, source, output):
@@ -93,7 +92,7 @@ def main():
         for name, kind, result in rows:
             pages, expected = result["pages"]
             starts, total = result["page_starts"]
-            source = {"html": "original HTML", "json": "native JSON", "port": "0.1 port"}[kind]
+            source = {"html": "print HTML", "json": "native JSON", "port": "0.1 port"}[kind]
             print(
                 f"| {name} | {source} | {pages} ({expected}) | {'yes' if result['same_text'] else 'no'} | "
                 f"{starts}/{total} | {result['footers'][0]}/{result['footers'][1]} | {result['stranded_headings']} | "

@@ -185,7 +185,7 @@ final class BuildersTest extends TestCase
     {
         $code = barcode(
             'pdf417',
-            'KY-2026-0001|{pageNumber}/{totalPages}',
+            'OH-2026-0417|{pageNumber}/{totalPages}',
             errorCorrection: 3,
             columns: 6,
             style: ['width' => 200, 'height' => 60, 'color' => '#1F2937'],
@@ -196,7 +196,7 @@ final class BuildersTest extends TestCase
         );
 
         self::assertSame(
-            '{"type":"barcode","properties":{"format":"pdf417","value":"KY-2026-0001|{pageNumber}/{totalPages}",'
+            '{"type":"barcode","properties":{"format":"pdf417","value":"OH-2026-0417|{pageNumber}/{totalPages}",'
             . '"errorCorrection":3,"columns":6,"style":{"width":200,"height":60,"color":"#1F2937"},'
             . '"keepWithNext":true,"role":"figure","alt":"Lease reference","id":"reference"},"children":[]}',
             $code->toJson(),
@@ -206,7 +206,7 @@ final class BuildersTest extends TestCase
 
     public function testBarcodesGoWhereImagesGo(): void
     {
-        $code = barcode('datamatrix', 'KY-2026-0001');
+        $code = barcode('datamatrix', 'OH-2026-0417');
 
         self::assertSame([$code], page([], $code)->children);
         self::assertSame([$code], view([], $code)->children);
@@ -223,10 +223,10 @@ final class BuildersTest extends TestCase
 
     public function testDocumentAcceptsVerification(): void
     {
-        $verification = ['id' => 'KY-2026-0001', 'url' => 'https://verify.example/check', 'position' => 'left-edge', 'size' => 54, 'caption' => false];
+        $verification = ['id' => 'OH-2026-0417', 'url' => 'https://verify.example/check', 'position' => 'left-edge', 'size' => 54, 'caption' => false];
 
         self::assertSame(
-            '{"type":"document","properties":{"verification":{"id":"KY-2026-0001","url":"https://verify.example/check",'
+            '{"type":"document","properties":{"verification":{"id":"OH-2026-0417","url":"https://verify.example/check",'
             . '"position":"left-edge","size":54,"caption":false}},"children":[]}',
             document(['verification' => $verification])->toJson(),
         );
@@ -237,7 +237,7 @@ final class BuildersTest extends TestCase
         $this->expectException(\InvalidArgumentException::class);
         $this->expectExceptionMessage('Unknown verification property "key"');
 
-        document(['verification' => ['id' => 'KY-1', 'key' => 'secret']]);
+        document(['verification' => ['id' => 'OH-1', 'key' => 'secret']]);
     }
 
     public function testPageNumberDefaults(): void

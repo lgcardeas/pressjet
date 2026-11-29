@@ -68,7 +68,7 @@ def main() -> None:
     parser.add_argument("--style", choices=FIELD_STYLES, default="line")
     parser.add_argument("--watermark", choices=["none", "horizontal", "diagonal"], default="none")
     args = parser.parse_args()
-    names = args.names or ["Alex Morgan", "Sam Rivera", "Priya Shah"]
+    names = args.names or ["Alex Morgan", "Sam Rivera", "Jordan Lee"]
     layout = document(
         page(
             draft_watermark(args.watermark),

@@ -91,14 +91,14 @@ describe("builders", () => {
   });
 
   it("builds barcodes as leaves with their symbology first and unset options left out", () => {
-    expect(barcode({ format: "code128", value: "KY-2026-0001" })).toEqual({
+    expect(barcode({ format: "code128", value: "OH-2026-0417" })).toEqual({
       type: "barcode",
-      properties: { format: "code128", value: "KY-2026-0001" },
+      properties: { format: "code128", value: "OH-2026-0417" },
       children: [],
     });
     const qr = barcode({
       format: "qr",
-      value: "https://verify.example/lease/KY-2026-0001",
+      value: "https://verify.example/lease/OH-2026-0417",
       errorCorrection: "H",
       style: { width: 90, color: "#1F2937" },
       fixed: true,
@@ -108,7 +108,7 @@ describe("builders", () => {
       id: "lease.link",
     });
     expect(JSON.stringify(qr.properties)).toBe(
-      '{"format":"qr","value":"https://verify.example/lease/KY-2026-0001","errorCorrection":"H",' +
+      '{"format":"qr","value":"https://verify.example/lease/OH-2026-0417","errorCorrection":"H",' +
         '"fixed":true,"style":{"width":90,"color":"#1F2937"},"keepWithNext":true,"role":"figure",' +
         '"alt":"Link to the lease","id":"lease.link"}',
     );
@@ -129,7 +129,7 @@ describe("builders", () => {
   });
 
   it("sets the document's verification code", () => {
-    const verification = { id: "KY-2026-0001", position: "left-edge", size: 48, caption: false } as const;
+    const verification = { id: "OH-2026-0417", position: "left-edge", size: 48, caption: false } as const;
     expect(document({ title: "Lease", verification }).properties).toEqual({ title: "Lease", verification });
     expect(document({ verification: undefined }).properties).toEqual({});
   });

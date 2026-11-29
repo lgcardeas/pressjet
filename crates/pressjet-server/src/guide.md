@@ -131,7 +131,7 @@ Image    objectFit (fill, contain, cover, none, scale-down) objectPosition
 - `"id": "sig:tenant"` on a signature line: the report's `anchors` give its page and box.
 - A draft watermark: a `fixed` text with `position: "absolute"`, `opacity: 0.15` and
   `transform: "rotate(-35deg)"`, first among the page's children.
-- `"verification": { "id": "KY-2026-0001", "url": "https://…" }` on the document prints a QR code
+- `"verification": { "id": "OH-2026-0417", "url": "https://…" }` on the document prints a QR code
   in every page's margin with the id, a digest of the source and the page number, signed when the
   server has a verification key. `position` (`bottom-right`, `left-edge` …) and `format`
   (`qr`, `pdf417`, `datamatrix`) choose its place and kind. `/v1/verify` reads a scanned code.

@@ -210,7 +210,7 @@ describe("requests", () => {
   it("verifies a code with a public key and the source document", async () => {
     const answer = {
       valid: true,
-      id: "KY-2026-0001",
+      id: "OH-2026-0417",
       digest: "q2Vz1lB3kO0m3Ut2Hn7xXw",
       page: 2,
       totalPages: 3,
@@ -218,7 +218,7 @@ describe("requests", () => {
       documentMatches: true,
     };
     const fake = await serve(ok(answer));
-    const code = "https://verify.example/check?id=KY-2026-0001&v=1&d=q2Vz1lB3kO0m3Ut2Hn7xXw&p=2/3&s=c2ln";
+    const code = "https://verify.example/check?id=OH-2026-0417&v=1&d=q2Vz1lB3kO0m3Ut2Hn7xXw&p=2/3&s=c2ln";
     const verification = await client(fake.url).verify(code, {
       publicKey: "_PcciQ5ftDndrN7RrENDK9DuDm9z4pgZ8OMtIg5XybY",
       layout: buildVerified(),
@@ -250,9 +250,9 @@ describe("requests", () => {
   it("refuses a verification answer that is malformed", async () => {
     const fake = await serve(ok({ valid: "yes" }), ok({ valid: true, signature: "forged" }), ok([]));
     const pressjet = client(fake.url);
-    await expect(pressjet.verify("PJV1:KY-1:abc:1/1")).rejects.toThrow(/"valid" is not a boolean/);
-    await expect(pressjet.verify("PJV1:KY-1:abc:1/1")).rejects.toThrow(/unknown signature "forged"/);
-    await expect(pressjet.verify("PJV1:KY-1:abc:1/1")).rejects.toThrow(/not an object/);
+    await expect(pressjet.verify("PJV1:OH-1:abc:1/1")).rejects.toThrow(/"valid" is not a boolean/);
+    await expect(pressjet.verify("PJV1:OH-1:abc:1/1")).rejects.toThrow(/unknown signature "forged"/);
+    await expect(pressjet.verify("PJV1:OH-1:abc:1/1")).rejects.toThrow(/not an object/);
   });
 
   it("reads the server's verification key, or null when it signs no codes", async () => {
@@ -300,7 +300,7 @@ describe("requests", () => {
 
   it("sends a verification code with HTML", async () => {
     const fake = await serve(ok(PDF_BYTES));
-    const verification = { id: "KY-2026-0001", position: "bottom-center", caption: false } as const;
+    const verification = { id: "OH-2026-0417", position: "bottom-center", caption: false } as const;
     await client(fake.url).html("<p>Lease</p>", { verification });
     expect(parseBody(fake.requests[0]?.body ?? "{}")).toEqual({
       version: 1,

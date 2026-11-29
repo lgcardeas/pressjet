@@ -97,13 +97,13 @@ final class ClientTest extends TestCase
         $transport = new FakeTransport(self::pdf());
 
         self::client($transport)->html('<p>Lease</p>', [
-            'verification' => ['id' => 'KY-2026-0001', 'format' => 'datamatrix', 'position' => 'right-edge', 'inset' => 18],
+            'verification' => ['id' => 'OH-2026-0417', 'format' => 'datamatrix', 'position' => 'right-edge', 'inset' => 18],
         ]);
 
         self::assertSame([
             'version' => 1,
             'html' => '<p>Lease</p>',
-            'verification' => ['id' => 'KY-2026-0001', 'format' => 'datamatrix', 'position' => 'right-edge', 'inset' => 18],
+            'verification' => ['id' => 'OH-2026-0417', 'format' => 'datamatrix', 'position' => 'right-edge', 'inset' => 18],
         ], $transport->body());
         self::assertStringContainsString('"verification":{"id":', (string) $transport->requests[0]->body);
     }
@@ -112,14 +112,14 @@ final class ClientTest extends TestCase
     {
         $transport = new FakeTransport(self::json([
             'valid' => true,
-            'id' => 'KY-2026-0001',
+            'id' => 'OH-2026-0417',
             'digest' => 'QY7VmyuA4Q_ang5sqG8xaA',
             'page' => 3,
             'totalPages' => 12,
             'signature' => 'valid',
             'documentMatches' => true,
         ]));
-        $code = 'https://verify.example/check?id=KY-2026-0001&v=1&d=QY7VmyuA4Q_ang5sqG8xaA&p=3/12&s=abc';
+        $code = 'https://verify.example/check?id=OH-2026-0417&v=1&d=QY7VmyuA4Q_ang5sqG8xaA&p=3/12&s=abc';
         $lease = ['type' => 'document', 'properties' => ['title' => 'Lease'], 'children' => []];
 
         $answer = self::client($transport)->verify($code, publicKey: 'public-key', layout: $lease);
@@ -127,7 +127,7 @@ final class ClientTest extends TestCase
         self::assertSame('http://pressjet.test/v1/verify', $transport->requests[0]->url);
         self::assertSame(['version' => 1, 'code' => $code, 'publicKey' => 'public-key', 'layout' => $lease], $transport->body());
         self::assertEquals(
-            new Verification(true, null, 'KY-2026-0001', 'QY7VmyuA4Q_ang5sqG8xaA', 3, 12, 'valid', true),
+            new Verification(true, null, 'OH-2026-0417', 'QY7VmyuA4Q_ang5sqG8xaA', 3, 12, 'valid', true),
             $answer,
         );
     }
@@ -165,7 +165,7 @@ final class ClientTest extends TestCase
         $this->expectException(UnexpectedResponseException::class);
         $this->expectExceptionMessage('The answer is not a verification');
 
-        self::client($transport)->verify('PJV1:KY-1:abc:1/1');
+        self::client($transport)->verify('PJV1:OH-1:abc:1/1');
     }
 
     public function testVerifyRefusesAnUnknownSignatureState(): void
@@ -175,7 +175,7 @@ final class ClientTest extends TestCase
         $this->expectException(UnexpectedResponseException::class);
         $this->expectExceptionMessage('The answer has the unknown signature "maybe"');
 
-        self::client($transport)->verify('PJV1:KY-1:abc:1/1');
+        self::client($transport)->verify('PJV1:OH-1:abc:1/1');
     }
 
     public function testCheckReadsTheBarcodeModuleWidth(): void

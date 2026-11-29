@@ -526,7 +526,7 @@ def test_async_check_html_and_fonts(server: FakeServer) -> None:
 def test_verify_posts_the_code_key_and_layout(server: FakeServer) -> None:
     answer = {
         "valid": True,
-        "id": "KY-2026-0001",
+        "id": "OH-2026-0417",
         "digest": "QY7VmyuA4Q_ang5sqG8xaA",
         "page": 3,
         "totalPages": 12,
@@ -534,7 +534,7 @@ def test_verify_posts_the_code_key_and_layout(server: FakeServer) -> None:
         "documentMatches": True,
     }
     server.reply(Reply(200, json.dumps(answer).encode(), {"Content-Type": "application/json"}))
-    code = "PJV1:KY-2026-0001:QY7VmyuA4Q_ang5sqG8xaA:3/12:c2ln"
+    code = "PJV1:OH-2026-0417:QY7VmyuA4Q_ang5sqG8xaA:3/12:c2ln"
     result = client_for(server).verify(code, public_key="cHVibGlj", layout=HELLO)
     [request] = server.received
     assert request.method == "POST"
@@ -542,7 +542,7 @@ def test_verify_posts_the_code_key_and_layout(server: FakeServer) -> None:
     assert request.json() == {"version": 1, "code": code, "publicKey": "cHVibGlj", "layout": HELLO}
     assert result == pressjet.Verification(
         valid=True,
-        id="KY-2026-0001",
+        id="OH-2026-0417",
         digest="QY7VmyuA4Q_ang5sqG8xaA",
         page=3,
         total_pages=12,

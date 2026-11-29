@@ -4,10 +4,10 @@
 
 For each document (notice, addendum, lease10, lease20, lease50) it writes:
 
-- `<name>.html`: PitaRent's print HTML and CSS, unchanged. Gotenberg renders it, and the HTML
-  route of Pressjet must accept it as it is.
-- `<name>.port.json`: PitaRent's own port to the native format for Pressjet 0.1.0-beta.1, node for
-  node. It ties every heading to its whole first paragraph with `wrap: false`, the only tool that
+- `<name>.html`: the lease as ordinary print HTML and CSS, written for a browser. Gotenberg renders
+  it for the reference, and the HTML route of Pressjet must accept it as it is.
+- `<name>.port.json`: a node-for-node port of that HTML to the native format as it had to be
+  written for Pressjet 0.1.0-beta.1. It ties every heading to its whole first paragraph with `wrap: false`, the only tool that
   version had, and is kept to show what that costs.
 - `<name>.json`: the same lease written with the native format's own rules: block flow with
   collapsing margins, headings kept with the next lines, three-line orphans and widows, and the
@@ -29,7 +29,7 @@ def esc(value):
 
 CSS = """
 @page{size:Letter;margin:0.8in 0.9in 0.9in;
-  @bottom-left{content:"KY-2026-0001 \\00B7  Initials ______";font-family:Archivo,sans-serif;font-size:8pt;color:#444}
+  @bottom-left{content:"OH-2026-0417 \\00B7  Initials ______";font-family:Archivo,sans-serif;font-size:8pt;color:#444}
   @bottom-right{content:"Page " counter(page) " of " counter(pages);font-family:Archivo,sans-serif;font-size:8pt;color:#444}}
 body{font-family:Archivo,sans-serif;font-size:10.5pt;line-height:1.45;color:#111;margin:0}
 h1{font-size:18pt;text-align:center;margin:0 0 4pt}
@@ -81,7 +81,7 @@ def html(d):
     parts.append("<h2>Signatures</h2>" + "".join(sig(s, "sig") for s in d["signers"]))
 
     if d.get("damage"):
-        parts.append(f'<div class="att"><h1>Attachment B · Move-in damage list</h1><p class="sub">KRS 383.580(2) · '
+        parts.append(f'<div class="att"><h1>Attachment B · Move-in damage list</h1><p class="sub">Condition report · '
                      f'{esc(d["property"])}</p>{table(["Item", "Estimated repair cost"], d["damage"])}'
                      + "".join(sig(s, "dmg") for s in d["signers"][:3]) + "</div>")
 
@@ -129,7 +129,7 @@ PORT = {
 
 
 def port(d):
-    """PitaRent's `pj_tpl.mjs`, unchanged in behaviour."""
+    """The 0.1 port: every heading tied to its whole first paragraph with `wrap: false`."""
     s = PORT
 
     def cell(c, bold):
@@ -168,7 +168,7 @@ def port(d):
         if d.get("schedule") else []
     sigs = [sig(g, "sig") for g in d["signers"]]
     dmg = [V({}, {"break": True}, T(s["h1"], "Attachment B · Move-in damage list"),
-             T(s["sub"], f"KRS 383.580(2) · {d['property']}"), table(["Item", "Estimated repair cost"], d["damage"]),
+             T(s["sub"], f"Condition report · {d['property']}"), table(["Item", "Estimated repair cost"], d["damage"]),
              [sig(g, "dmg") for g in d["signers"][:3]])] if d.get("damage") else []
 
     return n("document", {"title": d["title"]},
@@ -178,7 +178,7 @@ def port(d):
 
 
 def native(d, standards=False):
-    """The lease with the format's own pagination rules and structure, styled as PitaRent's CSS.
+    """The lease with the format's own pagination rules and structure, styled as the print CSS.
     With `standards`, the document also asks for PDF/A-2b and PDF/UA-1."""
     s = {**PORT, "page": {**PORT["page"], "display": "block", "orphans": 3, "widows": 3},
          "table": {"marginVertical": 6}, "ul": {"marginBottom": 6}}
@@ -231,7 +231,7 @@ def native(d, standards=False):
 
     if d.get("damage"):
         body.append(V({}, {"break": True}, heading("Attachment B · Move-in damage list", 1, s["h1"]),
-                      T(s["sub"], f"KRS 383.580(2) · {d['property']}"),
+                      T(s["sub"], f"Condition report · {d['property']}"),
                       table(["Item", "Estimated repair cost"], d["damage"]),
                       [sig(g, "dmg") for g in d["signers"][:3]]))
 

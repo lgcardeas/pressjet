@@ -108,13 +108,13 @@ def test_barcodes_and_verification_render(client: Client) -> None:
 def test_verify(client: Client) -> None:
     lease = load_fixture("verified.document.json")
     digest = source_digest(lease)
-    text_code = f"PJV1:KY-2026-0001:{digest}:1/1"
-    url_code = f"https://verify.example/check?id=KY-2026-0001&v=1&d={digest}&p=1/1"
+    text_code = f"PJV1:OH-2026-0417:{digest}:1/1"
+    url_code = f"https://verify.example/check?id=OH-2026-0417&v=1&d={digest}&p=1/1"
     for code in (text_code, url_code):
         result = client.verify(code, layout=lease)
         assert result.valid, result
         assert (result.id, result.digest, result.page, result.total_pages) == (
-            "KY-2026-0001",
+            "OH-2026-0417",
             digest,
             1,
             1,
@@ -126,7 +126,7 @@ def test_verify(client: Client) -> None:
     assert altered.valid is False and altered.document_matches is False
     unsigned = client.verify(text_code, public_key=base64.urlsafe_b64encode(bytes(32)).decode())
     assert unsigned.valid and unsigned.signature == "absent" and unsigned.document_matches is None
-    assert client.verify(f"PJV1:KY-2026-0001:{digest}:2/1").valid is False
+    assert client.verify(f"PJV1:OH-2026-0417:{digest}:2/1").valid is False
     refused = client.verify("not a code")
     assert refused.valid is False and refused.reason
 

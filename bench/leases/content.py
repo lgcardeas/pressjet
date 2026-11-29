@@ -1,49 +1,50 @@
-"""The synthetic PitaRent lease set: the same documents in every form a renderer receives.
+"""The synthetic lease set: the same documents in every form a renderer receives.
 
-PitaRent wrote these documents for its round-3 benchmark (Nov 28 2026) and gave them to Pressjet
-as a public fixture. Every name, address and amount is made up.
+Pressjet wrote these documents as a test fixture, modelled on the structure of a residential lease
+(key terms, numbered clauses, a rent schedule, signatures and a move-in damage list). Every name,
+address, amount and clause is made up.
 """
 
 POOL = [
-    "The Tenant shall pay the Rent in full on or before the first day of each month without demand or deduction.",
-    "Payments received after the fifth day of the month are late, and the Late Fee stated in the Key Terms applies once per month.",
-    "The Landlord may apply any payment first to unpaid fees and then to Rent, unless the law of the Commonwealth requires otherwise.",
-    "The Tenant shall keep the Premises clean and safe and shall dispose of all waste in the containers provided.",
-    "The Tenant shall not make alterations, install fixtures or paint any surface without the prior written consent of the Landlord.",
-    "The Landlord shall make repairs needed to keep the Premises fit and habitable within a reasonable time after written notice.",
-    "Either party may give notice by delivering it in person, by first-class mail, or through the PitaRent portal to the addresses below.",
-    "The Security Deposit is held in a separate account used only for security deposits, at the bank named in the Key Terms.",
-    "At the end of the tenancy the Landlord shall inspect the Premises and list any damage with an estimated cost of repair.",
-    "No pet, other than an assistance animal, may be kept on the Premises without a signed Pet Addendum.",
-    "The Tenant shall carry renter's insurance with liability coverage of at least one hundred thousand dollars during the Term.",
-    "The Landlord may enter the Premises at reasonable times after two days' notice to inspect, repair or show the Premises.",
-    "In an emergency the Landlord may enter without notice and shall inform the Tenant of the entry as soon as practicable.",
-    "The Tenant shall not assign this Lease or sublet any part of the Premises without the written consent of the Landlord.",
-    "Smoking of any substance is not permitted inside the dwelling, the garage or within twenty feet of any entrance.",
-    "The Tenant is responsible for electricity, gas and internet service; the Landlord pays water, sewer and trash collection.",
-    "Parking is limited to the driveway and the street in front of the Premises; inoperable vehicles may not be stored.",
-    "If any provision of this Lease is held invalid, the remaining provisions remain in full force and effect.",
-    "This Lease is the entire agreement of the parties and may be changed only by a written amendment signed by all parties.",
-    "Each person who signs as Tenant is jointly and severally responsible for all obligations under this Lease.",
-    "The Tenant acknowledges receipt of the lead-based paint disclosure and the pamphlet Protect Your Family From Lead in Your Home.",
-    "The move-in damage list, signed by both parties, is attached as Attachment B and forms part of this Lease.",
-    "Holding over after the end of the Term without a written renewal creates a month-to-month tenancy on the same terms.",
-    "The Landlord shall return the Security Deposit, less itemized deductions, in the manner required by law.",
+    "The Resident shall pay the monthly Rent on or before the first day of each month, in one payment and without setoff.",
+    "Rent received after the fourth day of the month is late, and the Late Charge in the Key Terms is added once for that month.",
+    "The Owner may credit any payment first to outstanding charges and then to Rent, except where state law sets another order.",
+    "The Resident shall keep the Unit in a clean and sanitary condition and shall place all refuse in the bins supplied for it.",
+    "The Resident shall not remove fixtures, change locks, hang shelving or repaint walls without the Owner's written approval.",
+    "The Owner shall carry out the repairs needed to keep the Unit safe and habitable within a reasonable time after a written request.",
+    "Notices under this Agreement may be delivered by hand, sent by certified mail, or posted through the online resident portal.",
+    "The Security Deposit is kept in a separate trust account that holds only deposits, at the institution named in the Key Terms.",
+    "When the Resident moves out, the Owner shall walk through the Unit and record any damage together with a repair estimate.",
+    "No animal other than a service or support animal may live in the Unit unless the parties have signed an Animal Addendum.",
+    "The Resident shall keep a renter's insurance policy with at least one hundred thousand dollars of liability cover for the whole Term.",
+    "The Owner may enter the Unit at reasonable hours on forty-eight hours' notice to inspect it, make repairs or show it to others.",
+    "If there is an emergency the Owner may enter at once and shall tell the Resident about the entry as soon as it is practical.",
+    "The Resident shall not transfer this Agreement or rent out any room of the Unit without first obtaining the Owner's consent in writing.",
+    "No one may smoke or vape inside the Unit, on its balcony, in the storage room or within twenty-five feet of any doorway.",
+    "The Resident pays for electricity, heating gas and broadband; the Owner pays for water, sewer and the collection of refuse.",
+    "Vehicles may be parked only in the assigned space and the visitor bays; vehicles that do not run may not be kept on site.",
+    "Should a court find any clause of this Agreement unenforceable, every other clause continues to bind the parties.",
+    "This Agreement contains the whole understanding of the parties and can be amended only in a writing signed by each of them.",
+    "Every person who signs as Resident is liable, together and individually, for every obligation in this Agreement.",
+    "The Resident confirms receiving the lead-based paint disclosure for older housing and the federal pamphlet that goes with it.",
+    "The move-in condition report, signed by both parties, is Attachment B and is incorporated into this Agreement.",
+    "If the Resident stays after the Term ends without a signed renewal, the tenancy continues from month to month on these terms.",
+    "The Owner shall refund the Security Deposit, minus any itemized deductions, within the time and in the way the law requires.",
 ]
 TITLES = [
-    "Parties", "Premises", "Term", "Rent", "Late fees", "Security deposit", "Deposit account", "Utilities",
-    "Occupants", "Use of the premises", "Pets", "Smoking", "Parking", "Maintenance by the tenant",
-    "Repairs by the landlord", "Alterations", "Entry by the landlord", "Insurance", "Assignment and subletting",
-    "Notices", "Move-in condition", "Move-out inspection", "Holding over", "Default", "Remedies", "Abandonment",
-    "Lead-based paint", "Mold and moisture", "Smoke detectors", "Keys and locks", "Guests", "Noise", "Trash",
-    "Yard care", "Snow and ice", "Appliances", "Pest control", "Joint liability", "Severability", "Entire agreement",
+    "Parties", "Unit", "Term", "Rent", "Late charges", "Security deposit", "Deposit account", "Utilities",
+    "Occupants", "Use of the unit", "Animals", "Smoking", "Parking", "Care by the resident",
+    "Repairs by the owner", "Alterations", "Entry by the owner", "Insurance", "Transfer and subletting",
+    "Notices", "Move-in condition", "Move-out walk-through", "Holding over", "Default", "Remedies", "Abandonment",
+    "Lead-based paint", "Mold and moisture", "Smoke alarms", "Keys and locks", "Guests", "Quiet hours", "Refuse",
+    "Common areas", "Winter weather", "Appliances", "Pest control", "Joint liability", "Severability", "Whole agreement",
 ]
 SIGNERS = [
-    {"key": "t1", "name": "Maya Collins", "role": "Tenant"},
-    {"key": "t2", "name": "Derek Collins", "role": "Tenant"},
-    {"key": "m1", "name": "Sam Ortiz", "role": "Property manager, as agent for the owner"},
-    {"key": "o1", "name": "Fenwyn Trail LLC, by Luis Cardenas, member", "role": "Owner"},
-    {"key": "o2", "name": "Priya Shah", "role": "Owner"},
+    {"key": "t1", "name": "Nora Whitfield", "role": "Resident"},
+    {"key": "t2", "name": "Owen Whitfield", "role": "Resident"},
+    {"key": "m1", "name": "Ravi Menon", "role": "Managing agent, on behalf of the owner"},
+    {"key": "o1", "name": "Larkspur Court LLC, by Elena Brandt, member", "role": "Owner"},
+    {"key": "o2", "name": "Hannah Lowe", "role": "Owner"},
 ]
 MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September",
           "October", "November", "December"]
@@ -64,7 +65,7 @@ def clauses(count):
 
             paras.append(" ".join(sentences))
 
-        rates = ["Rent: $2,350.00 per month", "Late fee: $50.00 after the 5th", "Returned payment fee: $35.00"]
+        rates = ["Rent: $1,975.00 per month", "Late charge: $45.00 after the 4th", "Returned payment charge: $30.00"]
         out.append({"n": i + 1, "title": TITLES[i % len(TITLES)], "paras": paras,
                     "list": rates if i % 6 == 3 else None})
 
@@ -72,40 +73,40 @@ def clauses(count):
 
 
 BASE = {
-    "id": "KY-2026-0001",
-    "version": 3,
-    "property": "2210 Fenwyn Trl, Louisville, KY 40205",
+    "id": "OH-2026-0417",
+    "version": 2,
+    "property": "1847 Larkspur Ct, Columbus, OH 43214",
     "keyTerms": [
-        ["Property", "2210 Fenwyn Trl, Louisville, KY 40205"],
-        ["Landlord", "Fenwyn Trail LLC, by Luis Cardenas, member"],
-        ["Tenants", "Maya Collins and Derek Collins"],
-        ["Term", "November 1, 2026 to October 31, 2027"],
-        ["Rent", "$2,350.00 on the 1st"],
-        ["Security deposit", "$2,350.00"],
+        ["Unit", "1847 Larkspur Ct, Columbus, OH 43214"],
+        ["Owner", "Larkspur Court LLC, by Elena Brandt, member"],
+        ["Residents", "Nora Whitfield and Owen Whitfield"],
+        ["Term", "December 1, 2026 to November 30, 2027"],
+        ["Rent", "$1,975.00 on the 1st"],
+        ["Security deposit", "$1,975.00"],
     ],
 }
-SCHEDULE = [[f"{MONTHS[(10 + m) % 12]} {2026 + (10 + m) // 12}", "1st", "$2,350.00"] for m in range(12)]
+SCHEDULE = [[f"{MONTHS[(11 + m) % 12]} {2026 + (11 + m) // 12}", "1st", "$1,975.00"] for m in range(12)]
 DAMAGE = [row.split("|") for row in [
-    "Living room: scuff on wall by door|$40", "Kitchen: chipped counter edge|$120",
-    "Bath: cracked tile near tub|$85", "Bedroom 1: torn window screen|$30", "Bedroom 2: carpet stain|$75",
-    "Hall: missing outlet cover|$5", "Back door: sticking lock|$60", "Garage: dent in door panel|$150",
+    "Entry: scratched door frame|$35", "Kitchen: burn mark on counter|$110",
+    "Bath: loose towel bar|$25", "Bedroom 1: bent blind slats|$40", "Bedroom 2: worn carpet by closet|$90",
+    "Hall: cracked switch plate|$6", "Patio door: torn screen|$55", "Storage room: dented door|$140",
 ]]
 
 
 def lease(count):
-    return {**BASE, "title": "Residential Lease Agreement", "clauses": clauses(count), "schedule": SCHEDULE,
+    return {**BASE, "title": "Residential Rental Agreement", "clauses": clauses(count), "schedule": SCHEDULE,
             "damage": DAMAGE, "signers": SIGNERS}
 
 
 def notice():
-    items = [{**c, "title": title} for c, title in zip(clauses(2), ["Amount due", "What happens next"])]
+    items = [{**c, "title": title} for c, title in zip(clauses(2), ["Balance due", "Next steps"])]
 
-    return {**BASE, "title": "Notice of Late Rent", "clauses": items, "signers": SIGNERS[3:4]}
+    return {**BASE, "title": "Notice of Overdue Rent", "clauses": items, "signers": SIGNERS[3:4]}
 
 
 DOCS = {
     "notice": notice(),
-    "addendum": {**BASE, "title": "Pet Addendum", "clauses": clauses(7), "signers": SIGNERS[:2] + SIGNERS[3:4]},
+    "addendum": {**BASE, "title": "Animal Addendum", "clauses": clauses(7), "signers": SIGNERS[:2] + SIGNERS[3:4]},
     "lease10": lease(16),
     "lease20": lease(40),
     "lease50": lease(104),

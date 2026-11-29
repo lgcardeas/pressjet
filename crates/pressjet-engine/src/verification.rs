@@ -466,7 +466,7 @@ mod tests {
     use super::{digest, parse, stamp, verify};
 
     fn document() -> serde_json::Value {
-        json!({ "type": "document", "properties": { "title": "Lease", "verification": { "id": "KY-2026-0001" } },
+        json!({ "type": "document", "properties": { "title": "Lease", "verification": { "id": "OH-2026-0417" } },
                 "children": [{ "type": "page", "properties": {}, "children": [] }] })
     }
 
@@ -495,16 +495,16 @@ mod tests {
 
     #[test]
     fn both_forms_parse_and_a_wrong_digest_does_not_match() {
-        let plain = parse("PJV1:KY-1:abc:3/19").expect("a code");
-        let url = parse("https://verify.example/v/KY-1?v=1&d=abc&p=3/19&s=xyz").expect("a code");
+        let plain = parse("PJV1:OH-1:abc:3/19").expect("a code");
+        let url = parse("https://verify.example/v/OH-1?v=1&d=abc&p=3/19&s=xyz").expect("a code");
 
-        assert_eq!((plain.0.as_str(), plain.2, plain.3, plain.4), ("KY-1", 3, 19, None));
-        assert_eq!((url.0.as_str(), url.4.as_deref()), ("KY-1", Some("xyz")));
+        assert_eq!((plain.0.as_str(), plain.2, plain.3, plain.4), ("OH-1", 3, 19, None));
+        assert_eq!((url.0.as_str(), url.4.as_deref()), ("OH-1", Some("xyz")));
         assert_eq!(
-            verify("PJV1:KY-1:abc:3/19", None, Some(&document()))["documentMatches"],
+            verify("PJV1:OH-1:abc:3/19", None, Some(&document()))["documentMatches"],
             json!(false)
         );
-        assert_eq!(verify("PJV1:KY-1:abc:20/19", None, None)["valid"], json!(false));
+        assert_eq!(verify("PJV1:OH-1:abc:20/19", None, None)["valid"], json!(false));
         assert_eq!(verify("hello", None, None)["valid"], json!(false));
     }
 }

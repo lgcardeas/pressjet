@@ -7,7 +7,7 @@ All notable changes are listed here. The format follows
 ## Unreleased
 
 Documents such as leases render page for page as Chrome prints them, from JSON or from their
-original HTML. Measured on PitaRent's synthetic lease set in [bench/leases](bench/leases/README.md).
+original HTML. Measured on a synthetic lease set in [bench/leases](bench/leases/README.md).
 
 ### Added
 

@@ -4,6 +4,14 @@ All notable changes are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+- The native CLI checks and renders v1 template files with JSON data. It uses the existing
+  layout engine and supports nested repetitions, text fields, embedded images and barcodes.
+  [Multipage invoice example](docs/agents/templates.md#check-and-render-an-invoice-with-the-native-cli)
+- The CLI and server now round JSON decimals to the nearest binary64 value during parsing.
+  Inputs near a rounding boundary may render differently from Beta 2.
+
 ## 0.1.0-beta.2
 
 Documents such as leases render page for page as Chrome prints them, from JSON or from their

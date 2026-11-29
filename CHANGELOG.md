@@ -71,8 +71,14 @@ original HTML. Measured on a synthetic lease set in [bench/leases](bench/leases/
 
 ### Fixed
 
-- **HTML:** `ul`, `ol` and `menu` are tagged as lists, so their items sit in an `L` element as
-  PDF/UA-1 requires. Before, a tagged document with an HTML list failed veraPDF rule 7.2-17.
+- **HTML:** `ul`, `ol` and `menu` are tagged as lists and their `li` as list items, also an `li`
+  whose CSS `display` is block, flex or grid, so each item is an `LI` with an `LBody` inside an `L`
+  as PDF/UA-1 requires. Before, a tagged document with an HTML list failed veraPDF rule 7.2-17.
+- Tagged lists follow PDF/UA-1's list rules: content of a `listItem` outside its `label` and
+  `listBody` is tagged as an `LBody`, a run of content in a `list` that is not an item, a list or a
+  caption becomes one item, and a `listItem`, `label` or `listBody` outside a `list` is placed in
+  one. A `listItem` that held its text directly now tags it as an `LBody`; documents with the
+  other shapes failed veraPDF rules 7.2-17 to 7.2-20.
 - A node whose page break falls above its first line of text, such as a table row cut in its
   top padding, moves to the next page whole instead of leaving an empty piece and losing its top
   padding and border.

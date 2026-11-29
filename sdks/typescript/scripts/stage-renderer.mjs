@@ -12,7 +12,7 @@ await mkdir(join(destination, "bin"), { recursive: true });
 const binary = join(destination, "bin", "pressjet");
 await copyFile(executable, binary);
 await chmod(binary, 0o755);
-for (const name of ["LICENSE.md", "NOTICE"]) {
+for (const name of ["LICENSE.md", "NOTICE", "THIRD-PARTY-LICENSES.txt"]) {
   await copyFile(new URL(name, root), join(destination, name));
 }
 const fonts = "crates/pressjet-engine/fonts";

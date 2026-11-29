@@ -13,3 +13,6 @@
 !services/html/native/Cargo.lock
 !services/html/native/src/
 !services/html/native/src/*.rs
+!LICENSE.md
+!NOTICE
+!services/html/THIRD-PARTY-LICENSES.txt

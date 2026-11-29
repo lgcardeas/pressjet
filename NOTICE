@@ -1,11 +1,40 @@
 Pressjet
 Copyright 2026 Tony Santana
 
-The engine embeds these fonts, each under the SIL Open Font License 1.1:
-- Archivo, Copyright 2020 The Archivo Project Authors (crates/pressjet-engine/fonts/OFL.txt)
-- Liberation Sans, Serif and Mono, Copyright Red Hat, Inc.
-  (crates/pressjet-engine/fonts/LIBERATION-COPYRIGHT.txt)
+Pressjet's own code is under the licenses that docs/licensing.md assigns to each folder. It also
+contains the third-party material below.
 
-and DejaVu Sans 2.37, under the Bitstream Vera Fonts license, Copyright 2003 Bitstream, Inc. and
-2006 Tavmjong Bah, with DejaVu changes in the public domain
-(crates/pressjet-engine/fonts/DEJAVU-LICENSE.txt).
+Fonts compiled into the engine:
+- Archivo, Copyright 2020 The Archivo Project Authors, under the SIL Open Font License 1.1
+  (crates/pressjet-engine/fonts/OFL.txt).
+- Liberation Sans, Serif and Mono, Copyright Red Hat, Inc. and Google Corporation, under the SIL
+  Open Font License 1.1 (crates/pressjet-engine/fonts/LIBERATION-COPYRIGHT.txt). "Liberation",
+  "Arimo", "Tinos" and "Cousine" are Reserved Font Names; the fonts are shipped unmodified.
+- DejaVu Sans 2.37, under the Bitstream Vera Fonts license, Copyright 2003 Bitstream, Inc. and
+  2006 Tavmjong Bah, with DejaVu changes in the public domain
+  (crates/pressjet-engine/fonts/DEJAVU-LICENSE.txt).
+
+Code taken from other projects:
+- The PDF417 codeword patterns in crates/pressjet-engine/src/barcode/patterns.rs come from the
+  pdf417 crate (https://github.com/Sofiman/pdf417), Copyright (c) 2023 Sofiane, under the MIT
+  License, whose full text is in that file.
+
+Rust crates compiled into the binaries, each with its license text, are listed in
+THIRD-PARTY-LICENSES.txt (services/html/THIRD-PARTY-LICENSES.txt for the HTML reference service).
+Among them:
+- subsetter contains code from ttf-parser, Copyright (c) 2018 Yevhenii Reizner, and from
+  fonttools, Copyright (c) 2017 Just van Rossum, both under the MIT License.
+- encoding_rs includes data derived from the WHATWG Encoding Standard, under the BSD 3-Clause
+  License.
+- krilla embeds the Compact ICC Profiles by Clinton Ingram, dedicated to the public domain
+  under CC0 1.0.
+
+The HTML reference service image (services/html) also contains WeasyPrint and its Python
+dependencies, Pango, HarfBuzz and the Liberation fonts from Debian, each with its license in the
+image (site-packages/*.dist-info and /usr/share/doc). Pango is under the GNU LGPL 2.1 or later and
+is used unmodified as a shared library; its source is available from Debian. Pyphen is used under
+the MPL 1.1 or the LGPL, which it offers alongside the GPL.
+
+Product names mentioned in the documentation and benchmarks, such as Gotenberg, Browserless,
+react-pdf, WeasyPrint and Chromium, belong to their owners. Pressjet is not affiliated with or
+endorsed by them.

@@ -50,6 +50,9 @@ LABEL org.opencontainers.image.title="Pressjet" \
       org.opencontainers.image.source="https://github.com/tonysantana1492/pressjet" \
       org.opencontainers.image.licenses="FSL-1.1-ALv2"
 COPY --from=build /pressjet /usr/local/bin/pressjet
+# The licenses the image is distributed under, and those of everything compiled into it.
+COPY LICENSE.md NOTICE THIRD-PARTY-LICENSES.txt /usr/share/licenses/pressjet/
+COPY crates/pressjet-engine/fonts/OFL.txt crates/pressjet-engine/fonts/LIBERATION-COPYRIGHT.txt crates/pressjet-engine/fonts/DEJAVU-LICENSE.txt /usr/share/licenses/pressjet/fonts/
 ENV PRESSJET_PORT=8080
 EXPOSE 8080
 HEALTHCHECK --interval=15s --timeout=10s --start-period=5s --retries=3 CMD ["/usr/local/bin/pressjet", "healthcheck"]

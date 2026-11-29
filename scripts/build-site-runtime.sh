@@ -9,7 +9,7 @@ shim=tools/site/node_modules/@bjorn3/browser_wasi_shim
 cp "$shim"/dist/*.js "$runtime/wasi/"
 cp "$shim/LICENSE-MIT" "$runtime/licenses/wasi-shim.txt"
 cp LICENSE.md "$runtime/licenses/engine.md"
-cp NOTICE LICENSES/Apache-2.0.txt crates/pressjet-engine/fonts/*.txt "$runtime/licenses/"
+cp NOTICE THIRD-PARTY-LICENSES.txt LICENSES/Apache-2.0.txt crates/pressjet-engine/fonts/*.txt "$runtime/licenses/"
 cp "$wasm" "$runtime/pressjet.wasm"
 cp sdks/typescript/dist/esm/template.js "$runtime/template.js"
 

@@ -179,7 +179,11 @@ fn known_flags(arguments: &[&str], with_value: &[&str], switches: &[&str]) -> Re
         let argument = arguments[index];
 
         if with_value.contains(&argument) {
-            if arguments.get(index + 1).is_none_or(|value| value.starts_with('-') && *value != "-")
+            // A value may begin with a dash, as a base64url key does; only another option of this
+            // command, or nothing, means the value is missing.
+            if arguments
+                .get(index + 1)
+                .is_none_or(|value| with_value.contains(value) || switches.contains(value))
             {
                 return Err(format!("{argument} needs a value"));
             }
@@ -802,6 +806,17 @@ mod tests {
                 .contains("needs a value")
         );
         assert!(new_key(&["--id", "--publishable"]).unwrap_err().contains("needs a value"));
+    }
+
+    #[test]
+    fn option_values_may_begin_with_a_dash() {
+        // One base64url public key in 64 begins with "-".
+        let arguments = ["PJV1:a:b:1/1", "--key", "-Ab_9", "--document", "lease.json"];
+
+        assert!(known_flags(&arguments, &["--document", "--key"], &[]).is_ok());
+        assert_eq!(option(&arguments, &["--key"]).unwrap(), Some("-Ab_9"));
+        assert_eq!(positional(&arguments, &["--document", "--key"]), ["PJV1:a:b:1/1"]);
+        assert!(known_flags(&["--key", "--document", "x"], &["--document", "--key"], &[]).is_err());
     }
 
     #[test]

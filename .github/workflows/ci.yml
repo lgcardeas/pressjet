@@ -54,6 +54,10 @@ jobs:
           manifest-path: services/html/native/Cargo.toml
           rust-version: "1.100"
           arguments: --all-features --config deny.toml
+      - name: The shipped license notices list every crate
+        run: |
+          cargo install cargo-about --locked --version 0.8.4
+          scripts/third-party-licenses.sh --check
 
   spec:
     name: Specification

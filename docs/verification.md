@@ -38,6 +38,8 @@ split across pages.
 - **Accessibility.** A barcode is a figure in a tagged PDF; `alt` describes it, `"Barcode"` by
   default.
 
+"QR Code" is a registered trademark of DENSO WAVE INCORPORATED.
+
 ## Verification codes
 
 The document property `verification` adds a code to the margin of every page:

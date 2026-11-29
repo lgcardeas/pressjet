@@ -163,9 +163,9 @@ func TestConformanceLeaseDocument(t *testing.T) {
 // verifiedDocument builds spec/fixtures/verified.document.json with the builders.
 func verifiedDocument() *pressjet.Node {
 	return pressjet.Document(pressjet.DocumentProps{
-		Title: "Residential lease KY-2026-0001", Lang: "en-US",
+		Title: "Residential lease OH-2026-0417", Lang: "en-US",
 		Verification: &pressjet.Verification{
-			ID: "KY-2026-0001", URL: "https://verify.example/check", Format: pressjet.BarcodeQR,
+			ID: "OH-2026-0417", URL: "https://verify.example/check", Format: pressjet.BarcodeQR,
 			Position: pressjet.VerificationBottomRight, Size: 60, Caption: new(true),
 		},
 	},
@@ -177,22 +177,22 @@ func verifiedDocument() *pressjet.Node {
 				AlignItems: pressjet.AlignFlexEnd, MarginBottom: pressjet.Pt(20),
 			}},
 				pressjet.Barcode(pressjet.BarcodeProps{
-					Format: pressjet.BarcodeQR, Value: "https://verify.example/lease/KY-2026-0001",
+					Format: pressjet.BarcodeQR, Value: "https://verify.example/lease/OH-2026-0417",
 					Style:           &pressjet.Style{Width: pressjet.Pt(90)},
 					ErrorCorrection: pressjet.ErrorCorrectionQ, Alt: "Link to the lease",
 				}),
 				pressjet.Barcode(pressjet.BarcodeProps{
 					Format: pressjet.BarcodePDF417, Columns: 6,
-					Value:           "KY-2026-0001|2210 Fenwyn Trl|{pageNumber}/{totalPages}",
+					Value:           "OH-2026-0417|1847 Larkspur Ct|{pageNumber}/{totalPages}",
 					ErrorCorrection: pressjet.PDF417Level(3),
 					Style:           &pressjet.Style{Width: pressjet.Pt(200), Height: pressjet.Pt(60)},
 				}),
 				pressjet.Barcode(pressjet.BarcodeProps{
-					Format: pressjet.BarcodeDataMatrix, Value: "KY-2026-0001",
+					Format: pressjet.BarcodeDataMatrix, Value: "OH-2026-0417",
 					Style: &pressjet.Style{Width: pressjet.Pt(60)},
 				}),
 				pressjet.Barcode(pressjet.BarcodeProps{
-					Format: pressjet.BarcodeCode128, Value: "KY-2026-0001",
+					Format: pressjet.BarcodeCode128, Value: "OH-2026-0417",
 					Style: &pressjet.Style{
 						Width: pressjet.Pt(180), Height: pressjet.Pt(40), Color: "#1F2937",
 					},

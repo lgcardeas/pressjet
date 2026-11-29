@@ -49,7 +49,7 @@ To mix appearances, pass individual
 your path, this command generates a two-signer sheet with the optional diagonal draft stamp.
 
 ```sh
-python examples/signatures.py --style box --watermark diagonal "Ana López" "Priya Shah" | pressjet render - -o signatures.pdf
+python examples/signatures.py --style box --watermark diagonal "Ana López" "Jordan Lee" | pressjet render - -o signatures.pdf
 ```
 
 ## Builders
@@ -96,7 +96,7 @@ from pressjet import document, page, view, text, image, barcode, page_number
   covers content:
 
   ```python
-  lease = document(page(...), verification={"id": "KY-2026-0001", "url": "https://example.com/v"})
+  lease = document(page(...), verification={"id": "OH-2026-0417", "url": "https://example.com/v"})
   ```
 
 - `None` and `False` children are dropped and nested lists or tuples are flattened, so

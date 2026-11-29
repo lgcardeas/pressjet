@@ -596,11 +596,11 @@ func TestCheckHTMLReadsAReportWithAnchors(t *testing.T) {
 }
 
 func TestVerifySendsTheCodeAndReadsTheAnswer(t *testing.T) {
-	client, bodies := recordBodies(t, `{"valid":true,"id":"KY-2026-0001",
+	client, bodies := recordBodies(t, `{"valid":true,"id":"OH-2026-0417",
 		"digest":"q3f0bJ4mWkqfXp7wE0v1Zw","page":2,"totalPages":19,"signature":"valid",
 		"documentMatches":true}`)
-	code := "https://verify.example/check?id=KY-2026-0001&v=1&d=q3f0bJ4mWkqfXp7wE0v1Zw&p=2/19&s=abc"
-	doc := Document(DocumentProps{Verification: &Verification{ID: "KY-2026-0001"}})
+	code := "https://verify.example/check?id=OH-2026-0417&v=1&d=q3f0bJ4mWkqfXp7wE0v1Zw&p=2/19&s=abc"
+	doc := Document(DocumentProps{Verification: &Verification{ID: "OH-2026-0417"}})
 	result, err := client.Verify(context.Background(), code, &VerifyOptions{
 		PublicKey: "MCowBQYDK2VwAyEA", Layout: doc,
 	})
@@ -608,11 +608,11 @@ func TestVerifySendsTheCodeAndReadsTheAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := `{"version":1,"code":"` + code + `","publicKey":"MCowBQYDK2VwAyEA",` +
-		`"layout":{"type":"document","properties":{"verification":{"id":"KY-2026-0001"}},"children":[]}}`
+		`"layout":{"type":"document","properties":{"verification":{"id":"OH-2026-0417"}},"children":[]}}`
 	if !sameJSON(t, bodies["/v1/verify"], want) {
 		t.Fatalf("sent %v\nwant %s", bodies["/v1/verify"], want)
 	}
-	if !result.Valid || result.ID != "KY-2026-0001" || result.Digest != "q3f0bJ4mWkqfXp7wE0v1Zw" ||
+	if !result.Valid || result.ID != "OH-2026-0417" || result.Digest != "q3f0bJ4mWkqfXp7wE0v1Zw" ||
 		result.Page != 2 || result.TotalPages != 19 || result.Signature != SignatureValid ||
 		result.DocumentMatches == nil || !*result.DocumentMatches || result.Reason != "" {
 		t.Fatalf("unexpected result %+v", result)
@@ -633,9 +633,9 @@ func TestVerifySendsTheCodeAndReadsTheAnswer(t *testing.T) {
 
 func TestVerifyRefusesAnAnswerThatIsNotAVerification(t *testing.T) {
 	client := testClient(t, func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"id":"KY-1"}`))
+		_, _ = w.Write([]byte(`{"id":"OH-1"}`))
 	})
-	_, err := client.Verify(context.Background(), "PJV1:KY-1:abc:1/1", nil)
+	_, err := client.Verify(context.Background(), "PJV1:OH-1:abc:1/1", nil)
 	if err == nil || !strings.Contains(err.Error(), "not a verification") {
 		t.Fatalf("err = %v", err)
 	}
@@ -644,13 +644,13 @@ func TestVerifyRefusesAnAnswerThatIsNotAVerification(t *testing.T) {
 func TestVerificationInHTMLAndInfo(t *testing.T) {
 	client, bodies := recordBodies(t, "%PDF")
 	_, err := client.HTML(context.Background(), "<p>Lease</p>", &HTMLOptions{
-		Verification: &Verification{ID: "KY-1", Position: VerificationTopLeft, Caption: new(false)},
+		Verification: &Verification{ID: "OH-1", Position: VerificationTopLeft, Caption: new(false)},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := `{"version":1,"html":"<p>Lease</p>",` +
-		`"verification":{"id":"KY-1","position":"top-left","caption":false}}`
+		`"verification":{"id":"OH-1","position":"top-left","caption":false}}`
 	if !sameJSON(t, bodies["/v1/html"], want) {
 		t.Fatalf("sent %v\nwant %s", bodies["/v1/html"], want)
 	}

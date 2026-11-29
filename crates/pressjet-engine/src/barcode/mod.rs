@@ -176,7 +176,7 @@ mod tests {
     #[test]
     fn every_format_encodes_and_reports_its_shape() {
         for format in [Format::Qr, Format::Pdf417, Format::DataMatrix, Format::Code128] {
-            let symbol = encode(&spec(format), "KY-2026-0001").expect("a symbol");
+            let symbol = encode(&spec(format), "OH-2026-0417").expect("a symbol");
 
             assert_eq!(symbol.dark.len(), (symbol.columns * symbol.rows) as usize);
             assert!(symbol.dark.iter().any(|dark| *dark));

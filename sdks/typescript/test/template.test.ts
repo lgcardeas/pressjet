@@ -65,7 +65,7 @@ describe("document templates", () => {
       id: "terms.title",
       level: 2,
       verification: {
-        id: "KY-2026-0001",
+        id: "OH-2026-0417",
         url: "https://verify.example/check",
         format: "pdf417",
         position: "left-edge",
@@ -73,7 +73,7 @@ describe("document templates", () => {
         inset: 12,
         caption: false,
       },
-      value: "KY-2026-0001",
+      value: "OH-2026-0417",
       errorCorrection: 3,
       columns: 6,
     };
@@ -118,12 +118,12 @@ describe("document templates", () => {
 
   it("binds barcode values from the current row and checks barcode and verification shapes", () => {
     const t = repeated(["barcode", { format: "code128", value: field("code"), style: { width: 180 } }]);
-    expect(expandTemplate(t, { rows: [{ code: "KY-1" }, { code: 42 }] })).toStrictEqual(
+    expect(expandTemplate(t, { rows: [{ code: "OH-1" }, { code: 42 }] })).toStrictEqual(
       document(
         {},
         nativePage(
           {},
-          barcode({ format: "code128", value: "KY-1", style: { width: 180 } }),
+          barcode({ format: "code128", value: "OH-1", style: { width: 180 } }),
           barcode({ format: "code128", value: "42", style: { width: 180 } }),
         ),
       ),
@@ -155,12 +155,12 @@ describe("document templates", () => {
       "unexpected barcode node",
     );
     for (const verification of [
-      "KY-1",
+      "OH-1",
       { id: 1 },
-      { id: "KY-1", size: "72" },
-      { id: "KY-1", size: Infinity },
-      { id: "KY-1", caption: "yes" },
-      { id: "KY-1", colour: "red" },
+      { id: "OH-1", size: "72" },
+      { id: "OH-1", size: Infinity },
+      { id: "OH-1", caption: "yes" },
+      { id: "OH-1", colour: "red" },
     ]) {
       expect(() => expandTemplate({ v: 1, root: ["document", { verification }, ["page"]] })).toThrow(
         "verification",

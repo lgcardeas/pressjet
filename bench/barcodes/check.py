@@ -21,10 +21,10 @@ import zxingcpp
 from PIL import Image
 
 INLINE = {
-    "qr": "https://verify.example/lease/KY-2026-0001",
-    "pdf417": "PITARENT|KY-2026-0001|2210 Fenwyn Trl|Maya Collins",
-    "datamatrix": "KY-2026-0001",
-    "code128": "KY-2026-0001",
+    "qr": "https://verify.example/lease/OH-2026-0417",
+    "pdf417": "PRESSJET|OH-2026-0417|1847 Larkspur Ct|Nora Whitfield",
+    "datamatrix": "OH-2026-0417",
+    "code128": "OH-2026-0417",
 }
 STAMPS = {
     "qr": "bottom-right",
@@ -65,7 +65,7 @@ def document(stamp_format, position, clause=CLAUSE):
             "properties": {
                 "title": "Lease",
                 "verification": {
-                    "id": "KY-2026-0001",
+                    "id": "OH-2026-0417",
                     "url": "https://verify.example/check",
                     "format": stamp_format,
                     "position": position,
@@ -133,7 +133,7 @@ def main():
 
             for number, image in enumerate(images, start=1):
                 found = [(format_name(code.format.name), code.text) for code in zxingcpp.read_barcodes(Image.open(image))]
-                stamps = [text for name, text in found if name == stamp_format and "id=KY-2026-0001" in text]
+                stamps = [text for name, text in found if name == stamp_format and "id=OH-2026-0417" in text]
 
                 if number == 1:
                     for name, value in INLINE.items():

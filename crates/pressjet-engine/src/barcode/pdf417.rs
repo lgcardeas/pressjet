@@ -191,9 +191,9 @@ mod tests {
     #[test]
     fn symbols_have_whole_rows_and_the_asked_shape() {
         let wide =
-            encode(b"https://verify.example/KY-2026-0001", None, None, 4.0).expect("a symbol");
+            encode(b"https://verify.example/OH-2026-0417", None, None, 4.0).expect("a symbol");
         let tall =
-            encode(b"https://verify.example/KY-2026-0001", None, None, 0.5).expect("a symbol");
+            encode(b"https://verify.example/OH-2026-0417", None, None, 0.5).expect("a symbol");
 
         assert_eq!(wide.dark.len(), (wide.columns * wide.rows) as usize);
         assert!(

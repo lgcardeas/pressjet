@@ -1,7 +1,7 @@
 {
  "type": "document",
  "properties": {
-  "title": "Pet Addendum",
+  "title": "Animal Addendum",
   "lang": "en",
   "conformance": [
    "pdf-a-2b",
@@ -41,7 +41,7 @@
       }
      },
      "children": [
-      "KY-2026-0001 · Initials ______"
+      "OH-2026-0417 · Initials ______"
      ]
     },
     {
@@ -75,7 +75,7 @@
       "level": 1
      },
      "children": [
-      "Pet Addendum"
+      "Animal Addendum"
      ]
     },
     {
@@ -88,7 +88,7 @@
       }
      },
      "children": [
-      "KY-2026-0001 · version 3"
+      "OH-2026-0417 · version 2"
      ]
     },
     {
@@ -121,10 +121,10 @@
           }
          },
          "children": [
-          "Property: "
+          "Unit: "
          ]
         },
-        "2210 Fenwyn Trl, Louisville, KY 40205"
+        "1847 Larkspur Ct, Columbus, OH 43214"
        ]
       },
       {
@@ -143,10 +143,10 @@
           }
          },
          "children": [
-          "Landlord: "
+          "Owner: "
          ]
         },
-        "Fenwyn Trail LLC, by Luis Cardenas, member"
+        "Larkspur Court LLC, by Elena Brandt, member"
        ]
       },
       {
@@ -165,10 +165,10 @@
           }
          },
          "children": [
-          "Tenants: "
+          "Residents: "
          ]
         },
-        "Maya Collins and Derek Collins"
+        "Nora Whitfield and Owen Whitfield"
        ]
       },
       {
@@ -190,7 +190,7 @@
           "Term: "
          ]
         },
-        "November 1, 2026 to October 31, 2027"
+        "December 1, 2026 to November 30, 2027"
        ]
       },
       {
@@ -212,7 +212,7 @@
           "Rent: "
          ]
         },
-        "$2,350.00 on the 1st"
+        "$1,975.00 on the 1st"
        ]
       },
       {
@@ -234,7 +234,7 @@
           "Security deposit: "
          ]
         },
-        "$2,350.00"
+        "$1,975.00"
        ]
       }
      ]
@@ -265,7 +265,7 @@
       }
      },
      "children": [
-      "The Tenant shall pay the Rent in full on or before the first day of each month without demand or deduction. The Security Deposit is held in a separate account used only for security deposits, at the bank named in the Key Terms. Smoking of any substance is not permitted inside the dwelling, the garage or within twenty feet of any entrance. The move-in damage list, signed by both parties, is attached as Attachment B and forms part of this Lease. The Tenant shall not make alterations, install fixtures or paint any surface without the prior written consent of the Landlord."
+      "The Resident shall pay the monthly Rent on or before the first day of each month, in one payment and without setoff. The Security Deposit is kept in a separate trust account that holds only deposits, at the institution named in the Key Terms. No one may smoke or vape inside the Unit, on its balcony, in the storage room or within twenty-five feet of any doorway. The move-in condition report, signed by both parties, is Attachment B and is incorporated into this Agreement. The Resident shall not remove fixtures, change locks, hang shelving or repaint walls without the Owner's written approval."
      ]
     },
     {
@@ -277,7 +277,7 @@
       }
      },
      "children": [
-      "The Landlord may enter the Premises at reasonable times after two days' notice to inspect, repair or show the Premises. This Lease is the entire agreement of the parties and may be changed only by a written amendment signed by all parties. Payments received after the fifth day of the month are late, and the Late Fee stated in the Key Terms applies once per month. At the end of the tenancy the Landlord shall inspect the Premises and list any damage with an estimated cost of repair. The Tenant is responsible for electricity, gas and internet service; the Landlord pays water, sewer and trash collection. Holding over after the end of the Term without a written renewal creates a month-to-month tenancy on the same terms."
+      "The Owner may enter the Unit at reasonable hours on forty-eight hours' notice to inspect it, make repairs or show it to others. This Agreement contains the whole understanding of the parties and can be amended only in a writing signed by each of them. Rent received after the fourth day of the month is late, and the Late Charge in the Key Terms is added once for that month. When the Resident moves out, the Owner shall walk through the Unit and record any damage together with a repair estimate. The Resident pays for electricity, heating gas and broadband; the Owner pays for water, sewer and the collection of refuse. If the Resident stays after the Term ends without a signed renewal, the tenancy continues from month to month on these terms."
      ]
     },
     {
@@ -294,7 +294,7 @@
       "level": 2
      },
      "children": [
-      "2. Premises"
+      "2. Unit"
      ]
     },
     {
@@ -306,7 +306,7 @@
       }
      },
      "children": [
-      "The Landlord shall make repairs needed to keep the Premises fit and habitable within a reasonable time after written notice. In an emergency the Landlord may enter without notice and shall inform the Tenant of the entry as soon as practicable. Each person who signs as Tenant is jointly and severally responsible for all obligations under this Lease. The Landlord may apply any payment first to unpaid fees and then to Rent, unless the law of the Commonwealth requires otherwise. No pet, other than an assistance animal, may be kept on the Premises without a signed Pet Addendum. Parking is limited to the driveway and the street in front of the Premises; inoperable vehicles may not be stored."
+      "The Owner shall carry out the repairs needed to keep the Unit safe and habitable within a reasonable time after a written request. If there is an emergency the Owner may enter at once and shall tell the Resident about the entry as soon as it is practical. Every person who signs as Resident is liable, together and individually, for every obligation in this Agreement. The Owner may credit any payment first to outstanding charges and then to Rent, except where state law sets another order. No animal other than a service or support animal may live in the Unit unless the parties have signed an Animal Addendum. Vehicles may be parked only in the assigned space and the visitor bays; vehicles that do not run may not be kept on site."
      ]
     },
     {
@@ -318,7 +318,7 @@
       }
      },
      "children": [
-      "The Landlord shall return the Security Deposit, less itemized deductions, in the manner required by law. Either party may give notice by delivering it in person, by first-class mail, or through the PitaRent portal to the addresses below. The Tenant shall not assign this Lease or sublet any part of the Premises without the written consent of the Landlord. The Tenant acknowledges receipt of the lead-based paint disclosure and the pamphlet Protect Your Family From Lead in Your Home. The Tenant shall keep the Premises clean and safe and shall dispose of all waste in the containers provided. The Tenant shall carry renter's insurance with liability coverage of at least one hundred thousand dollars during the Term. If any provision of this Lease is held invalid, the remaining provisions remain in full force and effect."
+      "The Owner shall refund the Security Deposit, minus any itemized deductions, within the time and in the way the law requires. Notices under this Agreement may be delivered by hand, sent by certified mail, or posted through the online resident portal. The Resident shall not transfer this Agreement or rent out any room of the Unit without first obtaining the Owner's consent in writing. The Resident confirms receiving the lead-based paint disclosure for older housing and the federal pamphlet that goes with it. The Resident shall keep the Unit in a clean and sanitary condition and shall place all refuse in the bins supplied for it. The Resident shall keep a renter's insurance policy with at least one hundred thousand dollars of liability cover for the whole Term. Should a court find any clause of this Agreement unenforceable, every other clause continues to bind the parties."
      ]
     },
     {
@@ -347,7 +347,7 @@
       }
      },
      "children": [
-      "The Tenant shall pay the Rent in full on or before the first day of each month without demand or deduction. The Security Deposit is held in a separate account used only for security deposits, at the bank named in the Key Terms. Smoking of any substance is not permitted inside the dwelling, the garage or within twenty feet of any entrance. The move-in damage list, signed by both parties, is attached as Attachment B and forms part of this Lease. The Tenant shall not make alterations, install fixtures or paint any surface without the prior written consent of the Landlord. The Landlord may enter the Premises at reasonable times after two days' notice to inspect, repair or show the Premises. This Lease is the entire agreement of the parties and may be changed only by a written amendment signed by all parties."
+      "The Resident shall pay the monthly Rent on or before the first day of each month, in one payment and without setoff. The Security Deposit is kept in a separate trust account that holds only deposits, at the institution named in the Key Terms. No one may smoke or vape inside the Unit, on its balcony, in the storage room or within twenty-five feet of any doorway. The move-in condition report, signed by both parties, is Attachment B and is incorporated into this Agreement. The Resident shall not remove fixtures, change locks, hang shelving or repaint walls without the Owner's written approval. The Owner may enter the Unit at reasonable hours on forty-eight hours' notice to inspect it, make repairs or show it to others. This Agreement contains the whole understanding of the parties and can be amended only in a writing signed by each of them."
      ]
     },
     {
@@ -359,7 +359,7 @@
       }
      },
      "children": [
-      "Payments received after the fifth day of the month are late, and the Late Fee stated in the Key Terms applies once per month. At the end of the tenancy the Landlord shall inspect the Premises and list any damage with an estimated cost of repair. The Tenant is responsible for electricity, gas and internet service; the Landlord pays water, sewer and trash collection. Holding over after the end of the Term without a written renewal creates a month-to-month tenancy on the same terms. The Landlord shall make repairs needed to keep the Premises fit and habitable within a reasonable time after written notice."
+      "Rent received after the fourth day of the month is late, and the Late Charge in the Key Terms is added once for that month. When the Resident moves out, the Owner shall walk through the Unit and record any damage together with a repair estimate. The Resident pays for electricity, heating gas and broadband; the Owner pays for water, sewer and the collection of refuse. If the Resident stays after the Term ends without a signed renewal, the tenancy continues from month to month on these terms. The Owner shall carry out the repairs needed to keep the Unit safe and habitable within a reasonable time after a written request."
      ]
     },
     {
@@ -388,7 +388,7 @@
       }
      },
      "children": [
-      "In an emergency the Landlord may enter without notice and shall inform the Tenant of the entry as soon as practicable. Each person who signs as Tenant is jointly and severally responsible for all obligations under this Lease. The Landlord may apply any payment first to unpaid fees and then to Rent, unless the law of the Commonwealth requires otherwise. No pet, other than an assistance animal, may be kept on the Premises without a signed Pet Addendum. Parking is limited to the driveway and the street in front of the Premises; inoperable vehicles may not be stored."
+      "If there is an emergency the Owner may enter at once and shall tell the Resident about the entry as soon as it is practical. Every person who signs as Resident is liable, together and individually, for every obligation in this Agreement. The Owner may credit any payment first to outstanding charges and then to Rent, except where state law sets another order. No animal other than a service or support animal may live in the Unit unless the parties have signed an Animal Addendum. Vehicles may be parked only in the assigned space and the visitor bays; vehicles that do not run may not be kept on site."
      ]
     },
     {
@@ -400,7 +400,7 @@
       }
      },
      "children": [
-      "The Landlord shall return the Security Deposit, less itemized deductions, in the manner required by law. Either party may give notice by delivering it in person, by first-class mail, or through the PitaRent portal to the addresses below. The Tenant shall not assign this Lease or sublet any part of the Premises without the written consent of the Landlord. The Tenant acknowledges receipt of the lead-based paint disclosure and the pamphlet Protect Your Family From Lead in Your Home. The Tenant shall keep the Premises clean and safe and shall dispose of all waste in the containers provided. The Tenant shall carry renter's insurance with liability coverage of at least one hundred thousand dollars during the Term."
+      "The Owner shall refund the Security Deposit, minus any itemized deductions, within the time and in the way the law requires. Notices under this Agreement may be delivered by hand, sent by certified mail, or posted through the online resident portal. The Resident shall not transfer this Agreement or rent out any room of the Unit without first obtaining the Owner's consent in writing. The Resident confirms receiving the lead-based paint disclosure for older housing and the federal pamphlet that goes with it. The Resident shall keep the Unit in a clean and sanitary condition and shall place all refuse in the bins supplied for it. The Resident shall keep a renter's insurance policy with at least one hundred thousand dollars of liability cover for the whole Term."
      ]
     },
     {
@@ -444,7 +444,7 @@
           "role": "listBody"
          },
          "children": [
-          "Rent: $2,350.00 per month"
+          "Rent: $1,975.00 per month"
          ]
         }
        ]
@@ -481,7 +481,7 @@
           "role": "listBody"
          },
          "children": [
-          "Late fee: $50.00 after the 5th"
+          "Late charge: $45.00 after the 4th"
          ]
         }
        ]
@@ -518,7 +518,7 @@
           "role": "listBody"
          },
          "children": [
-          "Returned payment fee: $35.00"
+          "Returned payment charge: $30.00"
          ]
         }
        ]
@@ -539,7 +539,7 @@
       "level": 2
      },
      "children": [
-      "5. Late fees"
+      "5. Late charges"
      ]
     },
     {
@@ -551,7 +551,7 @@
       }
      },
      "children": [
-      "If any provision of this Lease is held invalid, the remaining provisions remain in full force and effect. The Tenant shall pay the Rent in full on or before the first day of each month without demand or deduction. The Security Deposit is held in a separate account used only for security deposits, at the bank named in the Key Terms. Smoking of any substance is not permitted inside the dwelling, the garage or within twenty feet of any entrance. The move-in damage list, signed by both parties, is attached as Attachment B and forms part of this Lease. The Tenant shall not make alterations, install fixtures or paint any surface without the prior written consent of the Landlord."
+      "Should a court find any clause of this Agreement unenforceable, every other clause continues to bind the parties. The Resident shall pay the monthly Rent on or before the first day of each month, in one payment and without setoff. The Security Deposit is kept in a separate trust account that holds only deposits, at the institution named in the Key Terms. No one may smoke or vape inside the Unit, on its balcony, in the storage room or within twenty-five feet of any doorway. The move-in condition report, signed by both parties, is Attachment B and is incorporated into this Agreement. The Resident shall not remove fixtures, change locks, hang shelving or repaint walls without the Owner's written approval."
      ]
     },
     {
@@ -563,7 +563,7 @@
       }
      },
      "children": [
-      "The Landlord may enter the Premises at reasonable times after two days' notice to inspect, repair or show the Premises. This Lease is the entire agreement of the parties and may be changed only by a written amendment signed by all parties. Payments received after the fifth day of the month are late, and the Late Fee stated in the Key Terms applies once per month. At the end of the tenancy the Landlord shall inspect the Premises and list any damage with an estimated cost of repair. The Tenant is responsible for electricity, gas and internet service; the Landlord pays water, sewer and trash collection. Holding over after the end of the Term without a written renewal creates a month-to-month tenancy on the same terms. The Landlord shall make repairs needed to keep the Premises fit and habitable within a reasonable time after written notice."
+      "The Owner may enter the Unit at reasonable hours on forty-eight hours' notice to inspect it, make repairs or show it to others. This Agreement contains the whole understanding of the parties and can be amended only in a writing signed by each of them. Rent received after the fourth day of the month is late, and the Late Charge in the Key Terms is added once for that month. When the Resident moves out, the Owner shall walk through the Unit and record any damage together with a repair estimate. The Resident pays for electricity, heating gas and broadband; the Owner pays for water, sewer and the collection of refuse. If the Resident stays after the Term ends without a signed renewal, the tenancy continues from month to month on these terms. The Owner shall carry out the repairs needed to keep the Unit safe and habitable within a reasonable time after a written request."
      ]
     },
     {
@@ -592,7 +592,7 @@
       }
      },
      "children": [
-      "In an emergency the Landlord may enter without notice and shall inform the Tenant of the entry as soon as practicable. Each person who signs as Tenant is jointly and severally responsible for all obligations under this Lease. The Landlord may apply any payment first to unpaid fees and then to Rent, unless the law of the Commonwealth requires otherwise. No pet, other than an assistance animal, may be kept on the Premises without a signed Pet Addendum. Parking is limited to the driveway and the street in front of the Premises; inoperable vehicles may not be stored. The Landlord shall return the Security Deposit, less itemized deductions, in the manner required by law. Either party may give notice by delivering it in person, by first-class mail, or through the PitaRent portal to the addresses below."
+      "If there is an emergency the Owner may enter at once and shall tell the Resident about the entry as soon as it is practical. Every person who signs as Resident is liable, together and individually, for every obligation in this Agreement. The Owner may credit any payment first to outstanding charges and then to Rent, except where state law sets another order. No animal other than a service or support animal may live in the Unit unless the parties have signed an Animal Addendum. Vehicles may be parked only in the assigned space and the visitor bays; vehicles that do not run may not be kept on site. The Owner shall refund the Security Deposit, minus any itemized deductions, within the time and in the way the law requires. Notices under this Agreement may be delivered by hand, sent by certified mail, or posted through the online resident portal."
      ]
     },
     {
@@ -604,7 +604,7 @@
       }
      },
      "children": [
-      "The Tenant shall not assign this Lease or sublet any part of the Premises without the written consent of the Landlord. The Tenant acknowledges receipt of the lead-based paint disclosure and the pamphlet Protect Your Family From Lead in Your Home. The Tenant shall keep the Premises clean and safe and shall dispose of all waste in the containers provided. The Tenant shall carry renter's insurance with liability coverage of at least one hundred thousand dollars during the Term. If any provision of this Lease is held invalid, the remaining provisions remain in full force and effect."
+      "The Resident shall not transfer this Agreement or rent out any room of the Unit without first obtaining the Owner's consent in writing. The Resident confirms receiving the lead-based paint disclosure for older housing and the federal pamphlet that goes with it. The Resident shall keep the Unit in a clean and sanitary condition and shall place all refuse in the bins supplied for it. The Resident shall keep a renter's insurance policy with at least one hundred thousand dollars of liability cover for the whole Term. Should a court find any clause of this Agreement unenforceable, every other clause continues to bind the parties."
      ]
     },
     {
@@ -633,7 +633,7 @@
       }
      },
      "children": [
-      "The Tenant shall pay the Rent in full on or before the first day of each month without demand or deduction. The Security Deposit is held in a separate account used only for security deposits, at the bank named in the Key Terms. Smoking of any substance is not permitted inside the dwelling, the garage or within twenty feet of any entrance. The move-in damage list, signed by both parties, is attached as Attachment B and forms part of this Lease. The Tenant shall not make alterations, install fixtures or paint any surface without the prior written consent of the Landlord."
+      "The Resident shall pay the monthly Rent on or before the first day of each month, in one payment and without setoff. The Security Deposit is kept in a separate trust account that holds only deposits, at the institution named in the Key Terms. No one may smoke or vape inside the Unit, on its balcony, in the storage room or within twenty-five feet of any doorway. The move-in condition report, signed by both parties, is Attachment B and is incorporated into this Agreement. The Resident shall not remove fixtures, change locks, hang shelving or repaint walls without the Owner's written approval."
      ]
     },
     {
@@ -645,7 +645,7 @@
       }
      },
      "children": [
-      "The Landlord may enter the Premises at reasonable times after two days' notice to inspect, repair or show the Premises. This Lease is the entire agreement of the parties and may be changed only by a written amendment signed by all parties. Payments received after the fifth day of the month are late, and the Late Fee stated in the Key Terms applies once per month. At the end of the tenancy the Landlord shall inspect the Premises and list any damage with an estimated cost of repair. The Tenant is responsible for electricity, gas and internet service; the Landlord pays water, sewer and trash collection. Holding over after the end of the Term without a written renewal creates a month-to-month tenancy on the same terms."
+      "The Owner may enter the Unit at reasonable hours on forty-eight hours' notice to inspect it, make repairs or show it to others. This Agreement contains the whole understanding of the parties and can be amended only in a writing signed by each of them. Rent received after the fourth day of the month is late, and the Late Charge in the Key Terms is added once for that month. When the Resident moves out, the Owner shall walk through the Unit and record any damage together with a repair estimate. The Resident pays for electricity, heating gas and broadband; the Owner pays for water, sewer and the collection of refuse. If the Resident stays after the Term ends without a signed renewal, the tenancy continues from month to month on these terms."
      ]
     },
     {
@@ -695,7 +695,7 @@
           }
          },
          "children": [
-          "Maya Collins"
+          "Nora Whitfield"
          ]
         },
         {
@@ -704,7 +704,7 @@
           "style": {}
          },
          "children": [
-          "Tenant"
+          "Resident"
          ]
         }
        ]
@@ -773,7 +773,7 @@
           }
          },
          "children": [
-          "Derek Collins"
+          "Owen Whitfield"
          ]
         },
         {
@@ -782,7 +782,7 @@
           "style": {}
          },
          "children": [
-          "Tenant"
+          "Resident"
          ]
         }
        ]
@@ -851,7 +851,7 @@
           }
          },
          "children": [
-          "Fenwyn Trail LLC, by Luis Cardenas, member"
+          "Larkspur Court LLC, by Elena Brandt, member"
          ]
         },
         {

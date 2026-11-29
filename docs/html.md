@@ -54,10 +54,10 @@ is not available but has a fallback is reported and the fallback is used.
 
 ## How close it is to Chrome
 
-PitaRent's synthetic lease set (a notice, an addendum and three leases of 9 to 45 pages, in
-[bench/leases](../bench/leases/README.md)) is rendered from its original HTML and compared with
+A synthetic lease set (a notice, an addendum and three leases of 10 to 47 pages, in
+[bench/leases](../bench/leases/README.md)) is rendered from its print HTML and compared with
 Gotenberg (Chromium) by poppler: same text word for word, same page count, and every page
-starting at the same word, in all five documents. The 19-page lease compiles and renders in 56 ms
+starting at the same word, in all five documents. The 20-page lease compiles and renders in 42 ms
 with the CLI, process start included.
 
 Differences that remain: Chromium lays out tables with its own auto algorithm, so column widths

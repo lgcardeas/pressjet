@@ -15,7 +15,7 @@ split across pages.
   "type": "barcode",
   "properties": {
     "format": "qr",
-    "value": "https://example.com/lease/KY-2026-0001",
+    "value": "https://example.com/lease/OH-2026-0417",
     "style": { "width": 72 }
   },
   "children": []
@@ -47,7 +47,7 @@ The document property `verification` adds a code to the margin of every page:
   "type": "document",
   "properties": {
     "title": "Residential lease",
-    "verification": { "id": "KY-2026-0001", "url": "https://verify.example.com/check" }
+    "verification": { "id": "OH-2026-0417", "url": "https://verify.example.com/check" }
   },
   "children": []
 }
@@ -84,13 +84,13 @@ drawn over is reported as `barcode_covered`: choose another `position` or a wide
 `POST /v1/verify` reads the text a scanner returns:
 
 ```json
-{ "version": 1, "code": "https://verify.example.com/check?id=KY-2026-0001&v=1&d=…&p=3/12&s=…" }
+{ "version": 1, "code": "https://verify.example.com/check?id=OH-2026-0417&v=1&d=…&p=3/12&s=…" }
 ```
 
 ```json
 {
   "valid": true,
-  "id": "KY-2026-0001",
+  "id": "OH-2026-0417",
   "digest": "QY7VmyuA4Q_ang5sqG8xaA",
   "page": 3,
   "totalPages": 12,

@@ -77,10 +77,10 @@ describe.skipIf(!url || !apiKey)("integration", () => {
 
   it("verifies an unsigned code against its source document", async () => {
     const source = buildVerified();
-    const code = `PJV1:KY-2026-0001:${sourceDigest(source)}:1/1`;
+    const code = `PJV1:OH-2026-0417:${sourceDigest(source)}:1/1`;
     expect(await pressjet.verify(code, { layout: source })).toEqual({
       valid: true,
-      id: "KY-2026-0001",
+      id: "OH-2026-0417",
       digest: sourceDigest(source),
       page: 1,
       totalPages: 1,
@@ -92,7 +92,7 @@ describe.skipIf(!url || !apiKey)("integration", () => {
       valid: false,
       documentMatches: false,
     });
-    expect(await pressjet.verify(`PJV1:KY-2026-0001:${sourceDigest(source)}:2/1`)).toMatchObject({
+    expect(await pressjet.verify(`PJV1:OH-2026-0417:${sourceDigest(source)}:2/1`)).toMatchObject({
       valid: false,
       page: 2,
       totalPages: 1,

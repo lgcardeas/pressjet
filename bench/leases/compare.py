@@ -3,7 +3,7 @@
     python3 bench/leases/compare.py <reference.pdf> <candidate.pdf> [...]
 
 Every candidate is compared with the first file, which is normally Gotenberg's rendering of the
-original HTML. Nothing here uses Pressjet. Printed as one JSON line per candidate:
+print HTML. Nothing here uses Pressjet. Printed as one JSON line per candidate:
 
 | Field | Meaning |
 | --- | --- |
@@ -21,7 +21,7 @@ import re
 import subprocess
 import sys
 
-FOOTER = re.compile(r"KY-\d{4}-\d{4}\s*·\s*Initials\s*_+")
+FOOTER = re.compile(r"[A-Z]{2}-\d{4}-\d{4}\s*·\s*Initials\s*_+")
 NUMBER = re.compile(r"Page\s+(\d+)\s+of\s+(\d+)")
 HEADING = re.compile(r"^(\d+\.\s+\S.*|Rent schedule|Signatures)$")
 HEADERS = ["Month Due Amount", "Item Estimated repair cost"]

@@ -82,7 +82,7 @@ verification key. `Verify` reads a scanned code back:
 
 ```go
 doc := pressjet.Document(pressjet.DocumentProps{Title: "Lease", Verification: &pressjet.Verification{
-	ID: "KY-2026-0001", URL: "https://verify.example/check", Position: pressjet.VerificationBottomRight,
+	ID: "OH-2026-0417", URL: "https://verify.example/check", Position: pressjet.VerificationBottomRight,
 }}, pages...)
 
 result, err := client.Verify(ctx, scannedText, &pressjet.VerifyOptions{Layout: doc})

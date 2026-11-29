@@ -778,7 +778,7 @@ fn signs_verification_codes_and_reads_them_back() {
     // Stamped documents render in the workers, which hold the same key.
     let mut stamped = layout("Lease");
 
-    stamped["properties"]["verification"] = json!({ "id": "KY-2026-0001" });
+    stamped["properties"]["verification"] = json!({ "id": "OH-2026-0417" });
 
     let pdf = server.post("/v1/generate", &json!({ "version": 1, "layout": stamped }));
 
@@ -794,7 +794,7 @@ fn signs_verification_codes_and_reads_them_back() {
 
     // A code names its document by digest; the server compares it with the source it is sent.
     let digest = pressjet_engine::digest(&stamped);
-    let code = format!("PJV1:KY-2026-0001:{digest}:2/3");
+    let code = format!("PJV1:OH-2026-0417:{digest}:2/3");
     let verify = |code: &str, layout: &Value| {
         server.post("/v1/verify", &json!({ "version": 1, "code": code, "layout": layout }))
     };

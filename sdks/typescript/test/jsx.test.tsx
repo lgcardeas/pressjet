@@ -37,7 +37,7 @@ export function propsAreTypeChecked(): PressjetElement[] {
     // @ts-expect-error a verification code needs an id.
     <Document verification={{ format: "qr" }} />,
     // @ts-expect-error code128 cannot be a verification format.
-    <Document verification={{ id: "KY-1", format: "code128" }} />,
+    <Document verification={{ id: "OH-1", format: "code128" }} />,
     // @ts-expect-error fontWeight takes known names or numbers.
     <Text style={{ fontWeight: "fat" }} />,
     // @ts-expect-error unknown style keys are refused.

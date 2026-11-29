@@ -75,7 +75,7 @@ def document(
     ``lang`` is a language tag such as ``"en"`` or ``"es-MX"`` (needed for PDF/UA-1),
     ``created`` an ISO 8601 date-time (needed for PDF/A-2b), and ``conformance`` one standard or
     a sequence of them, sent as a list. ``verification`` stamps every page with a code that
-    ``verify`` reads back, such as ``{"id": "KY-2026-0001"}``.
+    ``verify`` reads back, such as ``{"id": "OH-2026-0417"}``.
     """
     properties: DocumentProperties = {}
     if title is not None:

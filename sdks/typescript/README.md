@@ -129,11 +129,11 @@ point per module; the style's `color` sets the dark modules.
 ```ts
 barcode({
   format: "qr",
-  value: "https://example.com/lease/KY-1",
+  value: "https://example.com/lease/OH-1",
   errorCorrection: "Q",
   style: { width: 90 },
 });
-barcode({ format: "code128", value: "KY-1", style: { width: 180, height: 40 } });
+barcode({ format: "code128", value: "OH-1", style: { width: 180, height: 40 } });
 ```
 
 The `Style` type lists every style property and its allowed values, so your editor completes and
@@ -318,7 +318,7 @@ parameters; without it the code is the text `PJV1:id:digest:page/total:signature
 
 ```ts
 const lease = document(
-  { title: "Lease KY-2026-0001", verification: { id: "KY-2026-0001", url: "https://example.com/verify" } },
+  { title: "Lease OH-2026-0417", verification: { id: "OH-2026-0417", url: "https://example.com/verify" } },
   page({ style: { padding: 72 } }, text({}, "…")),
 );
 ```

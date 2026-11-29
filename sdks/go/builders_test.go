@@ -120,25 +120,25 @@ func TestBarcodeAndVerificationProperties(t *testing.T) {
 		`"errorCorrection":"Q","style":{"width":90},"fixed":true,"wrap":false,"break":false,`+
 		`"keepWithNext":true,"role":"figure","alt":"Link to the lease","id":"link"},"children":[]}`)
 	assertJSONString(t, pressjet.Barcode(pressjet.BarcodeProps{
-		Format: pressjet.BarcodePDF417, Value: "KY-1", ErrorCorrection: pressjet.PDF417Level(0),
+		Format: pressjet.BarcodePDF417, Value: "OH-1", ErrorCorrection: pressjet.PDF417Level(0),
 		Columns: 6,
-	}), `{"type":"barcode","properties":{"format":"pdf417","value":"KY-1","errorCorrection":0,`+
+	}), `{"type":"barcode","properties":{"format":"pdf417","value":"OH-1","errorCorrection":0,`+
 		`"columns":6},"children":[]}`)
 	assertJSONString(t, pressjet.Barcode(pressjet.BarcodeProps{
-		Format: pressjet.BarcodeCode128, Value: "KY-1",
-	}), `{"type":"barcode","properties":{"format":"code128","value":"KY-1"},"children":[]}`)
+		Format: pressjet.BarcodeCode128, Value: "OH-1",
+	}), `{"type":"barcode","properties":{"format":"code128","value":"OH-1"},"children":[]}`)
 
 	doc := pressjet.Document(pressjet.DocumentProps{Title: "Lease", Verification: &pressjet.Verification{
-		ID: "KY-2026-0001", URL: "https://verify.example/check", Format: pressjet.BarcodeDataMatrix,
+		ID: "OH-2026-0417", URL: "https://verify.example/check", Format: pressjet.BarcodeDataMatrix,
 		Position: pressjet.VerificationLeftEdge, Size: 48, Inset: pressjet.Float(0),
 		Caption: new(false),
 	}})
 	assertJSONString(t, doc, `{"type":"document","properties":{"title":"Lease","verification":{`+
-		`"id":"KY-2026-0001","url":"https://verify.example/check","format":"datamatrix",`+
+		`"id":"OH-2026-0417","url":"https://verify.example/check","format":"datamatrix",`+
 		`"position":"left-edge","size":48,"inset":0,"caption":false}},"children":[]}`)
 	assertJSONString(t, pressjet.Document(pressjet.DocumentProps{
-		Verification: &pressjet.Verification{ID: "KY-1"},
-	}), `{"type":"document","properties":{"verification":{"id":"KY-1"}},"children":[]}`)
+		Verification: &pressjet.Verification{ID: "OH-1"},
+	}), `{"type":"document","properties":{"verification":{"id":"OH-1"}},"children":[]}`)
 }
 
 func TestErrorCorrectionReadsALevelOrAName(t *testing.T) {

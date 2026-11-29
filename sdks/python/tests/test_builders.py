@@ -134,7 +134,7 @@ def test_barcode_uses_the_schema_keys_and_holds_no_children() -> None:
     }
     assert barcode(
         "pdf417",
-        "KY-1|{pageNumber}/{totalPages}",
+        "OH-1|{pageNumber}/{totalPages}",
         error_correction=3,
         columns=6,
         style={"width": 200, "height": 60, "color": "#1F2937"},
@@ -147,7 +147,7 @@ def test_barcode_uses_the_schema_keys_and_holds_no_children() -> None:
         id="code",
     )["properties"] == {
         "format": "pdf417",
-        "value": "KY-1|{pageNumber}/{totalPages}",
+        "value": "OH-1|{pageNumber}/{totalPages}",
         "errorCorrection": 3,
         "columns": 6,
         "style": {"width": 200, "height": 60, "color": "#1F2937"},
@@ -163,7 +163,7 @@ def test_barcode_uses_the_schema_keys_and_holds_no_children() -> None:
 
 
 def test_barcodes_are_blocks_but_not_text_content() -> None:
-    code = barcode("datamatrix", "KY-1")
+    code = barcode("datamatrix", "OH-1")
     assert view(code)["children"] == [code]
     assert page(code)["children"] == [code]
     with pytest.raises(TypeError, match="text holds image, text nodes, got a 'barcode' node"):
@@ -172,7 +172,7 @@ def test_barcodes_are_blocks_but_not_text_content() -> None:
 
 def test_document_sets_verification() -> None:
     stamp: pressjet.VerificationSettings = {
-        "id": "KY-2026-0001",
+        "id": "OH-2026-0417",
         "url": "https://verify.example/check",
         "format": "datamatrix",
         "position": "left-edge",

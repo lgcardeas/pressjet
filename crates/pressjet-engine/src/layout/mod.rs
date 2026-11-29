@@ -392,7 +392,7 @@ mod tests {
             )
         };
         let codes = ["qr", "pdf417", "datamatrix", "code128"]
-            .map(|format| code(format, "KY-2026-0001"))
+            .map(|format| code(format, "OH-2026-0417"))
             .to_vec();
         let pdf = generate(Some(&document(codes)), None, &LIMITS).expect("a PDF");
         let doc = lopdf::Document::load_mem(&pdf).expect("a readable PDF");
@@ -422,7 +422,7 @@ mod tests {
         let filler = node("view", json!({ "style": { "height": 500 } }), vec![]);
         let mut layout = document(vec![filler.clone(), filler]);
 
-        layout["properties"] = json!({ "verification": { "id": "KY-2026-0001", "url": "https://verify.example/v/{id}" } });
+        layout["properties"] = json!({ "verification": { "id": "OH-2026-0417", "url": "https://verify.example/v/{id}" } });
 
         let stamped = crate::verification::stamp(Some(&layout)).expect("a stamped document");
         let built = super::tree::build(Some(&stamped), &LIMITS).expect("a valid layout");

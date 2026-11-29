@@ -150,8 +150,8 @@ modules, and `{pageNumber}` and `{totalPages}` in its value are filled in on eac
 `$diagnostic->module` in millimetres), and one with something drawn over it as `barcode_covered`.
 
 ```php
-barcode('qr', 'https://example.com/lease/KY-2026-0001', errorCorrection: 'Q', style: ['width' => 72]);
-barcode('code128', 'KY-2026-0001', style: ['width' => 180, 'height' => 40]);
+barcode('qr', 'https://example.com/lease/OH-2026-0417', errorCorrection: 'Q', style: ['width' => 72]);
+barcode('code128', 'OH-2026-0417', style: ['width' => 180, 'height' => 40]);
 ```
 
 The document property `verification` prints a code in the margin of every page with the document's
@@ -164,7 +164,7 @@ id and page beside the code) complete it. `html()` takes the same `verification`
 
 ```php
 document(
-    ['title' => 'Lease', 'verification' => ['id' => 'KY-2026-0001', 'url' => 'https://verify.example.com/check']],
+    ['title' => 'Lease', 'verification' => ['id' => 'OH-2026-0417', 'url' => 'https://verify.example.com/check']],
     page([], text([], 'The tenant pays on the first day of each month.')),
 );
 ```

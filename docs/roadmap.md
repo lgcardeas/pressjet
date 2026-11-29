@@ -1,72 +1,65 @@
 # Roadmap
 
-Ordered by what unlocks the most users. Each item keeps the guarantees Pressjet has today:
-deterministic output, closed validation, no network access while rendering.
+Pressjet keeps deterministic output, closed validation and no network access while rendering.
 
-## Available for HTML invoices
+## Available
 
-The HTML endpoint compiles print HTML and CSS to the native engine, with PDF/A-2b and PDF/UA-1 output; the WeasyPrint service remains as a reference. See [deployment and validation](self-hosting.md#print-existing-html).
+- **Print HTML.** Beta 2 compiles print HTML and CSS to PDF natively, including PDF/A-2b
+  and PDF/UA-1. The optional WeasyPrint service remains a reference renderer.
+  [Deployment and validation](self-hosting.md#print-existing-html)
+- **Native JSON tables.** The `table` node supports repeating header rows and keeps each row
+  together across page breaks. [Document format](document-format.md#nodes)
+- **Local agent tools.** `pressjet render`, `pressjet check`, `POST /v1/check`, an Agent Skill and
+  reproducible benchmarks support the authoring and validation loop.
+  [Agent guide](agents/README.md)
+- **Local templates with data.** The TypeScript SDK and `pressjet-template` support bounded
+  expansion and repetition. [Template guide](agents/templates.md)
+- **Distribution and benchmarks.** GitHub Releases carries Linux x86-64 and ARM64 binaries and
+  all four SDKs. The browser playground renders with WebAssembly, and the invoice benchmark
+  includes Dompdf and jsPDF. [Install the beta](beta.md) · [Invoice benchmark](../bench/competitors/README.md)
 
-## Available for AI agents
+## Next for distribution
 
-`pressjet render` and `pressjet check` report what is wrong with a document's layout as data, each
-problem with its place and its fix; the same report is at `POST /v1/check`. An
-[Agent Skill](../skills/README.md) teaches the format, and a [benchmark](../bench/agents/README.md)
-measures agents making PDFs with and without it. See [agents/README.md](agents/README.md).
+- **Publish to npm and PyPI.** The Beta 2 release workflow tests both installers from release
+  assets. Complete registry publishing and verify fresh installs from npm and PyPI on Linux
+  x86-64 and ARM64.
 
 ## Next for AI agents
 
-The full plan, with the decisions behind it, is [agents/plan.md](agents/plan.md).
+- **Templates in the native CLI.** Render and check an authored template with a data object.
+- **MCP inside the binary.** Add `pressjet mcp` over stdio and `POST /mcp` over HTTP with diagnostics
+  and file paths or resource links.
+- **Conformance for the open specification.** The document and layout-report schemas are public.
+  Add fixtures for every diagnostic, a second implementation and structured-output schema profiles.
 
-- **The binary on npm, PyPI and GitHub Releases**, so an agent's sandbox can install it.
-- **MCP inside the binary** (`pressjet mcp` and `POST /mcp`), with one tool per operation and
-  results returned as links, never as base64.
-- **Templates with data**: a document designed once and rendered with a small data object, so a
-  repeated document costs no layout tokens. Loops over rows belong here, so an agent does not need
-  a script to build a long table.
-- **An open specification** of the document format and the layout report, with a second
-  implementation and conformance fixtures for every diagnostic.
+[Agent plan](agents/plan.md)
 
-## Next
+## Next for the engine
 
 - **Links on images and in PDF/UA.** Extend the existing text links to those outputs.
-- **Floats and inline boxes.** CSS `float` in the HTML compiler, and images drawn inside a line of
-  native text.
-- **SVG and vector graphics.** An `svg` node for logos, charts and barcodes without rasterizing.
-- **react-pdf adapter.** `pressjet/react-pdf`: render an existing `@react-pdf/renderer` element tree
-  through Pressjet, so teams can switch without rewriting templates.
-- **Engine on crates.io** and as a **WebAssembly** build, to render in the browser or at the edge
-  without a server.
-
-## Maintenance
-
-- **Text shaping on harfrust.** rustybuzz is unmaintained (RUSTSEC-2026-0206, not a
-  vulnerability). Move shaping to its successor, harfrust, together with Krilla, and drop the
-  advisory exception in `deny.toml`.
+- **Floats and inline images.** Extend the limited HTML float support to text wrapping, and paint
+  images inside a line of native text.
+- **SVG and vector graphics.** Add an `svg` node for logos and charts.
+- **Text shaping on harfrust.** Move from rustybuzz together with Krilla and remove the
+  RUSTSEC-2026-0206 advisory exception.
+- **react-pdf adapter.** Render an existing `@react-pdf/renderer` element tree through Pressjet.
+- **Engine distribution.** Publish the engine to crates.io and package the WebAssembly build for
+  browser and edge integrations.
 
 ## Later
 
-- **Dompdf benchmark.** Compare Pressjet with Dompdf on the BookStack manual and the CiviCRM
-  letter batch using the same HTML, assets, fonts, and resource limits. Run sequential and
-  concurrent workloads, measure median and p95 latency, valid PDFs per second, CPU, and peak
-  memory. Verify content, pagination, recipient separation, and links in the output. Record any
-  template adaptations alongside the results.
-- **Native JSON tables** as a first-class node with header rows that repeat on every page.
-- **Right-to-left text and complex scripts** (Arabic, Hebrew, Indic) with bidi and shaping.
+- **BookStack and CiviCRM benchmark.** Compare Pressjet and Dompdf on the manual and letter batch
+  with matching HTML, assets, fonts and limits. Measure latency, valid output throughput, CPU and
+  memory, and verify content, pagination, recipient separation and links.
+- **Right-to-left text and complex scripts.** Support Arabic, Hebrew and Indic text with
+  bidirectional layout and shaping.
 - **Emoji and color fonts.**
-- **Long-term signatures** (PAdES B-T and B-LT with timestamping and revocation data) and signing
-  with keys held in a KMS or HSM.
-- **Templates stored on the server**, rendered with data by id.
-- **More SDKs:** Java/Kotlin, C#/.NET, Ruby, Rust client.
-
-## Done in this release
-
-- Custom fonts per request and per server, italics, decorations, CSS font matching.
-- CSS pagination: `keepWithNext`, `orphans`, `widows`, margins dropped at breaks, block flow.
-- PDF/A-2b and PDF/UA-1 for native documents, bookmarks from headings, named anchors.
-- HTML compiled to the native engine, with the WeasyPrint service kept as a reference.
+- **Long-term signatures.** Add PAdES B-T and B-LT with timestamping and revocation data, and
+  signing with keys held in a KMS or HSM.
+- **Server-stored templates.** Render with data by template ID or content digest.
+- **More SDKs.** Java/Kotlin, C#/.NET, Ruby and a Rust client.
 
 ## Hosted Pressjet
 
-A managed service built on the same server: accounts and API keys in a dashboard, usage metering
-and billing, global regions, and higher limits.
+A managed service with accounts and API keys, usage metering and billing, regional deployments,
+and remote MCP with OAuth and agent-scoped budgets.

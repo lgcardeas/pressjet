@@ -5,9 +5,9 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta
       name="description"
-      content="Download Pressjet Beta 1 for Linux and install its TypeScript, Python, Go or PHP SDK."
+      content="Download Pressjet Beta 2 for Linux and install its TypeScript, Python, Go or PHP SDK."
     />
-    <title>Install Beta 1 · Pressjet</title>
+    <title>Install Beta 2 · Pressjet</title>
     <link rel="stylesheet" href="blog/blog.css" />
     <link rel="icon" href="pressjet-icon.svg" />
     <link rel="stylesheet" href="assets/code.css" />
@@ -21,10 +21,10 @@
       property="og:url"
       content="https://tonysantana1492.github.io/pressjet/beta.html"
     />
-    <meta property="og:title" content="Install Beta 1 · Pressjet" />
+    <meta property="og:title" content="Install Beta 2 · Pressjet" />
     <meta
       property="og:description"
-      content="Download Pressjet Beta 1 for Linux and install its TypeScript, Python, Go or PHP SDK."
+      content="Download Pressjet Beta 2 for Linux and install its TypeScript, Python, Go or PHP SDK."
     />
     <meta property="og:site_name" content="Pressjet" />
     <meta property="og:locale" content="en_US" />
@@ -40,10 +40,10 @@
       content="Pressjet homepage showing the folded P and a 24.4 ms median HTTP time for a 20-page invoice batch."
     />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Install Beta 1 · Pressjet" />
+    <meta name="twitter:title" content="Install Beta 2 · Pressjet" />
     <meta
       name="twitter:description"
-      content="Download Pressjet Beta 1 for Linux and install its TypeScript, Python, Go or PHP SDK."
+      content="Download Pressjet Beta 2 for Linux and install its TypeScript, Python, Go or PHP SDK."
     />
     <meta
       name="twitter:image"
@@ -67,7 +67,7 @@
     </header>
     <main class="wrap story">
       <div class="storyhead">
-        <div class="kicker"><span class="dot"></span>v0.1.0-beta.1</div>
+        <div class="kicker"><span class="dot"></span>v0.1.0-beta.2</div>
         <h1>Get the first beta.</h1>
         <p class="lead">
           One Linux executable renders a file or serves your application. Choose
@@ -75,7 +75,7 @@
         </p>
         <a
           class="button"
-          href="https://github.com/tonysantana1492/pressjet/releases/tag/v0.1.0-beta.1"
+          href="https://github.com/tonysantana1492/pressjet/releases/tag/v0.1.0-beta.2"
           >Open release downloads ↗</a
         >
       </div>
@@ -85,12 +85,12 @@
           <p>
             Download the archive for Linux
             <a
-              href="https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.1/pressjet-v0.1.0-beta.1-x86_64-unknown-linux-musl.tar.gz"
+              href="https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.2/pressjet-v0.1.0-beta.2-x86_64-unknown-linux-musl.tar.gz"
               >x86-64</a
             >
             or
             <a
-              href="https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.1/pressjet-v0.1.0-beta.1-aarch64-unknown-linux-musl.tar.gz"
+              href="https://github.com/tonysantana1492/pressjet/releases/download/v0.1.0-beta.2/pressjet-v0.1.0-beta.2-aarch64-unknown-linux-musl.tar.gz"
               >ARM64</a
             >
             and its matching checksum from the release. Extract the archive and
@@ -109,13 +109,13 @@
             </li>
             <li>
               <strong>Python 3.11+.</strong> Install the universal
-              <code>0.1.0b1</code> wheel and call the HTTP API.
+              <code>0.1.0b2</code> wheel and call the HTTP API.
             </li>
             <li>
               <strong>Go 1.26+.</strong> Pin the module with
               <code
                 >go get
-                github.com/tonysantana1492/pressjet/sdks/go@v0.1.0-beta.1</code
+                github.com/tonysantana1492/pressjet/sdks/go@v0.1.0-beta.2</code
               >.
             </li>
             <li>
@@ -134,13 +134,12 @@
             data-language="bash"
           ><code>export PRESSJET_API_KEY="$(openssl rand -hex 32)"
 docker run --rm -p 127.0.0.1:8080:8080 \
-  -e PRESSJET_API_KEY ghcr.io/tonysantana1492/pressjet:0.1.0-beta.1</code></pre>
+  -e PRESSJET_API_KEY ghcr.io/tonysantana1492/pressjet:0.1.0-beta.2</code></pre>
           <p>
             For an offline install, download the matching Docker image archive
             from the release and use <code>docker load -i FILE.tar.gz</code>.
-            For HTML, Beta 1 pairs the API with the isolated HTML worker; builds
-            after Beta 1 compile HTML inside the API and need the worker only
-            for <code>"engine": "reference"</code>. The deployment guide also
+            Beta 2 compiles print HTML inside the API. Requests with
+            <code>"engine": "reference"</code> use the optional isolated HTML worker. The deployment guide also
             covers configuring signing certificates, API keys and
             Prometheus metrics.
           </p>

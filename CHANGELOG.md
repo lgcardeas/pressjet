@@ -4,12 +4,16 @@ All notable changes are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## 0.1.0-beta.2
 
 Documents such as leases render page for page as Chrome prints them, from JSON or from their
 original HTML. Measured on a synthetic lease set in [bench/leases](bench/leases/README.md).
 
 ### Added
+
+- **Native CLI packages.** On Linux x86-64 and ARM64, installing the npm SDK with its platform
+  package or installing a Python platform wheel adds the `pressjet` command. The universal Python
+  wheel remains available for HTTP-only applications.
 
 - **Fewer agent turns.** `pressjet render build.py` (or `.js`, `.mjs`) runs the script with
   `python3` or `node` and renders the JSON it prints. After a clean render the report lists the

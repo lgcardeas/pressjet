@@ -10,7 +10,7 @@ readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
-authors = [{ name = "Pressjet" }]
+authors = [{ name = "Tony Santana" }]
 keywords = ["pdf", "pdf-generation", "rendering", "pressjet"]
 classifiers = [
   "Development Status :: 4 - Beta",

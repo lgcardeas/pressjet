@@ -52,9 +52,15 @@ export PRESSJET_TEST_URL=http://127.0.0.1:18080 PRESSJET_TEST_API_KEY=pj_sk_test
 
 ## License of contributions
 
-By contributing you agree that your contribution is licensed under the license of the part of the
-repository it touches, as the table in [docs/licensing.md](docs/licensing.md) assigns it:
-FSL-1.1-ALv2 for `crates/` and `services/`, Apache-2.0 for the other folders.
+Before your first pull request can be merged, you sign the
+[Contributor License Agreement](CLA.md) once. A bot comments on the pull request with the sentence
+to post; the check stays red until you do. You keep the copyright in your work and give the
+maintainer a broad license to it, including the right to relicense it, so the project can change
+or add licenses later without tracking down every contributor.
+
+Your contribution is published under the license of the part of the repository it touches, as the
+table in [docs/licensing.md](docs/licensing.md) assigns it: FSL-1.1-ALv2 for `crates/` and
+`services/`, Apache-2.0 for the other folders.
 
 ## Website and benchmark explorer
 

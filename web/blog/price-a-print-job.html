@@ -154,45 +154,51 @@
               <tbody>
                 <tr>
                   <th>Pressjet JSON</th>
-                  <td>31.95</td>
-                  <td>31.47</td>
-                  <td>28.41</td>
+                  <td>30.88</td>
+                  <td>30.29</td>
+                  <td>27.53</td>
                 </tr>
                 <tr>
                   <th>Pressjet HTML</th>
-                  <td>57.31</td>
-                  <td>55.72</td>
-                  <td>28.04</td>
+                  <td>53.82</td>
+                  <td>53.39</td>
+                  <td>27.34</td>
+                </tr>
+                <tr>
+                  <th>jsPDF</th>
+                  <td>82.12</td>
+                  <td>80.69</td>
+                  <td>48.63</td>
                 </tr>
                 <tr>
                   <th>Gotenberg</th>
-                  <td>353.12</td>
-                  <td>350.38</td>
-                  <td>552.58</td>
+                  <td>344.16</td>
+                  <td>343.41</td>
+                  <td>456.28</td>
                 </tr>
                 <tr>
                   <th>Browserless</th>
-                  <td>604.96</td>
-                  <td>597.01</td>
-                  <td>772.90</td>
+                  <td>584.34</td>
+                  <td>550.95</td>
+                  <td>810.52</td>
                 </tr>
                 <tr>
                   <th>dompdf²</th>
-                  <td>746.82</td>
-                  <td>745.08</td>
-                  <td>93.00</td>
-                </tr>
-                <tr>
-                  <th>react-pdf</th>
-                  <td>1,715.53</td>
-                  <td>1,701.44</td>
-                  <td>179.58</td>
+                  <td>694.65</td>
+                  <td>691.15</td>
+                  <td>100.38</td>
                 </tr>
                 <tr>
                   <th>WeasyPrint</th>
-                  <td>1,971.43</td>
-                  <td>1,953.28</td>
-                  <td>105.47</td>
+                  <td>1,730.39</td>
+                  <td>1,689.33</td>
+                  <td>107.86</td>
+                </tr>
+                <tr>
+                  <th>react-pdf</th>
+                  <td>1,739.83</td>
+                  <td>1,709.27</td>
+                  <td>129.32</td>
                 </tr>
               </tbody>
             </table>
@@ -207,11 +213,12 @@
           <p>
             If the app owns structured invoice data, the native tree is a
             reasonable input. If the team maintains print stylesheets, compare
-            the HTML endpoint with the HTML services. The react-pdf adapter
-            builds React components. The resulting files also differed:
-            dompdf produced a 32.9 KiB invoice and react-pdf 48.7 KiB, while
-            Pressjet JSON produced 63.3 KiB and Pressjet HTML 70.7 KiB. Font embedding and tagging choices affect the bytes
-            customers download.
+            the HTML endpoint with the HTML services. The jsPDF adapter uses
+            structured data and AutoTable, and the react-pdf adapter builds
+            React components. The resulting files also differed. jsPDF produced
+            a 357.4 KiB invoice, dompdf 32.9 KiB and react-pdf 48.7 KiB.
+            Pressjet JSON produced 63.3 KiB and Pressjet HTML 70.7 KiB. Font
+            embedding and tagging choices affect the bytes customers download.
           </p>
           <p>
             For a production trial, use one representative document from each

@@ -34,5 +34,11 @@
     "manifest": "sha256:02a495b0a7f62b387b9da3be9e08f63a37f122c2e71b14752fd13718ee2f53fd",
     "content": 189737769,
     "unpacked": 580960256
+  },
+  "jspdf": {
+    "tag": "pressjet-invoice-comparison-jspdf:latest",
+    "manifest": "sha256:f410022e4693bed5b05238f127575587fcba5846651ef4e605cd22ea2a6563fb",
+    "content": 93832077,
+    "unpacked": 318320640
   }
 }

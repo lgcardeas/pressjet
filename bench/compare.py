@@ -24,6 +24,7 @@ SERVICES = {
     "weasyprint": ("pj-bench-weasy", 8080),
     "react-pdf": ("pj-bench-react", 8080),
     "dompdf": ("pj-bench-dompdf", 8080),
+    "jspdf": ("pj-bench-jspdf", 8080),
 }
 CSS_FOOTER = """<style>@page { @bottom-left {
   content: "Page " counter(page) " of " counter(pages);
@@ -62,6 +63,11 @@ tr {{ page-break-inside: avoid; }}
 def render(engine, host, port, rows, resource_sample=None, html_source=None):
     if engine == "dompdf":
         path, body, headers = "/render", dompdf_html(rows).encode(), {"Content-Type": "text/html; charset=utf-8"}
+    elif engine == "jspdf":
+        charges = [charge(index) for index in range(rows)]
+        total = sum(100 + index * 1.25 for index in range(rows))
+        data = {"title": unique_title(), "rows": [[label, "1", amount] for label, amount in charges], "total": f"${total:,.2f}"}
+        path, body, headers = "/render", json.dumps(data).encode(), {"Content-Type": "application/json"}
     elif engine in ("weasyprint", "gotenberg", "browserless", "pressjet-html", "pressjet-html-reference"):
         html = html_source or gotenberg_html(rows).replace("</head>", CSS_FOOTER + "</head>")
         if engine in ("pressjet-html", "pressjet-html-reference"):
@@ -121,6 +127,7 @@ def main():
     parser.add_argument("--save-examples", type=Path)
     parser.add_argument("--resource-csv", type=Path, help="Record per-request Linux cgroup v2 metrics")
     parser.add_argument("--both-inputs", action="store_true", help="Also measure the public HTML endpoint, /v1/html")
+    parser.add_argument("--engines", nargs="+", help="measure only these services (default: all)")
     parser.add_argument("--html-reference", action="store_true", help="Include a second HTML deployment with native row layout disabled")
     args = parser.parse_args()
     if args.html_reference and not args.both_inputs:
@@ -138,6 +145,11 @@ def main():
         services["pressjet-html"] = ("pj-bench-native", 8080)
     if args.html_reference:
         services["pressjet-html-reference"] = ("pj-bench-html-reference-api", 8080)
+    if args.engines:
+        unknown = set(args.engines) - set(services)
+        if unknown:
+            parser.error(f"unknown engines: {', '.join(sorted(unknown))}")
+        services = {name: target for name, target in services.items() if name in args.engines}
     for name, (container, port) in services.items():
         host = subprocess.check_output(
             ["docker", "inspect", "-f", '{{(index .NetworkSettings.Networks "pj-invoice-bench").IPAddress}}', container],

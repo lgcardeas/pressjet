@@ -267,45 +267,52 @@
         </figure>
       </section>
       <div class="service-lead">
-        <strong>31.95 ms over HTTP</strong> for a 17-page invoice from native
-        JSON. The same 500 items took 57.31 ms from HTML through the same API.
+        <strong>30.88 ms over HTTP</strong> for a 17-page invoice from native
+        JSON. The same 500 items took 53.82 ms from HTML through the same API.
       </div>
       <div
         class="stats headquartet"
         aria-label="Native JSON median HTTP time compared with each competitor on the 500-item invoice"
       >
+        <a class="stat" href="?peer=jspdf#benchmarks"
+          ><span class="competitor">jsPDF</span><b>62.4%</b
+          ><span
+            >less time with Pressjet JSON<br /><strong>82.12 ms</strong>
+            competitor median</span
+          ></a
+        >
         <a class="stat" href="?peer=gotenberg#benchmarks"
           ><span class="competitor">Gotenberg</span><b>91.0%</b
           ><span
-            >less time with Pressjet JSON<br /><strong>353.12 ms</strong>
+            >less time with Pressjet JSON<br /><strong>344.16 ms</strong>
             competitor median</span
           ></a
         >
         <a class="stat" href="?peer=browserless#benchmarks"
           ><span class="competitor">Browserless</span><b>94.7%</b
           ><span
-            >less time with Pressjet JSON<br /><strong>604.96 ms</strong>
+            >less time with Pressjet JSON<br /><strong>584.34 ms</strong>
             competitor median</span
           ></a
         >
         <a class="stat" href="?peer=dompdf#benchmarks"
-          ><span class="competitor">dompdf</span><b>95.7%</b
+          ><span class="competitor">dompdf</span><b>95.6%</b
           ><span
-            >less time with Pressjet JSON<br /><strong>746.82 ms</strong>
+            >less time with Pressjet JSON<br /><strong>694.65 ms</strong>
             competitor median</span
           ></a
         >
         <a class="stat" href="?peer=react-pdf#benchmarks"
-          ><span class="competitor">react-pdf</span><b>98.1%</b
+          ><span class="competitor">react-pdf</span><b>98.2%</b
           ><span
-            >less time with Pressjet JSON<br /><strong>1,715.53 ms</strong>
+            >less time with Pressjet JSON<br /><strong>1,739.83 ms</strong>
             competitor median</span
           ></a
         >
         <a class="stat" href="?peer=weasyprint#benchmarks"
-          ><span class="competitor">WeasyPrint</span><b>98.4%</b
+          ><span class="competitor">WeasyPrint</span><b>98.2%</b
           ><span
-            >less time with Pressjet JSON<br /><strong>1,971.43 ms</strong>
+            >less time with Pressjet JSON<br /><strong>1,730.39 ms</strong>
             competitor median</span
           ></a
         >
@@ -352,15 +359,15 @@
           <div class="racedata">
             <div class="racesummary" aria-live="polite">
               <span class="micro" id="focusName">Pressjet JSON</span
-              ><strong id="readingService">31.95 ms</strong>
+              ><strong id="readingService">30.88 ms</strong>
               <h3 id="metricName">Median HTTP time</h3>
               <p id="contextService">500 invoice items · 17 printed pages</p>
               <div class="swatch"></div>
               <p class="small" id="formatNote">
                 Gotenberg, Browserless and WeasyPrint render the invoice HTML,
-                dompdf the same invoice as an HTML table, and the react-pdf
-                adapter builds React components. Pressjet renders the equivalent
-                native JSON tree.
+                dompdf uses an HTML table, jsPDF builds the invoice with
+                AutoTable, and react-pdf builds React components. Pressjet
+                renders the equivalent native JSON tree.
               </p>
             </div>
             <div class="lanes">
@@ -375,33 +382,38 @@
               <div id="rank">
                 <div class="raceRow pj hot" data-engine="pressjet">
                   <span>Pressjet JSON</span
-                  ><span class="track"><i style="width: 1.6207%"></i></span
-                  ><b>31.95 ms</b><span class="versus neutral">Reference</span>
+                  ><span class="track"><i style="width: 1.7749%"></i></span
+                  ><b>30.88 ms</b><span class="versus neutral">Reference</span>
+                </div>
+                <div class="raceRow" data-engine="jspdf">
+                  <span>jsPDF</span
+                  ><span class="track"><i style="width: 4.72%"></i></span
+                  ><b>82.12 ms</b><span class="versus">62.4% lower</span>
                 </div>
                 <div class="raceRow" data-engine="gotenberg">
                   <span>Gotenberg</span
-                  ><span class="track"><i style="width: 17.9119%"></i></span
-                  ><b>353.12 ms</b><span class="versus">91.0% lower</span>
+                  ><span class="track"><i style="width: 19.7812%"></i></span
+                  ><b>344.16 ms</b><span class="versus">91.0% lower</span>
                 </div>
                 <div class="raceRow" data-engine="browserless">
                   <span>Browserless</span
-                  ><span class="track"><i style="width: 30.6864%"></i></span
-                  ><b>604.96 ms</b><span class="versus">94.7% lower</span>
+                  ><span class="track"><i style="width: 33.586%"></i></span
+                  ><b>584.34 ms</b><span class="versus">94.7% lower</span>
                 </div>
                 <div class="raceRow" data-engine="dompdf">
                   <span>dompdf</span
-                  ><span class="track"><i style="width: 37.8821%"></i></span
-                  ><b>746.82 ms</b><span class="versus">95.7% lower</span>
-                </div>
-                <div class="raceRow" data-engine="react-pdf">
-                  <span>react-pdf</span
-                  ><span class="track"><i style="width: 87.0196%"></i></span
-                  ><b>1,715.53 ms</b><span class="versus">98.1% lower</span>
+                  ><span class="track"><i style="width: 39.9263%"></i></span
+                  ><b>694.65 ms</b><span class="versus">95.6% lower</span>
                 </div>
                 <div class="raceRow" data-engine="weasyprint">
                   <span>WeasyPrint</span
+                  ><span class="track"><i style="width: 99.4574%"></i></span
+                  ><b>1,730.39 ms</b><span class="versus">98.2% lower</span>
+                </div>
+                <div class="raceRow" data-engine="react-pdf">
+                  <span>react-pdf</span
                   ><span class="track"><i style="width: 100%"></i></span
-                  ><b>1,971.43 ms</b><span class="versus">98.4% lower</span>
+                  ><b>1,739.83 ms</b><span class="versus">98.2% lower</span>
                 </div>
               </div>
             </div>
@@ -428,8 +440,10 @@
             Pressjet HTML received the same invoice HTML and print CSS. dompdf
             3.1.6 implements CSS 2.1 without flexbox, so it received the same
             invoice as an HTML table, and its adapter wrote the page footer with
-            dompdf’s page_text. Pressjet native received a JSON tree, and
-            react-pdf 4.9.2 built React components. dompdf laid the 500-item
+            dompdf’s page_text. jsPDF 4.2.1 built the invoice using
+            jspdf-autotable 5.0.9 and structured invoice data. Pressjet native
+            received a JSON tree, and react-pdf 4.9.2 built React components.
+            dompdf laid the 500-item
             invoice out on 18 pages; every other path used 17. Output sizes
             reflect each engine’s font and tagging choices.
           </p>

@@ -1,0 +1,9 @@
+{
+  "name": "pressjet-bench-jspdf",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "jspdf": "4.2.1",
+    "jspdf-autotable": "5.0.9"
+  }
+}

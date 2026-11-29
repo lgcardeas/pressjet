@@ -75,6 +75,8 @@ services:
     cpuset: "${BENCH_CPU:-0}"
   dompdf:
     cpuset: "${BENCH_CPU:-0}"
+  jspdf:
+    cpuset: "${BENCH_CPU:-0}"
 volumes:
   html-socket:
   html-reference-socket:

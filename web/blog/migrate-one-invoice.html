@@ -248,9 +248,9 @@ file_put_contents('candidate.pdf', $client-&gt;html($html));</code></pre>
             Route a small set of exports through the new path once those checks
             pass. Keep the previous route available while you measure latency
             for your own documents. In Pressjet’s 500-item, 17-page invoice
-            test, the HTML endpoint took 57.31 ms and Gotenberg took 353.12 ms
+            test, the HTML endpoint took 53.82 ms and Gotenberg took 344.16 ms
             at the median. Rebuilding that invoice as native JSON took
-            31.95 ms. Moving the existing HTML is a useful migration in its own
+            30.88 ms. Moving the existing HTML is a useful migration in its own
             right.
           </p>
           <p class="refs">

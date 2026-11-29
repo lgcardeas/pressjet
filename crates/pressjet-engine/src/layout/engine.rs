@@ -681,7 +681,7 @@ mod tests {
         let page = json!({ "type": "page", "properties": { "style": { "padding": 32 } }, "children": [table] });
         let document = json!({ "type": "document", "properties": {}, "children": [page] });
 
-        build(Some(&document), &LIMITS).expect("a valid layout").pages.remove(0).node
+        build(Some(&document), &LIMITS, None).expect("a valid layout").pages.remove(0).node
     }
 
     #[test]

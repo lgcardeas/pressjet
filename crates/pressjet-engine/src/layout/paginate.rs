@@ -661,8 +661,8 @@ mod tests {
     /// A LETTER page with 32 points of padding: 728 points of content, cut at 760.
     fn pages(children: Vec<Value>) -> Vec<LaidPage> {
         let page = node("page", json!({ "size": "LETTER", "style": { "padding": 32 } }), children);
-        let document =
-            build(Some(&node("document", json!({}), vec![page])), &LIMITS).expect("a valid layout");
+        let document = build(Some(&node("document", json!({}), vec![page])), &LIMITS, None)
+            .expect("a valid layout");
         let source = document.pages.into_iter().next().expect("one page");
 
         paginate(source, 1, LIMITS.maximum_pages).expect("pagination")
@@ -760,7 +760,7 @@ mod tests {
         let render = |reach: Reach| {
             let page =
                 node("page", json!({ "size": "LETTER", "style": page_style }), children.clone());
-            let document = build(Some(&node("document", json!({}), vec![page])), &LIMITS)
+            let document = build(Some(&node("document", json!({}), vec![page])), &LIMITS, None)
                 .expect("a valid layout");
             let source = document.pages.into_iter().next().expect("one page");
             let mut pages =
@@ -888,8 +888,8 @@ mod tests {
 
         let page =
             node("page", json!({ "size": "LETTER", "style": { "padding": 32 } }), children.clone());
-        let document =
-            build(Some(&node("document", json!({}), vec![page])), &LIMITS).expect("a valid layout");
+        let document = build(Some(&node("document", json!({}), vec![page])), &LIMITS, None)
+            .expect("a valid layout");
         let root = &document.pages[0].node;
 
         // Layout keeps the footer first; painting still finds it last.
@@ -1239,8 +1239,8 @@ mod tests {
     #[test]
     fn refuses_more_pages_than_the_budget() {
         let page = node("page", json!({}), (0..30).map(|_| filler(700.0)).collect());
-        let document =
-            build(Some(&node("document", json!({}), vec![page])), &LIMITS).expect("a valid layout");
+        let document = build(Some(&node("document", json!({}), vec![page])), &LIMITS, None)
+            .expect("a valid layout");
         let source = document.pages.into_iter().next().expect("one page");
 
         assert!(paginate(source, 1, 5).is_err());

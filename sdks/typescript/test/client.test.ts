@@ -94,6 +94,20 @@ describe("requests", () => {
     });
   });
 
+  it("uploads binary images with a multipart manifest", async () => {
+    const fake = await serve(ok(PDF_BYTES));
+    const html = '<img src="photos/logo.jpg">';
+    expect(
+      await client(fake.url).htmlMultipart(html, { "photos/logo.jpg": new Uint8Array([97, 98, 99]) }),
+    ).toEqual(PDF_BYTES);
+    const [request] = fake.requests;
+    expect(request?.url).toBe("/v1/html");
+    expect(request?.headers["content-type"]).toMatch(/^multipart\/form-data; boundary=/);
+    expect(request?.body).toContain(JSON.stringify({ version: 1, html }));
+    expect(request?.body).toContain('name="photos/logo.jpg"; filename="image"');
+    expect(request?.body).toContain("\r\nabc\r\n");
+  });
+
   it("sends request fonts with generate, preview and check, encoding their bytes", async () => {
     const fake = await serve(
       ok(PDF_BYTES),

@@ -356,6 +356,18 @@
         "borderRadius": {
           "$ref": "#/$defs/length"
         },
+        "borderBottomLeftRadius": {
+          "$ref": "#/$defs/length"
+        },
+        "borderBottomRightRadius": {
+          "$ref": "#/$defs/length"
+        },
+        "borderTopRightRadius": {
+          "$ref": "#/$defs/length"
+        },
+        "borderTopLeftRadius": {
+          "$ref": "#/$defs/length"
+        },
         "borderWidth": {
           "description": "A width, or the shorthand \"<width> <style> <color>\".",
           "oneOf": [
@@ -840,6 +852,12 @@
               "type": "string",
               "description": "Replaces the children with this template; {pageNumber} and {totalPages} are filled in."
             },
+            "href": {
+              "type": "string",
+              "maxLength": 2048,
+              "pattern": "^(https?://[!-~]+|#[A-Za-z0-9_.:-]{1,64})$",
+              "description": "An HTTP(S) URL or a named destination. Applies to this text and its nested spans."
+            },
             "keepWithNext": {
               "type": "boolean",
               "default": false,
@@ -954,6 +972,11 @@
             "src": {
               "type": "string",
               "description": "PNG or JPEG bytes as base64, or a data: URL. Never fetched from a network."
+            },
+            "inlineBaseline": {
+              "type": "boolean",
+              "default": false,
+              "description": "Reserve the space below the parent font's baseline after this inline image."
             },
             "keepWithNext": {
               "type": "boolean",

@@ -175,6 +175,38 @@ class Client
     }
 
     /**
+     * Prints HTML with binary JPEG or PNG attachments named by their image src.
+     *
+     * @param array<string, string> $images Raw image bytes.
+     * @param HtmlSettings $settings
+     */
+    public function htmlMultipart(
+        string $html,
+        array $images,
+        array $settings = [],
+        ?RequestOptions $options = null,
+    ): string {
+        $boundary = bin2hex(random_bytes(24));
+        $body = "--{$boundary}\r\nContent-Disposition: form-data; name=\"request\"\r\n\r\n"
+            . self::jsonBody(self::htmlPayload($html, $settings)) . "\r\n";
+        foreach ($images as $name => $image) {
+            if ($name === 'request' || strlen((string) $name) > 256) {
+                throw new \InvalidArgumentException('Invalid image attachment name');
+            }
+            foreach (explode('/', (string) $name) as $part) {
+                if ($part === '.' || $part === '..' || preg_match('/\A[A-Za-z0-9._-]+\z/', $part) !== 1) {
+                    throw new \InvalidArgumentException('Invalid image attachment name');
+                }
+            }
+            $body .= "--{$boundary}\r\nContent-Disposition: form-data; name=\"{$name}\"; filename=\"image\"\r\n\r\n"
+                . $image . "\r\n";
+        }
+        $body .= "--{$boundary}--\r\n";
+
+        return $this->send('POST', '/v1/html', $body, $options, "multipart/form-data; boundary={$boundary}")->body;
+    }
+
+    /**
      * Renders a document and returns the PDF with an image of each page.
      *
      * @param RasterOptions $rasterOptions
@@ -443,8 +475,14 @@ class Client
      */
     private function post(string $path, array $payload, ?RequestOptions $options): Response
     {
+        return $this->send('POST', $path, self::jsonBody($payload), $options);
+    }
+
+    /** @param array<string, mixed> $payload */
+    private static function jsonBody(array $payload): string
+    {
         try {
-            $body = json_encode(
+            return json_encode(
                 ['version' => self::PROTOCOL_VERSION] + $payload,
                 JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION,
             );
@@ -456,10 +494,15 @@ class Client
             );
         }
 
-        return $this->send('POST', $path, $body, $options);
     }
 
-    private function send(string $method, string $path, ?string $body, ?RequestOptions $options): Response
+    private function send(
+        string $method,
+        string $path,
+        ?string $body,
+        ?RequestOptions $options,
+        ?string $contentType = null,
+    ): Response
     {
         $timeout = $options->timeout ?? $this->timeout;
 
@@ -482,6 +525,9 @@ class Client
             }
 
             $headers = $this->requestHeaders($body !== null, $options);
+            if ($contentType !== null) {
+                $headers = self::mergeHeaders($headers, ['Content-Type' => $contentType]);
+            }
             $request = new Request($method, $this->baseUrl . $path, $headers, $body, $remaining, $this->maxResponseBytes);
 
             try {

@@ -15,6 +15,30 @@ Over HTTP, `POST /v1/html` takes `{ "version": 1, "html": "…" }` with optional
 `profile` (`pdf-ua-1`, `pdf-a-2b`), `conformance`, `created` and `lang`. `POST /v1/check` takes the
 same body and answers with every finding at once. Nothing is fetched from the network.
 
+## Binary images
+
+Use `multipart/form-data` on `POST /v1/html` to send JPEG or PNG files as binary
+parts. Put the JSON request in the text field `request`. Use each image's exact
+`src` as its file field name. A field name can be a relative path such as
+`photos/kitchen.jpg`. Its segments may contain letters, digits, dots, hyphens
+and underscores. An attachment name must be unique, including names in `images`.
+
+```bash
+curl --fail-with-body http://localhost:8080/v1/html \
+  -H "Authorization: Bearer $PRESSJET_API_KEY" \
+  --form-string 'request={"version":1,"html":"<img src=\"photos/kitchen.jpg\" alt=\"Kitchen\">"}' \
+  -F 'photos/kitchen.jpg=@kitchen.jpg;type=image/jpeg' \
+  -o report.pdf
+```
+
+Multipart uses the native engine and accepts up to 64 files. The full body follows
+`PRESSJET_MAX_REQUEST_BYTES` (20 MiB by default). The manifest and the JSON-only
+HTML input each have a separate 4 MiB ceiling. Binary photos count toward
+`PRESSJET_MAX_PIXELS` just like inline images. For example, 24 images of 2000 by
+1500 pixels need a budget of at least 72 million pixels. When that load is
+expected, size the worker memory and set `PRESSJET_MAX_PIXELS` accordingly.
+The server admits up to one in-flight binary upload or render per worker.
+
 ## What the compiler reads
 
 - **The cascade.** Browser defaults (margins of paragraphs and headings, list indents, bold
@@ -46,11 +70,24 @@ same body and answers with every finding at once. Nothing is fetched from the ne
   alternatives carry their roles, so `profile: "pdf-ua-1"` writes a tagged PDF from ordinary
   semantic HTML.
 
-What it cannot honour (`float`, `box-shadow`, unsupported selectors such as `:not()`, scripts) is
+What it cannot honour (`box-shadow`, unsupported selectors such as `:not()`, scripts) is
 reported as `ignored_css` or `ignored_html` and left out, as a browser ignores what it does not
 know. Two things stop a document: an image that is not attached (`missing_resource`) and a font
 family that is not available with no generic family after it (`font_substituted`). A family that
 is not available but has a fallback is reported and the fallback is used.
+
+An absolute box with a fixed-length first-page top inset can resolve against the initial
+containing block through ordinary static block ancestors. Its placement on the page and
+its original position in the pagination flow are tracked separately. Positioned ancestors,
+transforms and unresolved insets keep the existing local positioning behavior.
+
+A fixed block with an explicit width can place one `float: right` block alongside a
+preceding inline image. This covers repeating print headers with a logo and a title.
+Floats elsewhere are reported as `ignored_css`.
+
+Text in inline `<a>` elements can link to an HTTP(S) URL or a named destination in the PDF.
+For repeated HTML IDs, the first occurrence is the destination and CSS still sees all IDs.
+PDF/UA output keeps the link text and appearance without interactive annotations.
 
 ## How close it is to Chrome
 
@@ -60,8 +97,17 @@ Gotenberg (Chromium) by poppler: same text word for word, same page count, and e
 starting at the same word, in all five documents. The 20-page lease compiles and renders in 42 ms
 with the CLI, process start included.
 
-Differences that remain: Chromium lays out tables with its own auto algorithm, so column widths
-can differ by a few points; floats are not supported.
+For automatic table columns, Pressjet estimates a shared width from text and declared
+inline image widths or width limits. Chromium measures intrinsic content, so column widths
+and table page breaks can differ. Text wrapping around floats remains unsupported.
+
+Inline images with baseline alignment reserve space below the line according to the
+containing font and line height. This covers the line spacing of thumbnails next to
+text. Mixed-font baselines, short images, and other vertical alignment modes can still
+produce different line geometry.
+
+In quirks mode, Pressjet drops adjoining browser-default top margins at the start of
+the body, as Chromium does. Author-supplied top margins and padding still apply.
 
 ## The reference engine
 

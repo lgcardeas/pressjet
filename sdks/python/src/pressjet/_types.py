@@ -159,6 +159,10 @@ class Style(TypedDict, total=False):
     backgroundColor: Color
     position: Literal["relative", "absolute"]
     borderRadius: Length
+    borderBottomLeftRadius: Length
+    borderBottomRightRadius: Length
+    borderTopRightRadius: Length
+    borderTopLeftRadius: Length
     borderWidth: float | str
     borderColor: Color
     borderStyle: BorderStyle
@@ -270,6 +274,7 @@ class ViewProperties(BlockProperties, total=False):
 
 
 class TextProperties(BlockProperties, total=False):
+    href: str
     pageNumberText: str
     keepTogether: bool
     """Keep the paragraph on one page when it fits; taller ones still break."""
@@ -282,7 +287,7 @@ class _ImageSource(TypedDict):
 
 
 class ImageProperties(_ImageSource, BlockProperties, total=False):
-    pass
+    inlineBaseline: bool
 
 
 class ImageNode(TypedDict):

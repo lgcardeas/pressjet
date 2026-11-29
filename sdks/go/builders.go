@@ -232,8 +232,12 @@ type Properties struct {
 	KeepTogether *bool `json:"keepTogether,omitempty"`
 	// PageNumberText replaces a text node's children; {pageNumber} and {totalPages} are filled in.
 	PageNumberText string `json:"pageNumberText,omitempty"`
+	// Href links text to an HTTP(S) URL or a named destination starting with #.
+	Href string `json:"href,omitempty"`
 	// Src is an image's PNG or JPEG bytes as base64, or a data: URL.
 	Src string `json:"src,omitempty"`
+	// InlineBaseline reserves the parent font's descent after an inline image.
+	InlineBaseline *bool `json:"inlineBaseline,omitempty"`
 	// Format is a barcode's symbology.
 	Format BarcodeFormat `json:"format,omitempty"`
 	// Value is what a barcode holds, 1 to 4000 characters; {pageNumber} and {totalPages} are
@@ -353,6 +357,7 @@ type TextProps struct {
 	Level           int
 	Alt             string
 	ID              string
+	Href            string
 }
 
 // ImageProps are the properties of [Image].
@@ -366,10 +371,11 @@ type ImageProps struct {
 	Wrap            *bool
 	Break           *bool
 	// KeepWithNext, Role, Alt and ID are described at [Properties].
-	KeepWithNext *bool
-	Role         Role
-	Alt          string
-	ID           string
+	KeepWithNext   *bool
+	Role           Role
+	Alt            string
+	ID             string
+	InlineBaseline *bool
 }
 
 // BarcodeProps are the properties of [Barcode]. Format and Value are required.
@@ -469,6 +475,7 @@ func Text(props TextProps, content ...any) *Node {
 			Wrap: props.Wrap, Break: props.Break,
 			KeepTogether: props.KeepTogether, KeepWithNext: props.KeepWithNext,
 			Role: props.Role, Level: props.Level, Alt: props.Alt, ID: props.ID,
+			Href: props.Href,
 		},
 		Children: children(content),
 	}
@@ -483,6 +490,7 @@ func Image(props ImageProps) *Node {
 			Style: props.Style, Fixed: props.Fixed, HideOnFirstPage: props.HideOnFirstPage,
 			Wrap: props.Wrap, Break: props.Break,
 			KeepWithNext: props.KeepWithNext, Role: props.Role, Alt: props.Alt, ID: props.ID,
+			InlineBaseline: props.InlineBaseline,
 		},
 		Children: []any{},
 	}

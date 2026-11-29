@@ -82,6 +82,12 @@ impl Served {
 /// A finished job: the output bytes, or why there are none.
 pub type Outcome = Result<Bytes, Failure>;
 
+pub struct Payload {
+    pub body: Bytes,
+    pub images: BTreeMap<String, Bytes>,
+    pub multipart: bool,
+}
+
 type Key = [u8; 32];
 
 struct CacheEntry {
@@ -217,12 +223,22 @@ impl Worker {
     /// refused.
     async fn exchange(
         &mut self,
-        frames: [&[u8]; 3],
+        header: &[u8],
+        body: &[u8],
+        images: &BTreeMap<String, Bytes>,
+        trailer: &[u8],
         maximum: usize,
     ) -> std::io::Result<Result<Vec<u8>, (u8, Vec<u8>)>> {
-        for frame in frames {
-            self.input.write_all(frame).await?;
+        self.input.write_all(header).await?;
+        self.input.write_all(body).await?;
+        self.input.write_u32_le(images.len() as u32).await?;
+        for (name, bytes) in images {
+            self.input.write_u32_le(name.len() as u32).await?;
+            self.input.write_all(name.as_bytes()).await?;
+            self.input.write_u32_le(bytes.len() as u32).await?;
+            self.input.write_all(bytes).await?;
         }
+        self.input.write_all(trailer).await?;
 
         self.input.flush().await?;
 
@@ -326,7 +342,8 @@ impl Pool {
         body: Bytes,
         admission: impl Send + 'static,
     ) -> Outcome {
-        self.submit_served(operation, scope, body, admission).await.map(|(bytes, _)| bytes)
+        let payload = Payload { body, images: BTreeMap::new(), multipart: false };
+        self.submit_served(operation, scope, payload, admission).await.map(|(bytes, _)| bytes)
     }
 
     /// Runs a job as [`Pool::submit`] does and says how its answer was produced.
@@ -334,16 +351,23 @@ impl Pool {
         &self,
         operation: Operation,
         scope: &[u8; 32],
-        body: Bytes,
+        payload: Payload,
         admission: impl Send + 'static,
     ) -> Result<(Bytes, Served), Failure> {
         let shared = &self.shared;
-        let key: Key = Sha256::new()
+        let mut digest = Sha256::new()
             .chain_update(scope)
             .chain_update(operation.path())
-            .chain_update(&body)
-            .finalize()
-            .into();
+            .chain_update([u8::from(payload.multipart)])
+            .chain_update((payload.body.len() as u64).to_le_bytes())
+            .chain_update(&payload.body);
+        for (name, bytes) in &payload.images {
+            digest.update((name.len() as u64).to_le_bytes());
+            digest.update(name);
+            digest.update((bytes.len() as u64).to_le_bytes());
+            digest.update(bytes);
+        }
+        let key: Key = digest.finalize().into();
 
         let mut served = Served::Rendered;
         let mut receiver = {
@@ -378,7 +402,7 @@ impl Pool {
 
                 tokio::spawn(async move {
                     let _admission = admission;
-                    let outcome = pool.run(operation, body).await;
+                    let outcome = pool.run(operation, payload).await;
                     let mut state = pool.shared.state.lock().expect("pool state");
 
                     state.pending.remove(&key);
@@ -405,7 +429,7 @@ impl Pool {
     }
 
     /// Waits for a worker and runs the job; the deadline covers the wait in the queue too.
-    async fn run(&self, operation: Operation, body: Bytes) -> Outcome {
+    async fn run(&self, operation: Operation, payload: Payload) -> Outcome {
         let shared = &self.shared;
         let config = &shared.config;
         let deadline = tokio::time::Instant::now() + config.timeout;
@@ -417,16 +441,20 @@ impl Pool {
 
         shared.active.fetch_add(1, Ordering::Relaxed);
 
-        let outcome = if operation == Operation::Html && reference_engine(&body) {
-            match crate::html::layout(config, &body, deadline).await {
+        let outcome = if operation == Operation::Html
+            && !payload.multipart
+            && reference_engine(&payload.body)
+        {
+            match crate::html::layout(config, &payload.body, deadline).await {
                 Ok(crate::html::Output::Layout(layout)) => {
-                    self.run_on_worker(Operation::Generate, &layout, deadline).await
+                    self.run_on_worker(Operation::Generate, &layout, &BTreeMap::new(), deadline)
+                        .await
                 }
                 Ok(crate::html::Output::Pdf(pdf)) => Ok(pdf),
                 Err(error) => Err(error),
             }
         } else {
-            self.run_on_worker(operation, &body, deadline).await
+            self.run_on_worker(operation, &payload.body, &payload.images, deadline).await
         };
 
         shared.active.fetch_sub(1, Ordering::Relaxed);
@@ -442,6 +470,7 @@ impl Pool {
         &self,
         operation: Operation,
         body: &Bytes,
+        images: &BTreeMap<String, Bytes>,
         deadline: tokio::time::Instant,
     ) -> Outcome {
         let shared = &self.shared;
@@ -465,7 +494,7 @@ impl Pool {
         // An expired or broken worker is dropped, which kills its process; the next job starts one.
         let result = match timeout_at(
             deadline,
-            worker.exchange([&header, body, &trailer], config.limits.maximum_response_bytes),
+            worker.exchange(&header, body, images, &trailer, config.limits.maximum_response_bytes),
         )
         .await
         {

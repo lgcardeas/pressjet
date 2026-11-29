@@ -3,6 +3,29 @@
 Gotenberg, Browserless, WeasyPrint and react-pdf are named here only to measure them; the names
 belong to their owners, and Pressjet is not affiliated with or endorsed by them.
 
+## Compare forced page breaks in generated HTML
+
+`bench/html-pagination.py` generates short documents from a seed and renders each one with
+Pressjet, Gotenberg (Chromium), and WeasyPrint. It checks the order and page assignment of text
+markers, including blank pages. The cases vary block and inline content, CSS break aliases, and
+empty, hidden, or positioned separators. The output directory keeps the HTML, PDFs, and results
+for each case. Use `--suite nested` to exercise break propagation through nested block
+containers. Each reference has its own match count. `--check` requires agreement with
+Pressjet on the cases where both references agree. Use `--check-chromium` to also require
+the Chromium page assignment in split cases, including the page of each positioned marker.
+Supply an earlier binary with
+`--baseline` to measure a change.
+
+Start the Gotenberg and WeasyPrint benchmark services, then provide their reachable HTTP
+origins. The Chromium origin uses Gotenberg's port 3000, and the WeasyPrint adapter uses
+port 8080.
+
+```bash
+python3 bench/html-pagination.py --pressjet target/release/pressjet \
+  --chromium "$CHROMIUM_ORIGIN" --weasyprint "$WEASYPRINT_ORIGIN" \
+  --seed 48127 --cases 24 --output /tmp/pressjet-page-breaks --check
+```
+
 ## Measure the Rust HTML row engine
 
 Run both HTML configurations side by side from the same image. Each has its own private socket, API process and isolated worker. The compatibility deployment sets `PRESSJET_HTML_NATIVE_ROWS=0`. Both receive exactly the same input bytes, including the title, on each round. The driver checks every item, amount and total with Poppler, records page numbers and compares the two Pressjet HTML PDFs byte for byte. It also measures native JSON, Gotenberg, Browserless, WeasyPrint and react-pdf.

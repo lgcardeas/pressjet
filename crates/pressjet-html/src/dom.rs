@@ -1,6 +1,7 @@
 //! The document as html5ever parses it, flattened into a list of elements.
 
 use html5ever::tendril::TendrilSink;
+use html5ever::tree_builder::Quirks;
 use html5ever::{ParseOpts, parse_document};
 use markup5ever_rcdom::{Handle, NodeData, RcDom};
 
@@ -32,13 +33,15 @@ impl Element {
 }
 
 /// Parses HTML the way a browser does and lists its elements; element 0 is the document.
-pub fn parse(html: &str) -> Vec<Element> {
+pub fn parse(html: &str) -> (Vec<Element>, bool) {
     let dom = parse_document(RcDom::default(), ParseOpts::default())
         .from_utf8()
         .read_from(&mut html.as_bytes());
     let mut elements = vec![Element::default()];
+    let mut quirks = false;
 
     if let Ok(dom) = dom {
+        quirks = dom.quirks_mode.get() == Quirks;
         let children: Vec<Handle> = dom.document.children.borrow().clone();
 
         for child in children {
@@ -46,7 +49,7 @@ pub fn parse(html: &str) -> Vec<Element> {
         }
     }
 
-    elements
+    (elements, quirks)
 }
 
 fn visit(handle: &Handle, parent: usize, elements: &mut Vec<Element>) {

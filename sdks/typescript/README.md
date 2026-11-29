@@ -437,6 +437,9 @@ Apache-2.0
 
 ## HTML invoices
 
+Use `client.htmlMultipart(html, images, settings?)` to attach JPEG or PNG files as
+`Uint8Array` values keyed by the image's `src`. See [binary HTML images](../../docs/html.md#binary-images).
+
 `await client.html("<p>Invoice 42</p>")` returns PDF bytes. The server compiles the HTML and its
 print CSS into a document and renders it with the same engine as `generate`. The settings are:
 

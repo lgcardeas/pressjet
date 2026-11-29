@@ -5,6 +5,7 @@
 //! the status says which kind of failure it was.
 //! Every integer is little endian; every byte string is prefixed with its length as `u32`.
 
+use std::collections::BTreeMap;
 use std::io::{self, Read, Write};
 
 use pressjet_engine::{Error, ErrorKind, Identity, Limits, Operation, Signer};
@@ -18,6 +19,7 @@ pub struct Job {
     pub operation: Operation,
     pub limits: Limits,
     pub body: Vec<u8>,
+    pub images: BTreeMap<String, Vec<u8>>,
     pub signer: Option<Signer>,
 }
 
@@ -120,6 +122,17 @@ pub fn read_job(source: &mut impl Read) -> io::Result<Option<Job>> {
     };
 
     let body = read_bytes(source)?;
+    let count = read_u32(source)? as usize;
+    if count > crate::html::MAX_ATTACHMENTS || (count > 0 && operation != Operation::Html) {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let mut images = BTreeMap::new();
+    for _ in 0..count {
+        let name = read_text(source)?;
+        if images.insert(name, read_bytes(source)?).is_some() {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+    }
 
     let signer = if read_u8(source)? == 1 {
         let key = read_bytes(source)?;
@@ -140,7 +153,7 @@ pub fn read_job(source: &mut impl Read) -> io::Result<Option<Job>> {
         None
     };
 
-    Ok(Some(Job { operation, limits, body, signer }))
+    Ok(Some(Job { operation, limits, body, images, signer }))
 }
 
 pub fn write_result(target: &mut impl Write, result: &Result<Vec<u8>, Error>) -> io::Result<()> {

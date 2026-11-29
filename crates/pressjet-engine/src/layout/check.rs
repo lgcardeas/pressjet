@@ -192,10 +192,6 @@ fn nearest<'a>(key: &str, candidates: &[&'a str]) -> Option<&'a str> {
 fn style_advice(key: &str) -> String {
     let known = match key {
         "border" => "Use borderWidth: \"1 solid #dddddd\".",
-        "borderTopLeftRadius"
-        | "borderTopRightRadius"
-        | "borderBottomLeftRadius"
-        | "borderBottomRightRadius" => "Use borderRadius; the four corners share it.",
         "flexGrow" | "flexShrink" | "flexBasis" => {
             "Use flex: \"grow shrink basis\"; flex: 1 grows and shrinks from a basis of 0."
         }

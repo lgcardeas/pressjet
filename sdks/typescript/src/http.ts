@@ -43,6 +43,7 @@ export interface HttpRequest {
   path: string;
   accept: string;
   body?: unknown;
+  form?: FormData;
 }
 
 /** A successful answer. */
@@ -173,6 +174,7 @@ function buildHeaders(config: TransportConfig, request: HttpRequest, options: Re
     if (config.userAgent) headers.set("user-agent", config.userAgent);
     for (const [name, value] of Object.entries(config.headers)) headers.set(name, value);
     for (const [name, value] of Object.entries(options.headers ?? {})) headers.set(name, value);
+    if (request.form !== undefined) headers.delete("content-type");
     return headers;
   } catch {
     // Implementations may include the full header value in their TypeError.
@@ -198,7 +200,7 @@ export async function send(
   const userSignal = options.signal;
   userSignal?.throwIfAborted();
 
-  const body = request.body === undefined ? undefined : JSON.stringify(request.body);
+  const body = request.form ?? (request.body === undefined ? undefined : JSON.stringify(request.body));
   const url = `${config.baseUrl}${request.path}`;
   const baseHeaders = buildHeaders(config, request, options);
 

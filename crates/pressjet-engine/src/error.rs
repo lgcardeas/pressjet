@@ -27,7 +27,7 @@ impl Error {
     }
 
     /// Classifies a reason produced while rendering: every budget refusal says so.
-    pub(crate) fn from_reason(message: String) -> Error {
+    pub fn from_reason(message: String) -> Error {
         let kind = if message.contains("budget exceeded") {
             ErrorKind::Limit
         } else {

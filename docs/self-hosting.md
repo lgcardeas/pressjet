@@ -99,7 +99,7 @@ nothing untrusted can reach; the server warns at start.
 | `PRESSJET_MAX_RESPONSE_BYTES` | 64 MiB | Largest PDF or preview a job may produce. |
 | `PRESSJET_MAX_PAGES` | `200` | Pages per document (up to 2,000). |
 | `PRESSJET_MAX_NODES` | `20000` | Nodes per document. |
-| `PRESSJET_MAX_PIXELS` | 24,000,000 | Image pixels per request, decoded. |
+| `PRESSJET_MAX_PIXELS` | 24,000,000 | Image pixels per request, counted from image dimensions. |
 | `PRESSJET_WORKER_HEAP_MB` | `512` | Memory cap of each worker process. |
 | `PRESSJET_CACHE_BYTES` | 64 MiB | Result cache size; `0` disables it. |
 | `PRESSJET_CACHE_TTL_MS` | `60000` | How long a cached result is kept. |

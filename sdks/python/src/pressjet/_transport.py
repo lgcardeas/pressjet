@@ -90,15 +90,16 @@ class Transport:
         self,
         method: str,
         path: str,
-        body: Mapping[str, Any] | None = None,
+        body: Mapping[str, Any] | bytes | None = None,
         *,
         timeout: float | None = None,
         headers: Mapping[str, str] | None = None,
+        content_type: str | None = None,
     ) -> Response:
         settings = self.settings
         budget = settings.timeout if timeout is None else timeout
         deadline = _monotonic() + budget
-        data = None if body is None else _encode_json(body)
+        data = body if body is None or isinstance(body, bytes) else _encode_json(body)
         url = settings.base_url + path
         attempt = 0
         while True:
@@ -109,7 +110,7 @@ class Transport:
                 url,
                 data=data,
                 method=method,
-                headers=self._headers(data is not None, headers),
+                headers=self._headers(data is not None, headers, content_type),
             )
             try:
                 response = self._attempt(request, deadline)
@@ -132,7 +133,9 @@ class Transport:
                     continue
             raise error
 
-    def _headers(self, has_body: bool, extra: Mapping[str, str] | None) -> dict[str, str]:
+    def _headers(
+        self, has_body: bool, extra: Mapping[str, str] | None, content_type: str | None
+    ) -> dict[str, str]:
         merged: dict[str, tuple[str, str]] = {}
 
         def put(name: str, value: str) -> None:
@@ -150,6 +153,8 @@ class Transport:
         for source in (self.settings.headers, extra or {}):
             for name, value in source.items():
                 put(name, value)
+        if content_type is not None:
+            put("Content-Type", content_type)
         return dict(merged.values())
 
     def _attempt(self, request: urllib.request.Request, deadline: float) -> Response:

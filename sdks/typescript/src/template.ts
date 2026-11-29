@@ -27,8 +27,8 @@ const PROPERTIES: Record<Kind, readonly string[]> = {
   document: ["title", "author", "lang", "created", "conformance", "verification"],
   page: ["size", "style"],
   view: [...BOX_KEYS, "keepTogether", "level"],
-  text: [...BOX_KEYS, "keepTogether", "level", "pageNumberText"],
-  image: [...BOX_KEYS, "src"],
+  text: [...BOX_KEYS, "keepTogether", "level", "pageNumberText", "href"],
+  image: [...BOX_KEYS, "src", "inlineBaseline"],
   barcode: [...BOX_KEYS, "format", "value", "errorCorrection", "columns"],
 };
 // The keys of the document's `verification` object and the JSON type of each.
@@ -48,6 +48,7 @@ const BOOLEAN_KEYS: ReadonlySet<string> = new Set([
   "break",
   "keepTogether",
   "keepWithNext",
+  "inlineBaseline",
 ]);
 // The page size pattern of `spec/document.schema.json`.
 const PAGE_SIZE =
@@ -100,6 +101,10 @@ const STYLE_KEYS: ReadonlySet<string> = new Set<keyof Style>([
   "left",
   "right",
   "borderRadius",
+  "borderBottomLeftRadius",
+  "borderBottomRightRadius",
+  "borderTopRightRadius",
+  "borderTopLeftRadius",
   "borderWidth",
   "borderColor",
   "borderStyle",

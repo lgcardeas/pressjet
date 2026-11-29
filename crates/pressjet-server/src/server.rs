@@ -15,7 +15,7 @@ use axum::extract::{Request, State};
 use axum::http::header::{
     ACCESS_CONTROL_ALLOW_HEADERS, ACCESS_CONTROL_ALLOW_METHODS, ACCESS_CONTROL_ALLOW_ORIGIN,
     ACCESS_CONTROL_EXPOSE_HEADERS, ACCESS_CONTROL_MAX_AGE, ALLOW, AUTHORIZATION, CACHE_CONTROL,
-    CONTENT_TYPE, ORIGIN, RETRY_AFTER, VARY, WWW_AUTHENTICATE,
+    CONTENT_LENGTH, CONTENT_TYPE, ORIGIN, RETRY_AFTER, VARY, WWW_AUTHENTICATE,
 };
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use axum::response::Response;
@@ -25,7 +25,7 @@ use crate::config::{Authentication, Config};
 use crate::keys::{Key, KeyRing, Kind, RateLimit, operation_name};
 use crate::limiter::{Decision, Limiter};
 use crate::metrics::Metrics;
-use crate::pool::{Failure, Pool};
+use crate::pool::{Failure, Payload, Pool};
 
 const JSON: &str = "application/json";
 const PROBLEM: &str = "application/problem+json";
@@ -45,6 +45,7 @@ pub struct App {
     pub limiter: Limiter,
     pub metrics: Metrics,
     admitted: Arc<AtomicUsize>,
+    multipart_slots: Arc<tokio::sync::Semaphore>,
     /// Requests admitted per key id, so one key cannot take every slot.
     admitted_per_key: Arc<Mutex<HashMap<String, usize>>>,
     /// The key every request uses when authentication is disabled.
@@ -102,7 +103,7 @@ fn title(code: &str) -> &'static str {
         "origin_not_allowed" => "This API key may not be used from this origin",
         "not_found" => "No such endpoint",
         "method_not_allowed" => "Method not allowed",
-        "unsupported_media_type" => "Send the request as application/json",
+        "unsupported_media_type" => "Use a supported request content type",
         "payload_too_large" => "The request body is too large",
         "request_timeout" => "The request body took too long to arrive",
         "rate_limited" => "Too many requests for this API key",
@@ -197,6 +198,7 @@ impl App {
         };
 
         App {
+            multipart_slots: Arc::new(tokio::sync::Semaphore::new(config.workers)),
             config,
             pool,
             keys: RwLock::new(Arc::new(keys)),
@@ -357,12 +359,14 @@ impl App {
             return Err(Failure::new(501, "signing_not_configured"));
         }
 
-        let content_type = headers.get(CONTENT_TYPE).and_then(|value| value.to_str().ok());
-        let is_json = content_type.is_some_and(|value| {
-            value.split(';').next().is_some_and(|media| media.trim().eq_ignore_ascii_case(JSON))
-        });
+        let content_type =
+            headers.get(CONTENT_TYPE).and_then(|value| value.to_str().ok()).unwrap_or("");
+        let media = content_type.split(';').next().unwrap_or("").trim();
+        let is_json = media.eq_ignore_ascii_case(JSON);
+        let multipart =
+            operation == Operation::Html && media.eq_ignore_ascii_case("multipart/form-data");
 
-        if !is_json {
+        if !is_json && !multipart {
             return Err(Failure::new(415, "unsupported_media_type"));
         }
 
@@ -375,39 +379,70 @@ impl App {
             return Err(Failure::new(503, "server_busy"));
         }
 
-        // The body is read up to the limit even when it declares more, so the caller can finish
-        // writing and read the refusal instead of meeting a closed connection. A slow body holds
-        // its slots for `body_timeout` at most, and only its own key's share of them.
-        let body_limit = if operation == Operation::Html {
+        // A binary upload can be larger than a JSON HTML request. Reserve a worker-sized
+        // admission slot through upload and rendering, independently of the regular queue.
+        let multipart_slot = if multipart {
+            Some(
+                self.multipart_slots
+                    .clone()
+                    .try_acquire_owned()
+                    .map_err(|_| Failure::new(503, "server_busy"))?,
+            )
+        } else {
+            None
+        };
+        let body_limit = if operation == Operation::Html && !multipart {
             config.maximum_request_bytes.min(crate::html::MAX_REQUEST_BYTES)
         } else {
             config.maximum_request_bytes
         };
-        let body = match tokio::time::timeout(
-            config.body_timeout,
-            to_bytes(request.into_body(), body_limit),
-        )
+        let payload = tokio::time::timeout(config.body_timeout, async {
+            let body = request.into_body();
+            if multipart {
+                crate::html::binary_request(body, content_type, body_limit).await
+            } else {
+                let body = to_bytes(body, body_limit)
+                    .await
+                    .map_err(|_| Failure::new(413, "payload_too_large"))?;
+                Ok(Payload { body, images: Default::default(), multipart: false })
+            }
+        })
         .await
-        {
-            Err(_) => return Err(Failure::new(408, "request_timeout")),
-            Ok(Err(_)) => return Err(Failure::new(413, "payload_too_large")),
-            Ok(Ok(body)) => body,
+        .map_err(|_| Failure::new(408, "request_timeout"))??;
+
+        exchange.bytes_in = if multipart {
+            headers
+                .get(CONTENT_LENGTH)
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| value.parse().ok())
+                .unwrap_or_else(|| {
+                    payload.body.len()
+                        + payload.images.values().map(|bytes| bytes.len()).sum::<usize>()
+                })
+        } else {
+            payload.body.len()
         };
 
-        exchange.bytes_in = body.len();
-
-        if operation == Operation::Html
-            && self.config.html_socket.is_none()
-            && crate::pool::reference_engine(&body)
-        {
+        let reference = operation == Operation::Html
+            && !multipart
+            && crate::pool::reference_engine(&payload.body);
+        if reference && self.config.html_socket.is_none() {
             return Err(Failure::new(501, "html_not_configured"));
         }
 
-        let engine = (operation == Operation::Html)
-            .then(|| if crate::pool::reference_engine(&body) { "reference" } else { "native" });
+        let engine = (operation == Operation::Html).then_some(if reference {
+            "reference"
+        } else {
+            "native"
+        });
         let (bytes, served) = self
             .pool
-            .submit_served(operation, &key.cache_scope, body, (admission, key_admission))
+            .submit_served(
+                operation,
+                &key.cache_scope,
+                payload,
+                (admission, key_admission, multipart_slot),
+            )
             .await?;
 
         exchange.bytes_out = Some(bytes.len());

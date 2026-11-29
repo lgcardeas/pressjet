@@ -1,10 +1,16 @@
 //! Worker mode: reads job frames from standard input and writes result frames to standard output,
 //! one job at a time, until the parent closes the stream.
 
+use std::collections::{BTreeMap, HashMap};
 use std::io::{self, BufReader, BufWriter};
+use std::sync::Arc;
 
-use pressjet_engine::{Error, ErrorKind, Limits, Operation, Signer, run as render};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use pressjet_engine::{
+    Error, ErrorKind, ImageAssets, Limits, Operation, Signer, generate_with_images, run as render,
+};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 use crate::protocol::{read_job, write_result};
 
@@ -28,16 +34,19 @@ pub fn run_job(
     body: &[u8],
     limits: &Limits,
     signer: Option<&Signer>,
+    images: BTreeMap<String, Vec<u8>>,
 ) -> Result<Vec<u8>, Error> {
-    let html = matches!(operation, Operation::Html | Operation::Check)
-        && serde_json::from_slice::<Value>(body).is_ok_and(|request| request.get("html").is_some());
-
-    if !html {
+    if !matches!(operation, Operation::Html | Operation::Check) {
         return render(operation, body, limits, signer);
     }
 
-    let request: Value = serde_json::from_slice(body)
-        .map_err(|_| refusal(ErrorKind::Request, "The request body is not valid JSON"))?;
+    let request: Value = match serde_json::from_slice(body) {
+        Ok(request) => request,
+        Err(_) => return render(operation, body, limits, signer),
+    };
+    if request.get("html").is_none() {
+        return render(operation, body, limits, signer);
+    }
     let fields = request
         .as_object()
         .ok_or_else(|| refusal(ErrorKind::Request, "The request body must be an object"))?;
@@ -49,7 +58,17 @@ pub fn run_job(
         ));
     }
 
-    let compiled = pressjet_html::compile(fields, &pressjet_engine::font_families());
+    let mut references = HashMap::with_capacity(images.len());
+    let mut assets = ImageAssets::with_capacity(images.len());
+    for (name, bytes) in images {
+        // The layout needs to commit to the image content, including when it is signed.
+        let reference =
+            format!("pressjet-image:{}", URL_SAFE_NO_PAD.encode(Sha256::digest(&bytes)));
+        references.insert(name, reference.clone());
+        assets.entry(reference).or_insert_with(|| Arc::new(bytes));
+    }
+    let compiled =
+        pressjet_html::compile_with_images(fields, &pressjet_engine::font_families(), &references);
 
     match (operation, compiled) {
         (Operation::Check, compiled) => {
@@ -80,9 +99,13 @@ pub fn run_job(
 
             Ok(report.to_string().into_bytes())
         }
-        (_, Ok(compiled)) => {
-            render(Operation::Generate, compiled.body.to_string().as_bytes(), limits, None)
-        }
+        (_, Ok(compiled)) => generate_with_images(
+            compiled.body.get("layout"),
+            compiled.body.get("fonts"),
+            limits,
+            Some(&assets),
+        )
+        .map_err(Error::from_reason),
         (_, Err(diagnostics)) => {
             // The reason names only diagnostic codes: messages can name the caller's resources.
             let mut codes: Vec<&str> = diagnostics.list.iter().map(|entry| entry.code).collect();
@@ -123,16 +146,17 @@ pub fn run(heap_mb: Option<usize>) -> io::Result<()> {
         let limit = job.limits.maximum_response_bytes;
 
         let result =
-            run_job(job.operation, &job.body, &job.limits, job.signer.as_ref()).and_then(|bytes| {
-                if bytes.len() > limit {
-                    Err(Error {
-                        kind: ErrorKind::Limit,
-                        message: "Output byte budget exceeded".to_string(),
-                    })
-                } else {
-                    Ok(bytes)
-                }
-            });
+            run_job(job.operation, &job.body, &job.limits, job.signer.as_ref(), job.images)
+                .and_then(|bytes| {
+                    if bytes.len() > limit {
+                        Err(Error {
+                            kind: ErrorKind::Limit,
+                            message: "Output byte budget exceeded".to_string(),
+                        })
+                    } else {
+                        Ok(bytes)
+                    }
+                });
 
         write_result(&mut output, &result)?;
     }

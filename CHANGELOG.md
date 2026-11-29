@@ -26,6 +26,10 @@ original HTML. Measured on a synthetic lease set in [bench/leases](bench/leases/
   flexbox, grids, lists, tables with repeated headers, `@page` with margin boxes and counters,
   running elements, `::before`/`::after`, `@font-face`, `break-*`, `orphans`, `widows`. The
   WeasyPrint service is used only with `engine: "reference"`. `/v1/check` accepts HTML.
+- **Binary HTML images.** `/v1/html` accepts multipart requests with up to 64 PNG or JPEG
+  attachments. All four SDKs can send the attachments without Base64.
+- **Text links.** HTML anchors and native text `href` can link to HTTP(S) URLs and named PDF
+  destinations in standard output.
 - **Pagination as in CSS:** `keepWithNext`, inherited `orphans` and `widows`, `display: "block"`
   with collapsing margins, `keepTogether` on text.
 - **Fonts:** request `fonts`, `PRESSJET_FONTS_DIR`, CSS family lists, `fontStyle`, embedded
@@ -55,6 +59,9 @@ original HTML. Measured on a synthetic lease set in [bench/leases](bench/leases/
 
 ### Changed
 
+- HTML pagination preserves more forced breaks through empty or nested blocks. Narrow print
+  headers can place a right float alongside a logo. Inline image widths and baselines now
+  influence the size of table cells, and quirks-mode documents can start higher on the first page.
 - A margin that meets an unforced page break is dropped, and a node whose bottom margin alone
   does not fit no longer moves to the next page. Some documents take fewer pages.
 - The leading of a line is shared above and below its glyphs, as in CSS, so text sits a little

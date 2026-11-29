@@ -13,6 +13,7 @@ customer documents. Then publish them on the site and link them from the footer.
 | [dpa.md](dpa.md) | Data Processing Addendum: how Pressjet processes customers' documents as a processor (GDPR art. 28, CCPA service provider) |
 | [subprocessors.md](subprocessors.md) | Subprocessors and where they process data |
 | [retention.md](retention.md) | What is kept, where and for how long |
+| [trademark.md](trademark.md) | Preliminary clearance search for the "Pressjet" name, and steps to register it |
 
 ## Facts these drafts rely on
 

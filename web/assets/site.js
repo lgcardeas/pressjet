@@ -669,3 +669,32 @@ $("#run-size").onclick = () => {
     `invoice-batch-${count}.pdf`,
   );
 };
+
+// Feature showcase: one panel at a time, chosen by its tab or the arrow keys. Without
+// JavaScript every panel stays visible.
+{
+  const tabs = [...document.querySelectorAll('.feature-tabs [role="tab"]')];
+  const select = (chosen, focus) => {
+    for (const tab of tabs) {
+      const selected = tab === chosen;
+      tab.setAttribute("aria-selected", String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+      document.getElementById(tab.getAttribute("aria-controls")).hidden = !selected;
+    }
+    if (focus) chosen.focus();
+    chosen.scrollIntoView({ block: "nearest", inline: "nearest" });
+  };
+  for (const tab of tabs) {
+    tab.addEventListener("click", () => select(tab, false));
+    tab.addEventListener("keydown", (event) => {
+      const index = tabs.indexOf(tab);
+      const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
+      const target =
+        event.key === "Home" ? tabs[0] : event.key === "End" ? tabs.at(-1) : step ? tabs[(index + step + tabs.length) % tabs.length] : null;
+      if (!target) return;
+      event.preventDefault();
+      select(target, true);
+    });
+  }
+  if (tabs.length) select(tabs[0], false);
+}

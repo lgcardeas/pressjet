@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+  <style>
+    @page {
+      size: 420pt 240pt;
+      margin: 28pt;
+    }
+    body {
+      font:
+        10pt Archivo,
+        sans-serif;
+      color: #1f2937;
+    }
+    h1 {
+      font-size: 20pt;
+      margin: 0 0 12pt;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    th {
+      text-align: left;
+      border-bottom: 1.5pt solid #1f2937;
+      padding: 4pt 0;
+    }
+    td {
+      border-bottom: 0.5pt solid #d1d5db;
+      padding: 6pt 0;
+    }
+    td:last-child,
+    th:last-child {
+      text-align: right;
+    }
+    .total {
+      margin-top: 12pt;
+      text-align: right;
+      font-size: 14pt;
+      font-weight: 700;
+    }
+    .total span {
+      font-weight: 400;
+      color: #6b7280;
+    }
+  </style>
+  <h1>Delivery receipt</h1>
+  <table>
+    <thead>
+      <tr>
+        <th>Stop</th>
+        <th>Pieces</th>
+        <th>Signed by</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Dallas, TX</td>
+        <td>12</td>
+        <td>M. Collins</td>
+      </tr>
+      <tr>
+        <td>Tulsa, OK</td>
+        <td>8</td>
+        <td>R. Ortega</td>
+      </tr>
+    </tbody>
+  </table>
+  <p class="total">20 pieces <span>delivered</span></p>
+</html>

@@ -48,6 +48,12 @@ services:
     build:
       context: .
       dockerfile: Dompdf.Dockerfile
+  jspdf:
+    <<: *limits
+    container_name: pj-bench-jspdf
+    build:
+      context: .
+      dockerfile: Jspdf.Dockerfile
 
 networks:
   invoice:

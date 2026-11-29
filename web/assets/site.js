@@ -416,6 +416,7 @@ const engineNames = {
   weasyprint: "WeasyPrint",
   "react-pdf": "react-pdf",
   dompdf: "dompdf",
+  jspdf: "jsPDF",
 };
 const measures = {
   median_latency_ms: ["Median HTTP time", "ms", "time"],
@@ -437,7 +438,9 @@ function barRow(label, value, maximum, formatted, classes) {
   row.append(make("span", label), track, make("b", formatted));
   return row;
 }
-const peers = ["gotenberg", "browserless", "dompdf", "react-pdf", "weasyprint"];
+const peers = [...new Set(serviceRows.map((row) => row.engine))].filter(
+  (engine) => engine !== "pressjet" && engine !== "pressjet-html",
+);
 function comparisonNote(value, other) {
   const percent = (100 * (value - other)) / other;
   const rounded = pretty(Math.abs(percent), 1);
@@ -452,7 +455,7 @@ function compareRow(
   focus,
   baseline,
   places,
-  name = engineNames[id],
+  name = engineNames[id] ?? id,
 ) {
   const row = barRow(
     name,
@@ -497,7 +500,7 @@ function serviceChart() {
     " printed " +
     (pages === 1 ? "page" : "pages");
   $("#formatNote").textContent =
-    "Gotenberg, Browserless and WeasyPrint render the invoice HTML, dompdf the same invoice as an HTML table, and the react-pdf adapter builds React components. " +
+    "Gotenberg, Browserless and WeasyPrint render the invoice HTML. dompdf uses an HTML table, jsPDF builds the invoice with AutoTable, and react-pdf builds React components. " +
     (id === "pressjet"
       ? "Pressjet renders the equivalent native JSON tree."
       : "Pressjet compiles the same HTML in its API.");
@@ -543,6 +546,7 @@ function imageChart() {
   const k = $("#sizeMode").value,
     id = "pressjet";
   const entries = [id, ...peers]
+    .filter((engine) => Number.isFinite(footprint[engine]?.[k]))
     .map((engine) => [engine, footprint[engine][k] / 1048576])
     .sort((a, b) => a[1] - b[1]);
   const a = entries.find((r) => r[0] === id)[1];

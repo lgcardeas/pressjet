@@ -1,4 +1,5 @@
 """Verify static links, search metadata and benchmark data before deploying."""
+from csv import DictReader
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -14,6 +15,7 @@ class Links(HTMLParser):
         self.links = []
         self.ids = set()
         self.canonical = []
+        self.engines = []
         self.meta = {}
 
     def handle_starttag(self, tag, attrs):
@@ -22,6 +24,8 @@ class Links(HTMLParser):
             assert attrs["id"] not in self.ids, f"Duplicate id {attrs['id']}"
             self.ids.add(attrs["id"])
         self.links.extend(attrs[key] for key in ("href", "src") if key in attrs)
+        if "data-engine" in attrs:
+            self.engines.append(attrs["data-engine"])
         if tag == "link" and attrs.get("rel") == "canonical":
             self.canonical.append(attrs["href"])
         if tag == "meta":
@@ -61,5 +65,12 @@ for path, page in pages.items():
         assert target.is_relative_to(site) and target.is_file(), f"{path}: {link}"
         if url.fragment and target in pages:
             assert unquote(url.fragment) in pages[target].ids, f"{path}: {link}"
-assert (site / "assets/service-benchmark-summary.csv").read_bytes() == Path("bench/results/competitors-2026-11-29-summary.csv").read_bytes()
+benchmark_data = site / "assets/service-benchmark-summary.csv"
+assert benchmark_data.read_bytes() == Path("bench/results/competitors-2026-11-29-summary.csv").read_bytes()
+with benchmark_data.open(newline="") as source:
+    fallback = sorted(
+        (row for row in DictReader(source) if row["rows"] == "500" and row["engine"] != "pressjet-html"),
+        key=lambda row: float(row["median_latency_ms"]),
+    )
+assert pages[site / "index.html"].engines == [row["engine"] for row in fallback], "The static ranking must match the published 500-item benchmark"
 print(f"Checked links and metadata for {len(pages)} pages, the sitemap and benchmark CSV.")

@@ -6,7 +6,7 @@
 with flexbox; Pressjet lays it out, paginates it and writes the PDF in milliseconds. Run it
 yourself as one small container, and call it from any language.
 
-**17 pages in 31.95 ms.** On a 500-item invoice, Pressjet served native JSON in 91.0–98.4% less time than Gotenberg, Browserless, dompdf, react-pdf and WeasyPrint, and the same invoice from HTML in 57.31 ms. These are median HTTP times from 21 warm sequential requests per configuration on one logical CPU. [Compare timings, CPU and memory](https://tonysantana1492.github.io/pressjet/#benchmarks) · [Method and data](#benchmarks)
+**17 pages in 30.88 ms.** On a 500-item invoice, Pressjet served native JSON in 62.4–98.2% less time than Gotenberg, Browserless, dompdf, jsPDF, react-pdf and WeasyPrint, and the same invoice from HTML in 53.82 ms. These are median HTTP times from 21 warm sequential requests per configuration on one logical CPU. [Compare timings, CPU and memory](https://tonysantana1492.github.io/pressjet/#benchmarks) · [Method and data](#benchmarks)
 
 **A 47-page lease in 116.2 ms from the same HTML.** Gotenberg took 405.6 ms and peaked at 569 MiB;
 Pressjet peaked at 22 MiB with the same pages, text and page starts. [Migration benchmark](#moving-documents-off-gotenberg)
@@ -271,41 +271,45 @@ shorter peaks can be missed.
 Each renderer produced the same invoice with 1, 100 and 500 line items. Gotenberg, Browserless,
 WeasyPrint and Pressjet HTML received the same HTML and print CSS. dompdf implements CSS 2.1
 without flexbox, so it received the same invoice as an HTML table, and its adapter wrote the page
-footer with dompdf's `page_text`. Pressjet JSON received the equivalent document tree and the
-react-pdf adapter built React components. One client sent warm requests in turn; each size had
-one warm-up per renderer and 21 measured rounds in rotating order. Poppler checked every item,
-amount, total and page footer of every PDF.
+footer with dompdf's `page_text`. jsPDF draws at coordinates; its adapter built the same invoice
+with jspdf-autotable, jsPDF's table plugin, which paginates the rows. Pressjet JSON received the
+equivalent document tree and the react-pdf adapter built React components. One client sent warm
+requests in turn; each size had one warm-up per renderer and 21 measured rounds in rotating order.
+Poppler checked every item, amount, total and page footer of every PDF.
 
 The 500-item invoice (17 pages; dompdf laid it out on 18):
 
 | Renderer | Median (ms) | p95 (ms) | CPU (ms) | Peak RAM (MiB) | PDF (KiB) |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Pressjet JSON | 31.95 | 45.25 | 31.47 | 28.41 | 63.3 |
-| Pressjet HTML | 57.31 | 79.51 | 55.72 | 28.04 | 70.7 |
-| Gotenberg 9.10.3 | 353.12 | 478.03 | 350.38 | 552.58 | 53.1 |
-| Browserless Chromium 2.64.4 | 604.96 | 743.36 | 597.01 | 772.90 | 375.2 |
-| dompdf 3.1.6 | 746.82 | 1,156.28 | 745.08 | 93.00 | 32.9 |
-| react-pdf 4.9.2 | 1,715.53 | 2,307.19 | 1,701.44 | 179.58 | 48.7 |
-| WeasyPrint 70.0 | 1,971.43 | 2,766.77 | 1,953.28 | 105.47 | 50.7 |
+| Pressjet JSON | 30.88 | 48.46 | 30.29 | 27.53 | 63.3 |
+| Pressjet HTML | 53.82 | 79.28 | 53.39 | 27.34 | 70.7 |
+| jsPDF 4.2.1 | 82.12 | 131.53 | 80.69 | 48.63 | 357.4 |
+| Gotenberg 9.10.3 | 344.16 | 412.84 | 343.41 | 456.28 | 53.1 |
+| Browserless Chromium 2.64.4 | 584.34 | 748.78 | 550.95 | 810.52 | 375.2 |
+| dompdf 3.1.6 | 694.65 | 1,089.43 | 691.15 | 100.38 | 32.9 |
+| WeasyPrint 70.0 | 1,730.39 | 2,588.69 | 1,689.33 | 107.86 | 50.7 |
+| react-pdf 4.9.2 | 1,739.83 | 2,509.94 | 1,709.27 | 129.32 | 48.7 |
 
-With native JSON, Pressjet took **91.0% to 98.4% less time** than the other five services, and
-from the same HTML **83.8% to 97.1% less**. Its peak memory was 28 MiB against 93 to 773 MiB for
-the others. dompdf and react-pdf wrote the smallest files.
+With native JSON, Pressjet took **62.4% less time than jsPDF and 91.0% to 98.2% less** than the
+other five services; from the same HTML, 34.5% less than jsPDF and 84.4% to 96.9% less than the
+rest. Its peak memory was 27.5 MiB against 48.6 to 810.5 MiB for the others. dompdf and react-pdf
+wrote the smallest files, and jsPDF one of the largest.
 
 | Renderer | 1 item · 1 page | 100 items · 4 pages | 500 items · 17 pages |
 | --- | ---: | ---: | ---: |
-| Pressjet JSON | 2.00 ms | 7.77 ms | 31.95 ms |
-| Pressjet HTML | 2.51 ms | 13.46 ms | 57.31 ms |
-| Gotenberg 9.10.3 | 268.91 ms | 280.43 ms | 353.12 ms |
-| Browserless Chromium 2.64.4 | 435.63 ms | 447.21 ms | 604.96 ms |
-| dompdf 3.1.6 | 8.78 ms | 92.05 ms | 746.82 ms |
-| react-pdf 4.9.2 | 12.92 ms | 242.97 ms | 1,715.53 ms |
-| WeasyPrint 70.0 | 223.13 ms | 548.40 ms | 1,971.43 ms |
+| Pressjet JSON | 1.87 ms | 7.77 ms | 30.88 ms |
+| Pressjet HTML | 2.53 ms | 13.19 ms | 53.82 ms |
+| jsPDF 4.2.1 | 3.09 ms | 23.58 ms | 82.12 ms |
+| Gotenberg 9.10.3 | 247.72 ms | 282.96 ms | 344.16 ms |
+| Browserless Chromium 2.64.4 | 409.19 ms | 473.95 ms | 584.34 ms |
+| dompdf 3.1.6 | 7.24 ms | 100.13 ms | 694.65 ms |
+| WeasyPrint 70.0 | 220.51 ms | 549.68 ms | 1,730.39 ms |
+| react-pdf 4.9.2 | 12.30 ms | 236.22 ms | 1,739.83 ms |
 
-dompdf and react-pdf are fast at one page and slow down as the document grows; the
-browser-based services spend about 250 to 450 ms even on one page.
+jsPDF, dompdf and react-pdf are fast at one page; dompdf and react-pdf slow down most as the
+document grows. The browser-based services spend about 250 to 410 ms even on one page.
 
-![HTTP time, CPU time, CPU use and peak RAM for seven rendering paths at 1, 100 and 500 invoice items](bench/results/competitors-2026-11-29.png)
+![HTTP time, CPU time, CPU use and peak RAM for eight rendering paths at 1, 100 and 500 invoice items](bench/results/competitors-2026-11-29.png)
 
 [Every request](bench/results/competitors-2026-11-29.csv) ·
 [Medians and p95](bench/results/competitors-2026-11-29-summary.csv) ·

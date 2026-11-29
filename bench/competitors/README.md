@@ -1,6 +1,6 @@
 # Invoice rendering comparison
 
-Gotenberg, Browserless, dompdf, WeasyPrint and react-pdf are named here only to measure them; the names
+Gotenberg, Browserless, dompdf, jsPDF, WeasyPrint and react-pdf are named here only to measure them; the names
 belong to their owners, and Pressjet is not affiliated with or endorsed by them.
 
 ## Compare forced page breaks in generated HTML
@@ -28,20 +28,21 @@ python3 bench/html-pagination.py --pressjet target/release/pressjet \
 
 ## Results on November 29, 2026
 
-Seven paths rendered the same invoice at 1, 100 and 500 line items: Pressjet from native JSON
+Eight paths rendered the same invoice at 1, 100 and 500 line items: Pressjet from native JSON
 (`/v1/generate`) and from HTML (`/v1/html`, compiled inside the API), Gotenberg 9.10.3,
-Browserless Chromium 2.64.4, dompdf 3.1.6, react-pdf 4.9.2 and WeasyPrint 70.0. Medians of 21
-measured requests:
+Browserless Chromium 2.64.4, dompdf 3.1.6, jsPDF 4.2.1 with jspdf-autotable 5.0.9, react-pdf
+4.9.2 and WeasyPrint 70.0, all in one batch. Medians of 21 measured requests:
 
 | Renderer | 1 item · 1 page | 100 items · 4 pages | 500 items · 17 pages | CPU at 500 | Peak RAM at 500 | PDF at 500 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Pressjet JSON | 2.00 ms | 7.77 ms | 31.95 ms | 31.47 ms | 28.41 MiB | 63.3 KiB |
-| Pressjet HTML | 2.51 ms | 13.46 ms | 57.31 ms | 55.72 ms | 28.04 MiB | 70.7 KiB |
-| Gotenberg 9.10.3 | 268.91 ms | 280.43 ms | 353.12 ms | 350.38 ms | 552.58 MiB | 53.1 KiB |
-| Browserless Chromium 2.64.4 | 435.63 ms | 447.21 ms | 604.96 ms | 597.01 ms | 772.90 MiB | 375.2 KiB |
-| dompdf 3.1.6 | 8.78 ms | 92.05 ms | 746.82 ms | 745.08 ms | 93.00 MiB | 32.9 KiB |
-| react-pdf 4.9.2 | 12.92 ms | 242.97 ms | 1,715.53 ms | 1,701.44 ms | 179.58 MiB | 48.7 KiB |
-| WeasyPrint 70.0 | 223.13 ms | 548.40 ms | 1,971.43 ms | 1,953.28 ms | 105.47 MiB | 50.7 KiB |
+| Pressjet JSON | 1.87 ms | 7.77 ms | 30.88 ms | 30.29 ms | 27.53 MiB | 63.3 KiB |
+| Pressjet HTML | 2.53 ms | 13.19 ms | 53.82 ms | 53.39 ms | 27.34 MiB | 70.7 KiB |
+| Gotenberg 9.10.3 | 247.72 ms | 282.96 ms | 344.16 ms | 343.41 ms | 456.28 MiB | 53.1 KiB |
+| Browserless Chromium 2.64.4 | 409.19 ms | 473.95 ms | 584.34 ms | 550.95 ms | 810.52 MiB | 375.2 KiB |
+| dompdf 3.1.6 | 7.24 ms | 100.13 ms | 694.65 ms | 691.15 ms | 100.38 MiB | 32.9 KiB |
+| jsPDF 4.2.1 | 3.09 ms | 23.58 ms | 82.12 ms | 80.69 ms | 48.63 MiB | 357.4 KiB |
+| react-pdf 4.9.2 | 12.30 ms | 236.22 ms | 1,739.83 ms | 1,709.27 ms | 129.32 MiB | 48.7 KiB |
+| WeasyPrint 70.0 | 220.51 ms | 549.68 ms | 1,730.39 ms | 1,689.33 ms | 107.86 MiB | 50.7 KiB |
 
 Every PDF passed the invoice checks (every item, amount, total and page footer, with Poppler).
 All paths used 1, 4 and 17 pages, except dompdf, which laid the 500-item invoice out on 18 pages.
@@ -49,7 +50,9 @@ All paths used 1, 4 and 17 pages, except dompdf, which laid the 500-item invoice
 - **Inputs.** Gotenberg, Browserless, WeasyPrint and Pressjet HTML received the same HTML and
   print CSS. dompdf implements CSS 2.1 without flexbox, so it received the same invoice as an HTML
   table (`dompdf_html` in [compare.py](../compare.py)), and its [adapter](dompdf_server.php) wrote
-  the page footer with dompdf's `page_text`, since dompdf has no `@page` margin boxes. Pressjet JSON
+  the page footer with dompdf's `page_text`, since dompdf has no `@page` margin boxes. jsPDF draws at
+  coordinates, so its [adapter](jspdf_server.mjs) built the same invoice with jspdf-autotable,
+  which paginates the table and keeps rows whole, and wrote the page footers itself. Pressjet JSON
   received the equivalent document tree; the react-pdf adapter built React components from the
   same tree.
 - **Run.** One client sent requests one at a time. Each size had one warm-up per path and 21
@@ -59,7 +62,7 @@ All paths used 1, 4 and 17 pages, except dompdf, which laid the 500-item invoice
 - **Not measured here:** the optional WeasyPrint reference service of Pressjet
   (`engine: "reference"`), concurrent clients, cold starts, image-heavy documents.
 
-![HTTP time, CPU time, CPU use and peak RAM for seven paths at three invoice sizes](../results/competitors-2026-11-29.png)
+![HTTP time, CPU time, CPU use and peak RAM for eight paths at three invoice sizes](../results/competitors-2026-11-29.png)
 
 [Every request](../results/competitors-2026-11-29.csv) ·
 [Medians and p95](../results/competitors-2026-11-29-summary.csv) ·
@@ -73,7 +76,7 @@ repository root. `BENCH_CPU` is the logical CPU every service is pinned to.
 ```bash
 export PRESSJET_API_KEY=pj_sk_local_benchmark_fixture_only BENCH_CPU=2
 compose=(docker compose -f bench/competitors/compose.yaml -f bench/competitors/both-inputs.yaml)
-"${compose[@]}" up -d --build pressjet gotenberg browserless weasyprint react-pdf dompdf
+"${compose[@]}" up -d --build pressjet gotenberg browserless weasyprint react-pdf dompdf jspdf
 python3 bench/compare.py --both-inputs --rows 1 100 500 --samples 21 --resource-csv samples.csv > latency.jsonl
 "${compose[@]}" down
 python3 -m venv /tmp/pressjet-bench-plot
@@ -118,6 +121,7 @@ A second pass measured latency and resource use together, with the same binary, 
 | Browserless | Self-hosted or hosted browser service. Its PDF endpoint accepts inline HTML or a URL and exposes browser print options. | [PDF API](https://docs.browserless.io/rest-apis/pdf-api) · [14.0k GitHub stars](https://github.com/browserless/browserless) |
 | react-pdf | The closest programming-model comparison. React components describe a PDF in terms of documents, pages, text and flexbox views. | [Documentation](https://react-pdf.org/) · [16.9k GitHub stars](https://github.com/diegomura/react-pdf) |
 | WeasyPrint | An open-source HTML and CSS print engine for invoices, reports and books. Applications can embed it in Python. | [Project](https://weasyprint.org/) · [9.8k GitHub stars](https://github.com/Kozea/WeasyPrint) |
+| jsPDF | A JavaScript PDF library with about 91 million npm downloads in the month before 29 November 2026, more than PDFKit (76 million), react-pdf (41 million) or pdfmake (20 million). Applications draw pages at coordinates, in Node or in the browser. | [Project](https://github.com/parallax/jsPDF) · [31.3k GitHub stars](https://github.com/parallax/jsPDF) |
 | dompdf | A PHP library that converts HTML and CSS 2.1 to PDF inside the application. | [Project](https://github.com/dompdf/dompdf) · [11.2k GitHub stars](https://github.com/dompdf/dompdf) |
 
 Rounded star counts were read from the GitHub API on 2026-11-29 and indicate developer visibility. Two commercial alternatives are relevant when customers want a managed API. DocRaptor offers Prince-based pagination and accessibility features. PDFShift converts HTML or URLs through a hosted endpoint. Measuring either would require a separate end-to-end cloud comparison that accounts for region, network and service plan. [DocRaptor](https://docraptor.com/) · [PDFShift](https://pdfshift.io/)
@@ -137,9 +141,10 @@ Use native Linux Docker Engine with Compose, Python 3.10+ with venv/pip and Popp
 ```bash
 scripts/build-binary.sh
 export PRESSJET_API_KEY=pj_sk_local_benchmark_fixture_only
-docker compose -f bench/competitors/compose.yaml up --build -d
+docker compose -f bench/competitors/compose.yaml up --build -d pressjet gotenberg browserless weasyprint react-pdf
 mkdir -p /tmp/pressjet-invoice-run
-python3 bench/compare.py --rows 1 100 500 --samples 7 \
+python3 bench/compare.py --engines pressjet gotenberg browserless weasyprint react-pdf \
+  --rows 1 100 500 --samples 7 \
   --save-examples /tmp/pressjet-invoice-run/pdfs \
   --resource-csv /tmp/pressjet-invoice-run/samples.csv \
   > /tmp/pressjet-invoice-run/latency.jsonl

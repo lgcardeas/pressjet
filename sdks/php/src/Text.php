@@ -12,6 +12,7 @@ final class Text extends Node
     public const PROPERTIES = [
         'style',
         'fixed',
+        'hideOnFirstPage',
         'wrap',
         'break',
         'pageNumberText',

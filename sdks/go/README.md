@@ -108,13 +108,21 @@ Image(ImageProps{Src, Style, Fixed, Wrap, Break, KeepWithNext, Role, Alt, ID})
 Barcode(BarcodeProps{Format, Value, ErrorCorrection, Columns, Style, Fixed, Wrap, Break,
                      KeepWithNext, Role, Alt, ID})
                                                   QR, PDF417, Data Matrix or Code 128, as vectors
-PageNumber(template, PageNumberProps{Style, Fixed})  "" means "{pageNumber} / {totalPages}"; fixed by default
+Table(TableProps{Columns, Rows, Style, HeaderStyle, RowStyle, RepeatHeader, KeepWithNext,
+                 Break, ID})
+                                                  header row repeats on every page; rows never split
+PageNumber(template, PageNumberProps{Style, Fixed, HideOnFirstPage})
+                                                  "" means "{pageNumber} / {totalPages}"; fixed by default
 ```
 
 - `nil` children and `false` are dropped, and slices are flattened, so conditional content reads
   naturally. Numbers become strings.
 - Every builder returns a `*Node`, a plain struct that marshals to `{type, properties, children}`.
   Unset properties are omitted.
+- `HideOnFirstPage` (with `Fixed`) leaves a repeating node off its first page, for a running
+  header that starts on page 2.
+- `Table` columns are `TableColumn{Header, Width, Align, Style}`; each row lists one cell per
+  column: a string, a number, `nil` for an empty cell, or a block node.
 - `Fixed`, `Wrap`, `Break`, `KeepTogether` and `KeepWithNext` are `*bool`, so
   `pressjet.Bool(false)` is sent while an unset value is omitted. `KeepWithNext` allows no page
   break before the next node; `KeepTogether` moves a view or text whole when it fits on a page.

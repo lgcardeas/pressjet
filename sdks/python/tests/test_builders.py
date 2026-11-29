@@ -1,7 +1,7 @@
 import pytest
 
 import pressjet
-from pressjet import barcode, document, image, page, page_number, text, view
+from pressjet import barcode, document, image, page, page_number, table, text, view
 
 
 def test_unset_properties_are_omitted() -> None:
@@ -181,3 +181,50 @@ def test_document_sets_verification() -> None:
         "caption": False,
     }
     assert document(verification=stamp)["properties"] == {"verification": stamp}
+
+
+def test_table_uses_the_schema_keys_and_holds_no_children() -> None:
+    assert table(["Item"]) == {"type": "table", "properties": {"columns": ["Item"]}, "children": []}
+    note = text("n/a")
+    node = table(
+        ["Item", {"header": "Qty", "width": 60, "align": "right", "style": {"color": "#333"}}],
+        [("Widget", 2.5), [None, note]],
+        style={"marginTop": 8},
+        header_style={"fontSize": 9},
+        row_style={"paddingVertical": 2},
+        repeat_header=False,
+        keep_with_next=True,
+        break_=True,
+        id="items",
+    )
+    assert node["properties"] == {
+        "columns": [
+            "Item",
+            {"header": "Qty", "width": 60, "align": "right", "style": {"color": "#333"}},
+        ],
+        "rows": [["Widget", 2.5], [None, note]],
+        "style": {"marginTop": 8},
+        "headerStyle": {"fontSize": 9},
+        "rowStyle": {"paddingVertical": 2},
+        "repeatHeader": False,
+        "keepWithNext": True,
+        "break": True,
+        "id": "items",
+    }
+    assert node["children"] == []
+    assert page(node)["children"] == [node]
+    with pytest.raises(TypeError, match="a table cell holds"):
+        table(["Paid"], [[True]])
+
+
+def test_hide_on_first_page_uses_the_schema_key() -> None:
+    assert view(fixed=True, hide_on_first_page=True)["properties"] == {
+        "fixed": True,
+        "hideOnFirstPage": True,
+    }
+    assert barcode("qr", "x", hide_on_first_page=True)["properties"]["hideOnFirstPage"] is True
+    assert page_number(hide_on_first_page=True)["properties"] == {
+        "fixed": True,
+        "pageNumberText": "{pageNumber} / {totalPages}",
+        "hideOnFirstPage": True,
+    }

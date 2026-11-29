@@ -21,6 +21,8 @@ import type {
   PageNode,
   PageProperties,
   Style,
+  TableNode,
+  TableProperties,
   TextNode,
   TextProperties,
   ViewNode,
@@ -75,12 +77,17 @@ export interface BarcodeOptions extends BoxOptions {
   columns?: number | undefined;
 }
 
+/** Options of {@link table}. */
+export type TableOptions = Options<TableProperties> & Pick<TableProperties, "columns">;
+
 /** Options of {@link pageNumber}. */
 export interface PageNumberOptions {
   /** The text style. */
   style?: Style | undefined;
   /** Repeat on every page. Defaults to `true`. */
   fixed?: boolean | undefined;
+  /** Leave the page number off the first page. */
+  hideOnFirstPage?: boolean | undefined;
 }
 
 /** The template {@link pageNumber} uses by default. */
@@ -114,6 +121,7 @@ function isChildList<T>(value: Children<T>): value is readonly Children<T>[] {
 function boxProperties(options: BoxOptions): BoxProperties {
   const properties: BoxProperties = {};
   if (options.fixed !== undefined) properties.fixed = options.fixed;
+  if (options.hideOnFirstPage !== undefined) properties.hideOnFirstPage = options.hideOnFirstPage;
   if (options.wrap !== undefined) properties.wrap = options.wrap;
   if (options.break !== undefined) properties.break = options.break;
   if (options.style !== undefined) properties.style = options.style;
@@ -190,6 +198,24 @@ export function barcode(options: BarcodeOptions): BarcodeNode {
 }
 
 /**
+ * Builds a table from columns and rows. Each column is a header string or an object with a header,
+ * width, align and style; each row lists one cell per column: a string, a number, `null` or a node.
+ * The engine lays it out with a header row that repeats on every page and rows that never split.
+ */
+export function table(options: TableOptions): TableNode {
+  const properties: TableProperties = { columns: options.columns };
+  if (options.rows !== undefined) properties.rows = options.rows;
+  if (options.style !== undefined) properties.style = options.style;
+  if (options.headerStyle !== undefined) properties.headerStyle = options.headerStyle;
+  if (options.rowStyle !== undefined) properties.rowStyle = options.rowStyle;
+  if (options.repeatHeader !== undefined) properties.repeatHeader = options.repeatHeader;
+  if (options.keepWithNext !== undefined) properties.keepWithNext = options.keepWithNext;
+  if (options.break !== undefined) properties.break = options.break;
+  if (options.id !== undefined) properties.id = options.id;
+  return { type: "table", properties, children: [] };
+}
+
+/**
  * Builds a text node that shows the page number; `{pageNumber}` and `{totalPages}` are filled in.
  * It repeats on every page unless `fixed` is `false`.
  */
@@ -198,6 +224,7 @@ export function pageNumber(
   options: PageNumberOptions = {},
 ): TextNode {
   const properties: TextProperties = { fixed: options.fixed ?? true, pageNumberText: template };
+  if (options.hideOnFirstPage !== undefined) properties.hideOnFirstPage = options.hideOnFirstPage;
   if (options.style !== undefined) properties.style = options.style;
   return { type: "text", properties, children: [] };
 }

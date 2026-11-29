@@ -1,4 +1,4 @@
-import { barcode, document, image, page, pageNumber, text, view } from "pressjet";
+import { barcode, document, image, page, pageNumber, table, text, view } from "pressjet";
 import { describe, expect, it } from "vitest";
 
 describe("builders", () => {
@@ -141,5 +141,46 @@ describe("builders", () => {
       children: [],
     });
     expect(pageNumber("{pageNumber}", { fixed: false }).properties.fixed).toBe(false);
+  });
+
+  it("builds tables with columns, rows and node cells, leaving unset options out", () => {
+    expect(table({ columns: ["Item"] })).toEqual({
+      type: "table",
+      properties: { columns: ["Item"] },
+      children: [],
+    });
+    const node = table({
+      columns: ["Item", { header: "Qty", width: 60, align: "right", style: { color: "#333333" } }],
+      rows: [
+        ["Widget", 2.5],
+        [null, text({}, "n/a")],
+      ],
+      headerStyle: { fontSize: 9 },
+      rowStyle: undefined,
+      repeatHeader: false,
+      keepWithNext: true,
+      break: true,
+      id: "items",
+    });
+    expect(JSON.stringify(node)).toBe(
+      '{"type":"table","properties":{"columns":["Item",{"header":"Qty","width":60,"align":"right",' +
+        '"style":{"color":"#333333"}}],"rows":[["Widget",2.5],[null,{"type":"text","properties":{},' +
+        '"children":["n/a"]}]],"headerStyle":{"fontSize":9},"repeatHeader":false,"keepWithNext":true,' +
+        '"break":true,"id":"items"},"children":[]}',
+    );
+    expect(page({}, node).children[0]?.type).toBe("table");
+  });
+
+  it("sets hideOnFirstPage on fixed nodes and page numbers", () => {
+    expect(view({ fixed: true, hideOnFirstPage: true }).properties).toEqual({
+      fixed: true,
+      hideOnFirstPage: true,
+    });
+    expect(text({ hideOnFirstPage: undefined }).properties).toEqual({});
+    expect(pageNumber(undefined, { hideOnFirstPage: true }).properties).toEqual({
+      fixed: true,
+      pageNumberText: "{pageNumber} / {totalPages}",
+      hideOnFirstPage: true,
+    });
   });
 });

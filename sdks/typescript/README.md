@@ -143,14 +143,20 @@ followed by `landscape` or `portrait`, or a width and a height such as `"210mm 2
 
 Besides `style`, `fixed`, `wrap` and `break`, views, text, images and barcodes take:
 
-| Property       | On          | Meaning                                                                                            |
-| -------------- | ----------- | -------------------------------------------------------------------------------------------------- |
-| `keepTogether` | views, text | Keep the node on one page when it fits; taller nodes still break.                                  |
-| `keepWithNext` | all         | No page break between this node and the next one.                                                  |
-| `role`         | all         | The node's place in a tagged (PDF/UA) document, such as `heading`; `artifact` leaves it out.       |
-| `level`        | views, text | A heading's level, 1 to 6.                                                                         |
-| `alt`          | all         | Alternative text of an image, figure or barcode.                                                   |
-| `id`           | all         | A unique name. The PDF carries it as a named destination, and `check` reports where it was placed. |
+| Property          | On          | Meaning                                                                                            |
+| ----------------- | ----------- | -------------------------------------------------------------------------------------------------- |
+| `hideOnFirstPage` | all         | With `fixed: true`, leave the node off the first page it would repeat on (a header from page 2).   |
+| `keepTogether`    | views, text | Keep the node on one page when it fits; taller nodes still break.                                  |
+| `keepWithNext`    | all         | No page break between this node and the next one.                                                  |
+| `role`            | all         | The node's place in a tagged (PDF/UA) document, such as `heading`; `artifact` leaves it out.       |
+| `level`           | views, text | A heading's level, 1 to 6.                                                                         |
+| `alt`             | all         | Alternative text of an image, figure or barcode.                                                   |
+| `id`              | all         | A unique name. The PDF carries it as a named destination, and `check` reports where it was placed. |
+
+`table({ columns, rows })` builds a table: `columns` are header strings or `{ header, width, align,
+style }`, and each row holds one cell per column (a string, a number, `null` or a node). The header
+row repeats on every page and rows never split; `headerStyle`, `rowStyle`, `repeatHeader`,
+`keepWithNext`, `break` and `id` are optional. Tables are not part of the JSON template grammar.
 
 `document()` also takes `lang` (such as `"en"`, needed for PDF/UA-1), `created` (a `Date`, sent as
 RFC 3339 in UTC, or an ISO 8601 string; needed for PDF/A-2b), `conformance` (`"pdf-a-2b"`,

@@ -47,11 +47,12 @@ use function Pressjet\{document, page, view, text, image, barcode, pageNumber};
 | --- | --- | --- |
 | `document(array $properties, ...$pages)` | `title`, `author`, `lang`, `created`, `conformance`, `verification` | pages |
 | `page(array $properties, ...$children)` | `size`, `style` | views, text, images, barcodes |
-| `view(array $properties, ...$children)` | `style`, `fixed`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `role`, `level`, `alt`, `id` | views, text, images, barcodes |
-| `text(array $properties, ...$children)` | `style`, `fixed`, `wrap`, `break`, `pageNumberText`, `keepWithNext`, `keepTogether`, `role`, `level`, `alt`, `id` | strings, numbers, text, images |
-| `image(src: ..., bytes: ..., style: ..., fixed: ..., wrap: ..., break: ..., keepWithNext: ..., role: ..., alt: ..., id: ...)` | named arguments | none |
-| `barcode(string $format, string $value, errorCorrection: ..., columns: ..., style: ..., fixed: ..., wrap: ..., break: ..., keepWithNext: ..., role: ..., alt: ..., id: ...)` | named arguments | none |
-| `pageNumber(string $template = '{pageNumber} / {totalPages}', style: ..., fixed: true)` | named arguments | none |
+| `view(array $properties, ...$children)` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `role`, `level`, `alt`, `id` | views, text, images, barcodes |
+| `text(array $properties, ...$children)` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `pageNumberText`, `keepWithNext`, `keepTogether`, `role`, `level`, `alt`, `id` | strings, numbers, text, images |
+| `image(src: ..., bytes: ..., style: ..., fixed: ..., hideOnFirstPage: ..., wrap: ..., break: ..., keepWithNext: ..., role: ..., alt: ..., id: ...)` | named arguments | none |
+| `barcode(string $format, string $value, errorCorrection: ..., columns: ..., style: ..., fixed: ..., hideOnFirstPage: ..., wrap: ..., break: ..., keepWithNext: ..., role: ..., alt: ..., id: ...)` | named arguments | none |
+| `table(array $columns, ?iterable $rows, style: ..., headerStyle: ..., rowStyle: ..., repeatHeader: ..., keepWithNext: ..., break: ..., id: ...)` | named arguments | none; cells are strings, numbers, null or nodes |
+| `pageNumber(string $template = '{pageNumber} / {totalPages}', style: ..., fixed: true, hideOnFirstPage: ...)` | named arguments | none |
 
 - `fixed` repeats a node on every page its parent spans (headers, footers), `wrap: false` keeps it
   on one page, and `break: true` starts it on a new page. `keepWithNext: true` allows no page

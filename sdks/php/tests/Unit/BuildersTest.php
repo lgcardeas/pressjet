@@ -12,6 +12,7 @@ use function Pressjet\document;
 use function Pressjet\image;
 use function Pressjet\page;
 use function Pressjet\pageNumber;
+use function Pressjet\table;
 use function Pressjet\text;
 use function Pressjet\view;
 
@@ -245,6 +246,61 @@ final class BuildersTest extends TestCase
         self::assertSame(
             '{"type":"text","properties":{"fixed":true,"pageNumberText":"{pageNumber} / {totalPages}"},"children":[]}',
             pageNumber()->toJson(),
+        );
+    }
+
+    public function testTableBuildsColumnsAndRows(): void
+    {
+        self::assertSame('{"type":"table","properties":{"columns":["Item"]},"children":[]}', table(['Item'])->toJson());
+
+        $table = table(
+            ['Item', ['header' => 'Qty', 'width' => 60, 'align' => 'right', 'style' => ['color' => '#333333']]],
+            [['Widget', 2.5], [null, text([], 'n/a')]],
+            headerStyle: ['fontSize' => 9],
+            rowStyle: [],
+            repeatHeader: false,
+            keepWithNext: true,
+            break: true,
+            id: 'items',
+        );
+
+        self::assertSame(
+            '{"type":"table","properties":{"columns":["Item",{"header":"Qty","width":60,"align":"right",'
+            . '"style":{"color":"#333333"}}],"rows":[["Widget",2.5],[null,{"type":"text","properties":{},'
+            . '"children":["n/a"]}]],"headerStyle":{"fontSize":9},"rowStyle":{},"repeatHeader":false,'
+            . '"keepWithNext":true,"break":true,"id":"items"},"children":[]}',
+            $table->toJson(),
+        );
+        self::assertSame([$table], page([], $table)->children);
+        self::assertSame([$table], view([], $table)->children);
+    }
+
+    public function testTableRefusesAnUnknownColumnKeyAndABadCell(): void
+    {
+        try {
+            table([['header' => 'Qty', 'colspan' => 2]]);
+            self::fail('an unknown column key was accepted');
+        } catch (\InvalidArgumentException $error) {
+            self::assertStringContainsString('Unknown table column property "colspan"', $error->getMessage());
+        }
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('A table cell cannot hold a bool');
+
+        // @phpstan-ignore argument.type (a refused cell is the point of the test)
+        table(['Paid'], [[true]]);
+    }
+
+    public function testHideOnFirstPageIsAcceptedWhereFixedIs(): void
+    {
+        self::assertSame(
+            '{"type":"view","properties":{"fixed":true,"hideOnFirstPage":true},"children":[]}',
+            view(['fixed' => true, 'hideOnFirstPage' => true])->toJson(),
+        );
+        self::assertSame(['format' => 'qr', 'value' => 'x', 'fixed' => true, 'hideOnFirstPage' => true], barcode('qr', 'x', fixed: true, hideOnFirstPage: true)->properties);
+        self::assertSame(
+            '{"type":"text","properties":{"fixed":true,"hideOnFirstPage":true,"pageNumberText":"{pageNumber} / {totalPages}"},"children":[]}',
+            pageNumber(hideOnFirstPage: true)->toJson(),
         );
     }
 }

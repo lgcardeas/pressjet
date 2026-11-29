@@ -1,7 +1,8 @@
 /** Deterministic expansion of a compact JSON template into the native Pressjet document. */
 import type { DocumentNode, PressjetNode, Style } from "./types.js";
 
-type Kind = PressjetNode["type"];
+// Tables are not part of the template grammar: write them as views, or build the native node.
+type Kind = Exclude<PressjetNode["type"], "table">;
 type RecordValue = Record<string, unknown>;
 type ExpandedNode = { type: Kind; properties: RecordValue; children: Child[] };
 type Child = string | ExpandedNode;
@@ -21,7 +22,7 @@ const CHILDREN: Record<Kind, readonly Kind[]> = {
   image: [],
   barcode: [],
 };
-const BOX_KEYS = ["style", "wrap", "break", "fixed", "keepWithNext", "role", "alt", "id"];
+const BOX_KEYS = ["style", "wrap", "break", "fixed", "hideOnFirstPage", "keepWithNext", "role", "alt", "id"];
 const PROPERTIES: Record<Kind, readonly string[]> = {
   document: ["title", "author", "lang", "created", "conformance", "verification"],
   page: ["size", "style"],
@@ -40,7 +41,14 @@ const VERIFICATION_KEYS: Readonly<Record<string, "string" | "number" | "boolean"
   inset: "number",
   caption: "boolean",
 };
-const BOOLEAN_KEYS: ReadonlySet<string> = new Set(["fixed", "wrap", "break", "keepTogether", "keepWithNext"]);
+const BOOLEAN_KEYS: ReadonlySet<string> = new Set([
+  "fixed",
+  "hideOnFirstPage",
+  "wrap",
+  "break",
+  "keepTogether",
+  "keepWithNext",
+]);
 // The page size pattern of `spec/document.schema.json`.
 const PAGE_SIZE =
   /^\s*((LETTER|A4|LEGAL|A5)(\s+(landscape|portrait))?|[0-9.]+(pt|px|in|cm|mm)?\s+[0-9.]+(pt|px|in|cm|mm)?)\s*$/;

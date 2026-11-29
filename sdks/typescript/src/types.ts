@@ -239,6 +239,10 @@ export interface Style {
   position?: "relative" | "absolute";
   /** Corner radius. */
   borderRadius?: Length;
+  borderBottomLeftRadius?: Length;
+  borderBottomRightRadius?: Length;
+  borderTopRightRadius?: Length;
+  borderTopLeftRadius?: Length;
   /** A width, or the shorthand `"<width> <style> <color>"`. */
   borderWidth?: NumberOrShorthand;
   /** The border color. */

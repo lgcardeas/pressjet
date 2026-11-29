@@ -159,6 +159,10 @@ class Style(TypedDict, total=False):
     backgroundColor: Color
     position: Literal["relative", "absolute"]
     borderRadius: Length
+    borderBottomLeftRadius: Length
+    borderBottomRightRadius: Length
+    borderTopRightRadius: Length
+    borderTopLeftRadius: Length
     borderWidth: float | str
     borderColor: Color
     borderStyle: BorderStyle

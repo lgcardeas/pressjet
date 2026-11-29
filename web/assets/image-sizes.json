@@ -1,15 +1,9 @@
 {
   "pressjet": {
     "tag": "pressjet:comparison",
-    "manifest": "sha256:b72d37f52aa07fa235326d5b105b0a410301fd8dfaa5cd4a5aed5f2c18e2b09d",
-    "content": 16598295,
-    "unpacked": 43913216
-  },
-  "worker": {
-    "tag": "pressjet-html:benchmark",
-    "manifest": "sha256:4d1c6fb908176ccbef660f9893fc126743643a33be6f99b89c271eb6f210dbb0",
-    "content": 77882752,
-    "unpacked": 243556352
+    "manifest": "sha256:ffe3344040f93299a04ae796bd007993aabea4266e850550495248ca5202f57f",
+    "content": 20716619,
+    "unpacked": 53903360
   },
   "gotenberg": {
     "tag": "gotenberg/gotenberg:9",
@@ -34,5 +28,11 @@
     "manifest": "sha256:7875f1fdad96d68f76035a5d3fd91b3e712a9862ff9e3fb5415b0e41ff803955",
     "content": 90506662,
     "unpacked": 282677248
+  },
+  "dompdf": {
+    "tag": "pressjet-invoice-comparison-dompdf:latest",
+    "manifest": "sha256:02a495b0a7f62b387b9da3be9e08f63a37f122c2e71b14752fd13718ee2f53fd",
+    "content": 189737769,
+    "unpacked": 580960256
   }
 }

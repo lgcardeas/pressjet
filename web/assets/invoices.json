@@ -1602,7 +1602,7 @@
     "pdf": "assets/invoice-json.pdf",
     "image": "assets/invoice-json.png",
     "path": "/v1/generate",
-    "bytes": 32317
+    "bytes": 31438
   },
   "html": {
     "body": {
@@ -1612,7 +1612,7 @@
     "pdf": "assets/invoice-html.pdf",
     "image": "assets/invoice-html.png",
     "path": "/v1/html",
-    "bytes": 33375
+    "bytes": 34344
   },
   "signed": "blog/samples/signed-invoice.pdf"
 }

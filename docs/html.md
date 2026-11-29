@@ -94,8 +94,9 @@ PDF/UA output keeps the link text and appearance without interactive annotations
 A synthetic lease set (a notice, an addendum and three leases of 10 to 47 pages, in
 [bench/leases](../bench/leases/README.md)) is rendered from its print HTML and compared with
 Gotenberg (Chromium) by poppler: same text word for word, same page count, and every page
-starting at the same word, in all five documents. The 20-page lease compiles and renders in 42 ms
-with the CLI, process start included.
+starting at the same word, in all five documents. Over HTTP (median of 7 requests), the 20-page
+lease took 53.22 ms from the same HTML against 284.11 ms in Gotenberg, and the 47-page lease
+116.16 ms against 405.55 ms, with a peak of 22.44 MiB against 569.25 MiB.
 
 For automatic table columns, Pressjet estimates a shared width from text and declared
 inline image widths or width limits. Chromium measures intrinsic content, so column widths

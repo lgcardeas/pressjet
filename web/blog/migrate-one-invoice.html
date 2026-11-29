@@ -40,7 +40,7 @@
     <meta property="og:image:height" content="630" />
     <meta
       property="og:image:alt"
-      content="Pressjet homepage showing the folded P and a 22.6 ms median HTTP time for a 20-page invoice batch."
+      content="Pressjet homepage showing the folded P and a 24.4 ms median HTTP time for a 20-page invoice batch."
     />
     <meta name="twitter:card" content="summary_large_image" />
     <meta
@@ -57,7 +57,7 @@
     />
     <meta
       name="twitter:image:alt"
-      content="Pressjet homepage showing the folded P and a 22.6 ms median HTTP time for a 20-page invoice batch."
+      content="Pressjet homepage showing the folded P and a 24.4 ms median HTTP time for a 20-page invoice batch."
     />
     <script type="application/ld+json">
       {
@@ -131,11 +131,12 @@
             numbers and a readable final total.
           </p>
           <p>
-            Enable Pressjet’s optional HTML worker and check that
-            <code>GET /v1/info</code> lists <code>html</code>. Render any
+            Send the markup to <code>POST /v1/html</code>. The API compiles it
+            with the native engine, and the response header
+            <code>x-pressjet-engine: native</code> says so. Render any
             client-side content before submitting the document. Bundle print CSS
-            and attach PNG or JPEG assets by name. The worker reads the markup
-            you send and has no external network access. Here is a request for
+            and attach PNG or JPEG assets by name. Nothing is fetched: the
+            compiler reads only the markup and attachments you send. Here is a request for
             an invoice with inline CSS and no external assets.
           </p>
           <label class="example-language" hidden
@@ -246,20 +247,20 @@ file_put_contents('candidate.pdf', $client-&gt;html($html));</code></pre>
           <p>
             Route a small set of exports through the new path once those checks
             pass. Keep the previous route available while you measure latency
-            for your own documents. In Pressjet’s 500-item invoice test, the
-            HTML endpoint took 236.93 ms and Gotenberg took 390.32 ms at the
-            median. The 39.91 ms result came from rebuilding that invoice as
-            native JSON. Moving the existing HTML is a useful migration in its
-            own right.
+            for your own documents. In Pressjet’s 500-item, 17-page invoice
+            test, the HTML endpoint took 57.31 ms and Gotenberg took 353.12 ms
+            at the median. Rebuilding that invoice as native JSON took
+            31.95 ms. Moving the existing HTML is a useful migration in its own
+            right.
           </p>
           <p class="refs">
             <a
-              href="https://github.com/tonysantana1492/pressjet/blob/ac8e676a6030781a4e2bf28c46c9f9e3b9f2436e/docs/self-hosting.md#print-existing-html-invoices"
-              >HTML deployment and supported inputs</a
+              href="https://github.com/tonysantana1492/pressjet/blob/main/docs/html.md"
+              >What the HTML compiler reads</a
             >
             ·
             <a
-              href="https://github.com/tonysantana1492/pressjet/blob/ac8e676a6030781a4e2bf28c46c9f9e3b9f2436e/bench/results/native-html-rows-summary.csv"
+              href="../assets/service-benchmark-summary.csv"
               >Measured invoice workloads</a
             >
           </p>

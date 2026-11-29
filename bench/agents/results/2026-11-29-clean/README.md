@@ -3,7 +3,8 @@
 This study repeats the four general tasks (invoice, report, data sheet, contract) after three
 changes to Pressjet:
 
-- the Agent Skill shrank from about 3,000 to about 1,000 tokens and sends the agent to
+- the Agent Skill shrank: reading it adds about 1,650 tokens to Claude Code's context instead of
+  about 3,600 (measured in the session transcripts), and it sends the agent to
   `pressjet guide <topic>` for details;
 - `pressjet render build.py` runs the agent's script and renders what it prints;
 - a clean render lists the first and last line of each page, and `--text` prints every line.

@@ -1,0 +1,13 @@
+{
+    "name": "pressjet/bench-dompdf",
+    "description": "Benchmark-only HTTP adapter for dompdf",
+    "license": "Apache-2.0",
+    "require": {
+        "dompdf/dompdf": "^3.1"
+    },
+    "config": {
+        "platform": {
+            "php": "8.4.0"
+        }
+    }
+}

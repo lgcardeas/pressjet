@@ -19,10 +19,10 @@
       property="og:url"
       content="https://tonysantana1492.github.io/pressjet/"
     />
-    <meta property="og:title" content="Pressjet · 20 pages in 22.6 ms" />
+    <meta property="og:title" content="Pressjet · 20 pages in 24.4 ms" />
     <meta
       property="og:description"
-      content="Render a 20-page invoice batch in a median of 22.6 ms over HTTP. Compare Pressjet with Gotenberg and download sample invoices."
+      content="Render a 20-page invoice batch in a median of 24.4 ms over HTTP. Compare Pressjet with Gotenberg and download sample invoices."
     />
     <meta property="og:site_name" content="Pressjet" />
     <meta property="og:locale" content="en_US" />
@@ -35,13 +35,13 @@
     <meta property="og:image:height" content="630" />
     <meta
       property="og:image:alt"
-      content="Pressjet homepage showing the folded P and a 22.6 ms median HTTP time for a 20-page invoice batch."
+      content="Pressjet homepage showing the folded P and a 24.4 ms median HTTP time for a 20-page invoice batch."
     />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Pressjet · 20 pages in 22.6 ms" />
+    <meta name="twitter:title" content="Pressjet · 20 pages in 24.4 ms" />
     <meta
       name="twitter:description"
-      content="Render a 20-page invoice batch in a median of 22.6 ms over HTTP. Compare Pressjet with Gotenberg and download sample invoices."
+      content="Render a 20-page invoice batch in a median of 24.4 ms over HTTP. Compare Pressjet with Gotenberg and download sample invoices."
     />
     <meta
       name="twitter:image"
@@ -49,7 +49,7 @@
     />
     <meta
       name="twitter:image:alt"
-      content="Pressjet homepage showing the folded P and a 22.6 ms median HTTP time for a 20-page invoice batch."
+      content="Pressjet homepage showing the folded P and a 24.4 ms median HTTP time for a 20-page invoice batch."
     />
     <script type="application/ld+json">
       {
@@ -121,13 +121,13 @@
             <span class="square"></span> Self-hosted PDF service · Beta 1
           </div>
           <h1>
-            20 pages.<br /><em>22.6 ms<span class="period">.</span></em>
+            20 pages.<br /><em>24.4 ms<span class="period">.</span></em>
           </h1>
 
           <p class="intro">
             Median HTTP time for an invoice batch with itemized tables and
             embedded logos. The same batch took
-            <strong>288.9 ms with Gotenberg HTML</strong>.
+            <strong>332.1 ms with Gotenberg HTML</strong>.
           </p>
           <div class="scale-links" aria-label="Large document samples">
             <a href="assets/samples/invoice-batch-100.pdf" download
@@ -264,36 +264,45 @@
         </figure>
       </section>
       <div class="service-lead">
-        <strong>39.91 ms over HTTP</strong> for a 17-page invoice from native
-        JSON. The same 500 items took 236.93 ms through Pressjet’s HTML
-        endpoint.
+        <strong>31.95 ms over HTTP</strong> for a 17-page invoice from native
+        JSON. The same 500 items took 57.31 ms from HTML through the same API.
       </div>
       <div
         class="stats headquartet"
         aria-label="Native JSON median HTTP time compared with each competitor on the 500-item invoice"
       >
         <a class="stat" href="?peer=gotenberg#benchmarks"
-          ><span class="competitor">Gotenberg</span><b>89.8%</b
+          ><span class="competitor">Gotenberg</span><b>91.0%</b
           ><span
-            >less time with Pressjet JSON<br /><strong>390.32 ms</strong>
+            >less time with Pressjet JSON<br /><strong>353.12 ms</strong>
             competitor median</span
           ></a
-        ><a class="stat" href="?peer=browserless#benchmarks"
-          ><span class="competitor">Browserless</span><b>94.2%</b
+        >
+        <a class="stat" href="?peer=browserless#benchmarks"
+          ><span class="competitor">Browserless</span><b>94.7%</b
           ><span
-            >less time with Pressjet JSON<br /><strong>690.88 ms</strong>
+            >less time with Pressjet JSON<br /><strong>604.96 ms</strong>
             competitor median</span
           ></a
-        ><a class="stat" href="?peer=react-pdf#benchmarks"
+        >
+        <a class="stat" href="?peer=dompdf#benchmarks"
+          ><span class="competitor">dompdf</span><b>95.7%</b
+          ><span
+            >less time with Pressjet JSON<br /><strong>746.82 ms</strong>
+            competitor median</span
+          ></a
+        >
+        <a class="stat" href="?peer=react-pdf#benchmarks"
           ><span class="competitor">react-pdf</span><b>98.1%</b
           ><span
-            >less time with Pressjet JSON<br /><strong>2,113.62 ms</strong>
+            >less time with Pressjet JSON<br /><strong>1,715.53 ms</strong>
             competitor median</span
           ></a
-        ><a class="stat" href="?peer=weasyprint#benchmarks"
-          ><span class="competitor">WeasyPrint</span><b>98.2%</b
+        >
+        <a class="stat" href="?peer=weasyprint#benchmarks"
+          ><span class="competitor">WeasyPrint</span><b>98.4%</b
           ><span
-            >less time with Pressjet JSON<br /><strong>2,231.05 ms</strong>
+            >less time with Pressjet JSON<br /><strong>1,971.43 ms</strong>
             competitor median</span
           ></a
         >
@@ -340,12 +349,13 @@
           <div class="racedata">
             <div class="racesummary" aria-live="polite">
               <span class="micro" id="focusName">Pressjet JSON</span
-              ><strong id="readingService">39.91 ms</strong>
+              ><strong id="readingService">31.95 ms</strong>
               <h3 id="metricName">Median HTTP time</h3>
               <p id="contextService">500 invoice items · 17 printed pages</p>
               <div class="swatch"></div>
               <p class="small" id="formatNote">
-                Gotenberg, Browserless and WeasyPrint render HTML. The react-pdf
+                Gotenberg, Browserless and WeasyPrint render the invoice HTML,
+                dompdf the same invoice as an HTML table, and the react-pdf
                 adapter builds React components. Pressjet renders the equivalent
                 native JSON tree.
               </p>
@@ -362,28 +372,33 @@
               <div id="rank">
                 <div class="raceRow pj hot" data-engine="pressjet">
                   <span>Pressjet JSON</span
-                  ><span class="track"><i style="width: 1.78884%"></i></span
-                  ><b>39.91 ms</b><span class="versus neutral">Reference</span>
+                  ><span class="track"><i style="width: 1.6207%"></i></span
+                  ><b>31.95 ms</b><span class="versus neutral">Reference</span>
                 </div>
                 <div class="raceRow" data-engine="gotenberg">
                   <span>Gotenberg</span
-                  ><span class="track"><i style="width: 17.4949%"></i></span
-                  ><b>390.32 ms</b><span class="versus">89.8% lower</span>
+                  ><span class="track"><i style="width: 17.9119%"></i></span
+                  ><b>353.12 ms</b><span class="versus">91.0% lower</span>
                 </div>
                 <div class="raceRow" data-engine="browserless">
                   <span>Browserless</span
-                  ><span class="track"><i style="width: 30.9666%"></i></span
-                  ><b>690.88 ms</b><span class="versus">94.2% lower</span>
+                  ><span class="track"><i style="width: 30.6864%"></i></span
+                  ><b>604.96 ms</b><span class="versus">94.7% lower</span>
+                </div>
+                <div class="raceRow" data-engine="dompdf">
+                  <span>dompdf</span
+                  ><span class="track"><i style="width: 37.8821%"></i></span
+                  ><b>746.82 ms</b><span class="versus">95.7% lower</span>
                 </div>
                 <div class="raceRow" data-engine="react-pdf">
                   <span>react-pdf</span
-                  ><span class="track"><i style="width: 94.7366%"></i></span
-                  ><b>2,113.62 ms</b><span class="versus">98.1% lower</span>
+                  ><span class="track"><i style="width: 87.0196%"></i></span
+                  ><b>1,715.53 ms</b><span class="versus">98.1% lower</span>
                 </div>
                 <div class="raceRow" data-engine="weasyprint">
                   <span>WeasyPrint</span
                   ><span class="track"><i style="width: 100%"></i></span
-                  ><b>2,231.05 ms</b><span class="versus">98.2% lower</span>
+                  ><b>1,971.43 ms</b><span class="versus">98.4% lower</span>
                 </div>
               </div>
             </div>
@@ -399,37 +414,37 @@
         <details class="method">
           <summary>How to read and reproduce these results</summary>
           <p>
-            On November 28, 2026, one client rotated through renderers on an
+            On November 29, 2026, one client rotated through renderers on an
             Intel Core i7-1265U. HTTP time includes reading the finished PDF.
             CPU covers the service and its children. The RAM metric is the
             median of each request’s sampled peak, including the warm service
             and charged file cache. Sampling every 5 ms can miss shorter peaks.
-            For Pressjet HTML both API and worker are counted.
           </p>
           <p>
-            Gotenberg 9.10.3, Browserless Chromium, WeasyPrint and Pressjet HTML
-            received invoice HTML and print CSS. Pressjet native received a JSON
-            tree, and react-pdf built React components. The HTML row
-            optimization handles eligible repeated Flexbox rows. Tables, branded
-            documents and PDF/UA use the general print path. Output sizes
-            reflect each engine’s font and tagging choices. The full dataset
-            includes the reference HTML path.
+            Gotenberg 9.10.3, Browserless Chromium 2.64.4, WeasyPrint 70.0 and
+            Pressjet HTML received the same invoice HTML and print CSS. dompdf
+            3.1.6 implements CSS 2.1 without flexbox, so it received the same
+            invoice as an HTML table, and its adapter wrote the page footer with
+            dompdf’s page_text. Pressjet native received a JSON tree, and
+            react-pdf 4.9.2 built React components. dompdf laid the 500-item
+            invoice out on 18 pages; every other path used 17. Output sizes
+            reflect each engine’s font and tagging choices.
           </p>
           <p>
             Product names belong to their owners. Pressjet is not affiliated
             with or endorsed by them.
           </p>
           <a
-            href="https://github.com/tonysantana1492/pressjet/blob/ac8e676a6030781a4e2bf28c46c9f9e3b9f2436e/bench/competitors/README.md"
+            href="https://github.com/tonysantana1492/pressjet/blob/main/bench/competitors/README.md"
             >Reproduce the service comparison ↗</a
           >
           ·
           <a
-            href="https://github.com/tonysantana1492/pressjet/blob/ac8e676a6030781a4e2bf28c46c9f9e3b9f2436e/bench/results/native-html-rows.csv"
+            href="https://github.com/tonysantana1492/pressjet/blob/main/bench/results/competitors-2026-11-29.csv"
             >Individual requests ↗</a
           >
           ·
-          <a href="assets/native-html-rows-summary.csv" download
+          <a href="assets/service-benchmark-summary.csv" download
             >Download summary CSV ↓</a
           >
         </details>
@@ -455,47 +470,47 @@
                 </tr>
               </thead>
               <tbody>
-                  <tr>
-                    <th scope="row">Notice</th>
-                    <td>2</td>
-                    <td>230.6 / 6.2 / 4.6</td>
-                    <td>227.7 / 5.6 / 4.0</td>
-                    <td>533.4 / 25.0 / 24.5</td>
-                  </tr>
-                  <tr>
-                    <th scope="row">Addendum</th>
-                    <td>4</td>
-                    <td>254.9 / 16.8 / 10.5</td>
-                    <td>252.2 / 11.3 / 8.7</td>
-                    <td>538.3 / 25.8 / 25.5</td>
-                  </tr>
-                  <tr>
-                    <th scope="row">Lease, 16 clauses</th>
-                    <td>10</td>
-                    <td>272.2 / 31.8 / 20.4</td>
-                    <td>270.5 / 29.8 / 20.0</td>
-                    <td>542.5 / 27.9 / 27.0</td>
-                  </tr>
-                  <tr>
-                    <th scope="row">Lease, 40 clauses</th>
-                    <td>20</td>
-                    <td>275.7 / 51.2 / 37.0</td>
-                    <td>275.1 / 50.1 / 36.4</td>
-                    <td>550.8 / 30.6 / 29.2</td>
-                  </tr>
-                  <tr>
-                    <th scope="row">Lease, 104 clauses</th>
-                    <td>47</td>
-                    <td>402.5 / 117.8 / 95.4</td>
-                    <td>402.1 / 116.4 / 92.1</td>
-                    <td>570.0 / 37.4 / 35.2</td>
-                  </tr>
+                <tr>
+                  <th scope="row">Notice</th>
+                  <td>2</td>
+                  <td>217.1 / 5.4 / 4.3</td>
+                  <td>215.2 / 4.8 / 4.0</td>
+                  <td>533.5 / 12.1 / 11.8</td>
+                </tr>
+                <tr>
+                  <th scope="row">Addendum</th>
+                  <td>4</td>
+                  <td>257.4 / 11.4 / 9.3</td>
+                  <td>252.6 / 10.8 / 8.8</td>
+                  <td>538.9 / 12.6 / 12.6</td>
+                </tr>
+                <tr>
+                  <th scope="row">Lease, 16 clauses</th>
+                  <td>10</td>
+                  <td>273.8 / 29.4 / 21.0</td>
+                  <td>271.6 / 28.1 / 20.1</td>
+                  <td>542.5 / 14.7 / 14.4</td>
+                </tr>
+                <tr>
+                  <th scope="row">Lease, 40 clauses</th>
+                  <td>20</td>
+                  <td>284.1 / 53.2 / 43.6</td>
+                  <td>282.8 / 52.5 / 42.8</td>
+                  <td>547.5 / 16.3 / 16.3</td>
+                </tr>
+                <tr>
+                  <th scope="row">Lease, 104 clauses</th>
+                  <td>47</td>
+                  <td>405.6 / 116.2 / 99.0</td>
+                  <td>404.7 / 114.0 / 98.1</td>
+                  <td>569.2 / 22.4 / 22.1</td>
+                </tr>
               </tbody>
             </table>
           </div>
           <p class="small">
-            On the 47-page lease, the same HTML took 70.7% less time, 71.1% less
-            CPU and 93.4% less peak memory in Pressjet. Measured on 29 November
+            On the 47-page lease, the same HTML took 71.4% less time, 71.8% less
+            CPU and 96.1% less peak memory in Pressjet. Measured on 29 November
             2026.
             <a
               href="https://github.com/tonysantana1492/pressjet/tree/main/bench/leases"
@@ -514,9 +529,9 @@
         <div class="sectionhead">
           <h2>Small enough to ship.</h2>
           <p>
-            Run the Rust PDF service on your own infrastructure. The native
-            image includes the engine and fonts. Add a private layout worker
-            when your app sends HTML.
+            Run the Rust PDF service on your own infrastructure. One image
+            includes the engine and fonts, and renders both native JSON and
+            HTML.
           </p>
         </div>
         <div class="deploygrid">
@@ -530,25 +545,16 @@
                 <option value="unpacked">Unpacked layers</option>
               </select>
             </div>
-            <div class="sizeInput">
-              <label class="sr" for="imageInput"
-                >Pressjet image deployment</label
-              ><select id="imageInput">
-                <option value="pressjet">Native API</option>
-                <option value="pressjet-html">
-                  HTML · API + worker
-                </option></select
-              ><span id="imageCompareKey"></span>
-            </div>
+            <p class="small" id="imageCompareKey"></p>
             <div id="imagechart"></div>
             <details>
               <summary>Image sizes and digests</summary>
               <p>
-                Local Docker Engine manifests inspected on Linux amd64. Stored
+                Local Docker Engine manifests inspected on Linux amd64 on 29
+                November 2026, for the images in the service benchmark. Stored
                 content is the manifest’s content size. Unpacked layers are the
-                filesystem layer size reported by Docker. The HTML pair adds API
-                and worker sizes before shared-layer deduplication. These
-                measurements are separate from runtime RAM and PDF file size.
+                filesystem layer size reported by Docker. These measurements are
+                separate from runtime RAM and PDF file size.
               </p>
               <button id="imagesRaw" class="textbtn">
                 Download exact bytes and manifests ↓
@@ -567,9 +573,9 @@ docker run --rm -p 127.0.0.1:8080:8080 \
   -e PRESSJET_API_KEY ghcr.io/tonysantana1492/pressjet:0.1.0-beta.1</pre>
 
             <p>
-              Use the Compose overlay for HTML. In production, configure per-key
-              permissions, rate limits, worker limits and Prometheus metrics.
-              The service supports key rotation and horizontal scaling.
+              In production, configure per-key permissions, rate limits, worker
+              limits and Prometheus metrics. The service supports key rotation
+              and horizontal scaling.
             </p>
             <a
               href="https://github.com/tonysantana1492/pressjet/blob/ac8e676a6030781a4e2bf28c46c9f9e3b9f2436e/docs/self-hosting.md"
@@ -760,22 +766,27 @@ docker run --rm -p 127.0.0.1:8080:8080 \
             </button>
           </div>
           <div class="feature-panels">
-          <div
-            class="feature-panel"
-            role="tabpanel"
-            id="feature-layout"
-            aria-labelledby="tab-layout"
-            tabindex="0"
-          >
-            <div class="feature-intro">
-              <span class="tag">Flexbox · Native documents</span>
-              <h3>Lay out with boxes, not coordinates</h3>
-              <p>Rows, columns, gaps, borders, rounded corners and colors, with the same Flexbox rules as the web. Text wraps and every box sizes itself.</p>
-            </div>
-            <div class="feature-pair">
-              <article class="sourcepanel">
-                <span class="endpoint">POST /v1/generate</span>
-                <pre data-language="typescript" data-source="layout">import { document, page, text, view } from "pressjet";
+            <div
+              class="feature-panel"
+              role="tabpanel"
+              id="feature-layout"
+              aria-labelledby="tab-layout"
+              tabindex="0"
+            >
+              <div class="feature-intro">
+                <span class="tag">Flexbox · Native documents</span>
+                <h3>Lay out with boxes, not coordinates</h3>
+                <p>
+                  Rows, columns, gaps, borders, rounded corners and colors, with
+                  the same Flexbox rules as the web. Text wraps and every box
+                  sizes itself.
+                </p>
+              </div>
+              <div class="feature-pair">
+                <article class="sourcepanel">
+                  <span class="endpoint">POST /v1/generate</span>
+                  <pre data-language="typescript" data-source="layout">
+import { document, page, text, view } from "pressjet";
 
 const line = (item: string, amount: string) =&gt;
   view(
@@ -842,37 +853,46 @@ export default document(
     ),
   ),
 );</pre>
-              </article>
-              <aside class="outpanel">
-                <span class="micro">Rendered by Pressjet</span>
-                <div class="feature-proof">
-                  <a href="assets/features/layout.png" target="_blank" rel="noopener">
-                    <img
-                      src="assets/features/layout.png"
-                      alt="Lay out with boxes, not coordinates: the PDF Pressjet renders from this code"
-                      loading="lazy"
-                    />
-                  </a>
-                </div>
-              </aside>
+                </article>
+                <aside class="outpanel">
+                  <span class="micro">Rendered by Pressjet</span>
+                  <div class="feature-proof">
+                    <a
+                      href="assets/features/layout.png"
+                      target="_blank"
+                      rel="noopener"
+                    >
+                      <img
+                        src="assets/features/layout.png"
+                        alt="Lay out with boxes, not coordinates: the PDF Pressjet renders from this code"
+                        loading="lazy"
+                      />
+                    </a>
+                  </div>
+                </aside>
+              </div>
             </div>
-          </div>
-          <div
-            class="feature-panel"
-            role="tabpanel"
-            id="feature-html"
-            aria-labelledby="tab-html"
-            tabindex="0"
-          >
-            <div class="feature-intro">
-              <span class="tag">Print HTML</span>
-              <h3>Print the HTML you already have</h3>
-              <p>Send markup and print CSS: @page sizes and margins, tables with repeated headers, @font-face, page counters and break rules. It compiles to the same engine.</p>
-            </div>
-            <div class="feature-pair">
-              <article class="sourcepanel">
-                <span class="endpoint">POST /v1/html</span>
-                <pre data-language="xml" data-source="html">&lt;!doctype html&gt;
+            <div
+              class="feature-panel"
+              role="tabpanel"
+              id="feature-html"
+              aria-labelledby="tab-html"
+              tabindex="0"
+            >
+              <div class="feature-intro">
+                <span class="tag">Print HTML</span>
+                <h3>Print the HTML you already have</h3>
+                <p>
+                  Send markup and print CSS: @page sizes and margins, tables
+                  with repeated headers, @font-face, page counters and break
+                  rules. It compiles to the same engine.
+                </p>
+              </div>
+              <div class="feature-pair">
+                <article class="sourcepanel">
+                  <span class="endpoint">POST /v1/html</span>
+                  <pre data-language="xml" data-source="html">
+&lt;!doctype html&gt;
 &lt;html lang="en"&gt;
   &lt;style&gt;
     @page {
@@ -941,37 +961,45 @@ export default document(
   &lt;/table&gt;
   &lt;p class="total"&gt;20 pieces &lt;span&gt;delivered&lt;/span&gt;&lt;/p&gt;
 &lt;/html&gt;</pre>
-              </article>
-              <aside class="outpanel">
-                <span class="micro">Rendered by Pressjet</span>
-                <div class="feature-proof">
-                  <a href="assets/features/html.png" target="_blank" rel="noopener">
-                    <img
-                      src="assets/features/html.png"
-                      alt="Print the HTML you already have: the PDF Pressjet renders from this code"
-                      loading="lazy"
-                    />
-                  </a>
-                </div>
-              </aside>
+                </article>
+                <aside class="outpanel">
+                  <span class="micro">Rendered by Pressjet</span>
+                  <div class="feature-proof">
+                    <a
+                      href="assets/features/html.png"
+                      target="_blank"
+                      rel="noopener"
+                    >
+                      <img
+                        src="assets/features/html.png"
+                        alt="Print the HTML you already have: the PDF Pressjet renders from this code"
+                        loading="lazy"
+                      />
+                    </a>
+                  </div>
+                </aside>
+              </div>
             </div>
-          </div>
-          <div
-            class="feature-panel"
-            role="tabpanel"
-            id="feature-pagination"
-            aria-labelledby="tab-pagination"
-            tabindex="0"
-          >
-            <div class="feature-intro">
-              <span class="tag">Headers · Footers · Page numbers</span>
-              <h3>Flow across pages on its own</h3>
-              <p>Content continues onto as many pages as it needs. Fixed nodes repeat on every page, and pageNumber prints the page count.</p>
-            </div>
-            <div class="feature-pair">
-              <article class="sourcepanel">
-                <span class="endpoint">POST /v1/generate</span>
-                <pre data-language="typescript" data-source="pagination">import { document, page, pageNumber, text, view } from "pressjet";
+            <div
+              class="feature-panel"
+              role="tabpanel"
+              id="feature-pagination"
+              aria-labelledby="tab-pagination"
+              tabindex="0"
+            >
+              <div class="feature-intro">
+                <span class="tag">Headers · Footers · Page numbers</span>
+                <h3>Flow across pages on its own</h3>
+                <p>
+                  Content continues onto as many pages as it needs. Fixed nodes
+                  repeat on every page, and pageNumber prints the page count.
+                </p>
+              </div>
+              <div class="feature-pair">
+                <article class="sourcepanel">
+                  <span class="endpoint">POST /v1/generate</span>
+                  <pre data-language="typescript" data-source="pagination">
+import { document, page, pageNumber, text, view } from "pressjet";
 
 const stops = [
   "Dallas",
@@ -1045,37 +1073,45 @@ export default document(
     }),
   ),
 );</pre>
-              </article>
-              <aside class="outpanel">
-                <span class="micro">Rendered by Pressjet</span>
-                <div class="feature-proof">
-                  <a href="assets/features/pagination.png" target="_blank" rel="noopener">
-                    <img
-                      src="assets/features/pagination.png"
-                      alt="Flow across pages on its own: the PDF Pressjet renders from this code"
-                      loading="lazy"
-                    />
-                  </a>
-                </div>
-              </aside>
+                </article>
+                <aside class="outpanel">
+                  <span class="micro">Rendered by Pressjet</span>
+                  <div class="feature-proof">
+                    <a
+                      href="assets/features/pagination.png"
+                      target="_blank"
+                      rel="noopener"
+                    >
+                      <img
+                        src="assets/features/pagination.png"
+                        alt="Flow across pages on its own: the PDF Pressjet renders from this code"
+                        loading="lazy"
+                      />
+                    </a>
+                  </div>
+                </aside>
+              </div>
             </div>
-          </div>
-          <div
-            class="feature-panel"
-            role="tabpanel"
-            id="feature-watermark"
-            aria-labelledby="tab-watermark"
-            tabindex="0"
-          >
-            <div class="feature-intro">
-              <span class="tag">Fixed · Rotated · Translucent</span>
-              <h3>Mark drafts and copies</h3>
-              <p>A fixed node with an absolute position, opacity and a transform sits behind the content of every page.</p>
-            </div>
-            <div class="feature-pair">
-              <article class="sourcepanel">
-                <span class="endpoint">POST /v1/generate</span>
-                <pre data-language="typescript" data-source="watermark">import { document, page, text } from "pressjet";
+            <div
+              class="feature-panel"
+              role="tabpanel"
+              id="feature-watermark"
+              aria-labelledby="tab-watermark"
+              tabindex="0"
+            >
+              <div class="feature-intro">
+                <span class="tag">Fixed · Rotated · Translucent</span>
+                <h3>Mark drafts and copies</h3>
+                <p>
+                  A fixed node with an absolute position, opacity and a
+                  transform sits behind the content of every page.
+                </p>
+              </div>
+              <div class="feature-pair">
+                <article class="sourcepanel">
+                  <span class="endpoint">POST /v1/generate</span>
+                  <pre data-language="typescript" data-source="watermark">
+import { document, page, text } from "pressjet";
 
 export default document(
   { title: "Rate confirmation" },
@@ -1124,37 +1160,45 @@ export default document(
     ),
   ),
 );</pre>
-              </article>
-              <aside class="outpanel">
-                <span class="micro">Rendered by Pressjet</span>
-                <div class="feature-proof">
-                  <a href="assets/features/watermark.png" target="_blank" rel="noopener">
-                    <img
-                      src="assets/features/watermark.png"
-                      alt="Mark drafts and copies: the PDF Pressjet renders from this code"
-                      loading="lazy"
-                    />
-                  </a>
-                </div>
-              </aside>
+                </article>
+                <aside class="outpanel">
+                  <span class="micro">Rendered by Pressjet</span>
+                  <div class="feature-proof">
+                    <a
+                      href="assets/features/watermark.png"
+                      target="_blank"
+                      rel="noopener"
+                    >
+                      <img
+                        src="assets/features/watermark.png"
+                        alt="Mark drafts and copies: the PDF Pressjet renders from this code"
+                        loading="lazy"
+                      />
+                    </a>
+                  </div>
+                </aside>
+              </div>
             </div>
-          </div>
-          <div
-            class="feature-panel"
-            role="tabpanel"
-            id="feature-barcodes"
-            aria-labelledby="tab-barcodes"
-            tabindex="0"
-          >
-            <div class="feature-intro">
-              <span class="tag">QR · PDF417 · Data Matrix · Code 128</span>
-              <h3>Draw barcodes as vectors</h3>
-              <p>Symbols are drawn as shapes, not images, so they stay sharp at any print size. Values may hold the page number.</p>
-            </div>
-            <div class="feature-pair">
-              <article class="sourcepanel">
-                <span class="endpoint">POST /v1/generate</span>
-                <pre data-language="typescript" data-source="barcodes">import { barcode, document, page, text, view } from "pressjet";
+            <div
+              class="feature-panel"
+              role="tabpanel"
+              id="feature-barcodes"
+              aria-labelledby="tab-barcodes"
+              tabindex="0"
+            >
+              <div class="feature-intro">
+                <span class="tag">QR · PDF417 · Data Matrix · Code 128</span>
+                <h3>Draw barcodes as vectors</h3>
+                <p>
+                  Symbols are drawn as shapes, not images, so they stay sharp at
+                  any print size. Values may hold the page number.
+                </p>
+              </div>
+              <div class="feature-pair">
+                <article class="sourcepanel">
+                  <span class="endpoint">POST /v1/generate</span>
+                  <pre data-language="typescript" data-source="barcodes">
+import { barcode, document, page, text, view } from "pressjet";
 
 const labelled = (code: ReturnType&lt;typeof barcode&gt;, label: string) =&gt;
   view(
@@ -1220,38 +1264,51 @@ export default document(
     ),
   ),
 );</pre>
-              </article>
-              <aside class="outpanel">
-                <span class="micro">Rendered by Pressjet</span>
-                <div class="feature-proof">
-                  <a href="assets/features/barcodes.png" target="_blank" rel="noopener">
-                    <img
-                      src="assets/features/barcodes.png"
-                      alt="Draw barcodes as vectors: the PDF Pressjet renders from this code"
-                      loading="lazy"
-                    />
-                  </a>
-                </div>
-              </aside>
+                </article>
+                <aside class="outpanel">
+                  <span class="micro">Rendered by Pressjet</span>
+                  <div class="feature-proof">
+                    <a
+                      href="assets/features/barcodes.png"
+                      target="_blank"
+                      rel="noopener"
+                    >
+                      <img
+                        src="assets/features/barcodes.png"
+                        alt="Draw barcodes as vectors: the PDF Pressjet renders from this code"
+                        loading="lazy"
+                      />
+                    </a>
+                  </div>
+                </aside>
+              </div>
             </div>
-          </div>
-          <div
-            class="feature-panel"
-            role="tabpanel"
-            id="feature-verification"
-            aria-labelledby="tab-verification"
-            tabindex="0"
-          >
-            <div class="feature-intro">
-              <span class="tag">Signed · Per page</span>
-              <h3>Prove where a page came from</h3>
-              <p>One property stamps every page&#x27;s margin with a code holding the document id, a digest of its source and the page number, signed with Ed25519. /v1/verify reads a scanned code back.</p>
-              <a href="https://github.com/tonysantana1492/pressjet/blob/main/docs/verification.md">How verification codes work ↗</a>
-            </div>
-            <div class="feature-pair">
-              <article class="sourcepanel">
-                <span class="endpoint">POST /v1/generate</span>
-                <pre data-language="typescript" data-source="verification">import { document, page, text } from "pressjet";
+            <div
+              class="feature-panel"
+              role="tabpanel"
+              id="feature-verification"
+              aria-labelledby="tab-verification"
+              tabindex="0"
+            >
+              <div class="feature-intro">
+                <span class="tag">Signed · Per page</span>
+                <h3>Prove where a page came from</h3>
+                <p>
+                  One property stamps every page&#x27;s margin with a code
+                  holding the document id, a digest of its source and the page
+                  number, signed with Ed25519. /v1/verify reads a scanned code
+                  back.
+                </p>
+                <a
+                  href="https://github.com/tonysantana1492/pressjet/blob/main/docs/verification.md"
+                  >How verification codes work ↗</a
+                >
+              </div>
+              <div class="feature-pair">
+                <article class="sourcepanel">
+                  <span class="endpoint">POST /v1/generate</span>
+                  <pre data-language="typescript" data-source="verification">
+import { document, page, text } from "pressjet";
 
 export default document(
   {
@@ -1285,38 +1342,50 @@ export default document(
     ),
   ),
 );</pre>
-              </article>
-              <aside class="outpanel">
-                <span class="micro">Rendered by Pressjet</span>
-                <div class="feature-proof">
-                  <a href="assets/features/verification.png" target="_blank" rel="noopener">
-                    <img
-                      src="assets/features/verification.png"
-                      alt="Prove where a page came from: the PDF Pressjet renders from this code"
-                      loading="lazy"
-                    />
-                  </a>
-                </div>
-              </aside>
+                </article>
+                <aside class="outpanel">
+                  <span class="micro">Rendered by Pressjet</span>
+                  <div class="feature-proof">
+                    <a
+                      href="assets/features/verification.png"
+                      target="_blank"
+                      rel="noopener"
+                    >
+                      <img
+                        src="assets/features/verification.png"
+                        alt="Prove where a page came from: the PDF Pressjet renders from this code"
+                        loading="lazy"
+                      />
+                    </a>
+                  </div>
+                </aside>
+              </div>
             </div>
-          </div>
-          <div
-            class="feature-panel"
-            role="tabpanel"
-            id="feature-signature"
-            aria-labelledby="tab-signature"
-            tabindex="0"
-          >
-            <div class="feature-intro">
-              <span class="tag">PAdES B-B · RSA · SHA-256</span>
-              <h3>Sign the finished PDF</h3>
-              <p>/v1/sign adds a PAdES signature with your PKCS#12 certificate. An id on the signing line reports where it was placed. This sample is signed with the project&#x27;s self-signed test certificate.</p>
-              <button id="signed" class="textbtn">Download signed sample ↓</button>
-            </div>
-            <div class="feature-pair">
-              <article class="sourcepanel">
-                <span class="endpoint">POST /v1/generate, then /v1/sign</span>
-                <pre data-language="typescript" data-source="signature">import { document, page, text, view } from "pressjet";
+            <div
+              class="feature-panel"
+              role="tabpanel"
+              id="feature-signature"
+              aria-labelledby="tab-signature"
+              tabindex="0"
+            >
+              <div class="feature-intro">
+                <span class="tag">PAdES B-B · RSA · SHA-256</span>
+                <h3>Sign the finished PDF</h3>
+                <p>
+                  /v1/sign adds a PAdES signature with your PKCS#12 certificate.
+                  An id on the signing line reports where it was placed. This
+                  sample is signed with the project&#x27;s self-signed test
+                  certificate.
+                </p>
+                <button id="signed" class="textbtn">
+                  Download signed sample ↓
+                </button>
+              </div>
+              <div class="feature-pair">
+                <article class="sourcepanel">
+                  <span class="endpoint">POST /v1/generate, then /v1/sign</span>
+                  <pre data-language="typescript" data-source="signature">
+import { document, page, text, view } from "pressjet";
 
 export default document(
   { title: "Lease approval" },
@@ -1355,20 +1424,27 @@ export const signer = {
   reason: "Lease approval",
   signingTime: new Date("2026-11-29T15:00:00Z"),
 };</pre>
-              </article>
-              <aside class="outpanel">
-                <span class="micro">Rendered by Pressjet</span>
-                <div class="feature-proof">
-                  <a href="assets/features/signature.png" target="_blank" rel="noopener">
-                    <img
-                      src="assets/features/signature.png"
-                      alt="Sign the finished PDF: the PDF Pressjet renders from this code"
-                      loading="lazy"
-                    />
-                  </a>
-                </div>
-                <p class="micro result-label">Checked by poppler&#x27;s pdfsig</p>
-                <pre class="result-log" data-result="signature">$ pdfsig lease-approval.pdf
+                </article>
+                <aside class="outpanel">
+                  <span class="micro">Rendered by Pressjet</span>
+                  <div class="feature-proof">
+                    <a
+                      href="assets/features/signature.png"
+                      target="_blank"
+                      rel="noopener"
+                    >
+                      <img
+                        src="assets/features/signature.png"
+                        alt="Sign the finished PDF: the PDF Pressjet renders from this code"
+                        loading="lazy"
+                      />
+                    </a>
+                  </div>
+                  <p class="micro result-label">
+                    Checked by poppler&#x27;s pdfsig
+                  </p>
+                  <pre class="result-log" data-result="signature">
+$ pdfsig lease-approval.pdf
 Signature #1:
   - Signature Field Name: Signature1
   - Signer Certificate Common Name: Pressjet Test Signer
@@ -1380,25 +1456,30 @@ Signature #1:
   - Total document signed
   - Signature Validation: Signature is Valid.
   - Certificate Validation: Certificate issuer isn't Trusted.</pre>
-              </aside>
+                </aside>
+              </div>
             </div>
-          </div>
-          <div
-            class="feature-panel"
-            role="tabpanel"
-            id="feature-standards"
-            aria-labelledby="tab-standards"
-            tabindex="0"
-          >
-            <div class="feature-intro">
-              <span class="tag">Archival · Accessible</span>
-              <h3>Meet archival and accessibility standards</h3>
-              <p>Ask for PDF/A-2b, PDF/UA-1 or both. Roles build the tag tree that screen readers follow; fonts, color profile and metadata are embedded.</p>
-            </div>
-            <div class="feature-pair">
-              <article class="sourcepanel">
-                <span class="endpoint">POST /v1/generate</span>
-                <pre data-language="typescript" data-source="standards">import { document, page, text, view } from "pressjet";
+            <div
+              class="feature-panel"
+              role="tabpanel"
+              id="feature-standards"
+              aria-labelledby="tab-standards"
+              tabindex="0"
+            >
+              <div class="feature-intro">
+                <span class="tag">Archival · Accessible</span>
+                <h3>Meet archival and accessibility standards</h3>
+                <p>
+                  Ask for PDF/A-2b, PDF/UA-1 or both. Roles build the tag tree
+                  that screen readers follow; fonts, color profile and metadata
+                  are embedded.
+                </p>
+              </div>
+              <div class="feature-pair">
+                <article class="sourcepanel">
+                  <span class="endpoint">POST /v1/generate</span>
+                  <pre data-language="typescript" data-source="standards">
+import { document, page, text, view } from "pressjet";
 
 const row = (label: string, amount: string) =&gt;
   view(
@@ -1448,41 +1529,52 @@ export default document(
     ),
   ),
 );</pre>
-              </article>
-              <aside class="outpanel">
-                <span class="micro">Rendered by Pressjet</span>
-                <div class="feature-proof">
-                  <a href="assets/features/standards.png" target="_blank" rel="noopener">
-                    <img
-                      src="assets/features/standards.png"
-                      alt="Meet archival and accessibility standards: the PDF Pressjet renders from this code"
-                      loading="lazy"
-                    />
-                  </a>
-                </div>
-                <p class="micro result-label">Validated by veraPDF</p>
-                <pre class="result-log" data-result="standards">$ verapdf --flavour 2b,ua1 annual-statement.pdf
+                </article>
+                <aside class="outpanel">
+                  <span class="micro">Rendered by Pressjet</span>
+                  <div class="feature-proof">
+                    <a
+                      href="assets/features/standards.png"
+                      target="_blank"
+                      rel="noopener"
+                    >
+                      <img
+                        src="assets/features/standards.png"
+                        alt="Meet archival and accessibility standards: the PDF Pressjet renders from this code"
+                        loading="lazy"
+                      />
+                    </a>
+                  </div>
+                  <p class="micro result-label">Validated by veraPDF</p>
+                  <pre class="result-log" data-result="standards">
+$ verapdf --flavour 2b,ua1 annual-statement.pdf
 PASS  PDF/A-2b  annual-statement.pdf
 PASS  PDF/UA-1  annual-statement.pdf</pre>
-              </aside>
+                </aside>
+              </div>
             </div>
-          </div>
-          <div
-            class="feature-panel"
-            role="tabpanel"
-            id="feature-report"
-            aria-labelledby="tab-report"
-            tabindex="0"
-          >
-            <div class="feature-intro">
-              <span class="tag">Check before printing</span>
-              <h3>Catch problems before anyone sees them</h3>
-              <p>/v1/check lays the document out and reports what would look wrong: missing glyphs, broken words, overflowing boxes, stranded headings. Each finding points to its node and says how to fix it.</p>
-            </div>
-            <div class="feature-pair">
-              <article class="sourcepanel">
-                <span class="endpoint">POST /v1/check</span>
-                <pre data-language="typescript" data-source="report">import { document, page, text, view } from "pressjet";
+            <div
+              class="feature-panel"
+              role="tabpanel"
+              id="feature-report"
+              aria-labelledby="tab-report"
+              tabindex="0"
+            >
+              <div class="feature-intro">
+                <span class="tag">Check before printing</span>
+                <h3>Catch problems before anyone sees them</h3>
+                <p>
+                  /v1/check lays the document out and reports what would look
+                  wrong: missing glyphs, broken words, overflowing boxes,
+                  stranded headings. Each finding points to its node and says
+                  how to fix it.
+                </p>
+              </div>
+              <div class="feature-pair">
+                <article class="sourcepanel">
+                  <span class="endpoint">POST /v1/check</span>
+                  <pre data-language="typescript" data-source="report">
+import { document, page, text, view } from "pressjet";
 
 // Two mistakes the report finds before anything is printed.
 export default document(
@@ -1505,10 +1597,11 @@ export default document(
     text({ style: { marginTop: 12 } }, "Temperature: 4 ℃ ✓ 🚚"),
   ),
 );</pre>
-              </article>
-              <aside class="outpanel">
-                <p class="micro">The report, as JSON</p>
-                <pre class="result-log" data-result="report">[
+                </article>
+                <aside class="outpanel">
+                  <p class="micro">The report, as JSON</p>
+                  <pre class="result-log" data-result="report">
+[
   {
     "code": "word_broken",
     "severity": "warning",
@@ -1530,25 +1623,30 @@ export default document(
     "count": 1
   }
 ]</pre>
-              </aside>
+                </aside>
+              </div>
             </div>
-          </div>
-          <div
-            class="feature-panel"
-            role="tabpanel"
-            id="feature-typography"
-            aria-labelledby="tab-typography"
-            tabindex="0"
-          >
-            <div class="feature-intro">
-              <span class="tag">Fonts · Styles · Justify</span>
-              <h3>Set type with care</h3>
-              <p>Archivo, Helvetica, Times and Courier are built in, with real bold and italics; send your own fonts or install them on the server. Underline, letter spacing and justified text.</p>
-            </div>
-            <div class="feature-pair">
-              <article class="sourcepanel">
-                <span class="endpoint">POST /v1/generate</span>
-                <pre data-language="typescript" data-source="typography">import { document, page, text } from "pressjet";
+            <div
+              class="feature-panel"
+              role="tabpanel"
+              id="feature-typography"
+              aria-labelledby="tab-typography"
+              tabindex="0"
+            >
+              <div class="feature-intro">
+                <span class="tag">Fonts · Styles · Justify</span>
+                <h3>Set type with care</h3>
+                <p>
+                  Archivo, Helvetica, Times and Courier are built in, with real
+                  bold and italics; send your own fonts or install them on the
+                  server. Underline, letter spacing and justified text.
+                </p>
+              </div>
+              <div class="feature-pair">
+                <article class="sourcepanel">
+                  <span class="endpoint">POST /v1/generate</span>
+                  <pre data-language="typescript" data-source="typography">
+import { document, page, text } from "pressjet";
 
 export default document(
   { title: "Typography" },
@@ -1594,29 +1692,36 @@ export default document(
     ),
   ),
 );</pre>
-              </article>
-              <aside class="outpanel">
-                <span class="micro">Rendered by Pressjet</span>
-                <div class="feature-proof">
-                  <a href="assets/features/typography.png" target="_blank" rel="noopener">
-                    <img
-                      src="assets/features/typography.png"
-                      alt="Set type with care: the PDF Pressjet renders from this code"
-                      loading="lazy"
-                    />
-                  </a>
-                </div>
-              </aside>
+                </article>
+                <aside class="outpanel">
+                  <span class="micro">Rendered by Pressjet</span>
+                  <div class="feature-proof">
+                    <a
+                      href="assets/features/typography.png"
+                      target="_blank"
+                      rel="noopener"
+                    >
+                      <img
+                        src="assets/features/typography.png"
+                        alt="Set type with care: the PDF Pressjet renders from this code"
+                        loading="lazy"
+                      />
+                    </a>
+                  </div>
+                </aside>
+              </div>
             </div>
-          </div>
           </div>
         </div>
         <p class="method">
-          Also: <code>/v1/merge</code> joins PDFs, <code>/v1/rasterize</code>
-          and <code>/v1/preview</code> turn pages into PNGs,
-          <code>/v1/draw</code> places content at fixed positions, and
-          reusable templates bind JSON records to a layout.
-          <a href="https://github.com/tonysantana1492/pressjet/blob/main/spec/openapi.yaml">Inspect the OpenAPI specification ↗</a>
+          Also: <code>/v1/merge</code> joins PDFs,
+          <code>/v1/rasterize</code> and <code>/v1/preview</code> turn pages
+          into PNGs, <code>/v1/draw</code> places content at fixed positions,
+          and reusable templates bind JSON records to a layout.
+          <a
+            href="https://github.com/tonysantana1492/pressjet/blob/main/spec/openapi.yaml"
+            >Inspect the OpenAPI specification ↗</a
+          >
         </p>
       </section>
       <section class="section" id="playground">
@@ -1705,9 +1810,9 @@ export default document(
             <div id="bars" class="bars"></div>
             <p class="note" id="agentNote"></p>
             <p class="small">
-              Four fixed tasks, five repetitions per condition, no skills of
-              the machine's user. Input includes cache reads. Times cover the
-              full agent session.
+              Four fixed tasks, five repetitions per condition, no skills of the
+              machine's user. Input includes cache reads. Times cover the full
+              agent session.
             </p>
             <a
               class="source"
@@ -1724,7 +1829,7 @@ export default document(
                 <option value="mib">Peak memory</option>
               </select>
             </div>
-            <p class="vbig" id="reading">1,246.3 ms</p>
+            <p class="vbig" id="reading">1,313.0 ms</p>
             <p class="small" id="renderLabel">
               Median wall time · 200 physical pages
             </p>
@@ -1763,8 +1868,8 @@ export default document(
             </p>
             <p class="small workload-note">
               In the HTTP trial, the 200-page batch took
-              <strong>226.6 ms with Pressjet JSON</strong> and
-              <strong>1,064.5 ms with Gotenberg HTML</strong>. Each result is
+              <strong>269.4 ms with Pressjet JSON</strong> and
+              <strong>1,237.0 ms with Gotenberg HTML</strong>. Each result is
               the median of seven measured requests on one logical CPU. Both
               PDFs contained the same invoice data and an embedded logo on every
               page.
@@ -1804,12 +1909,13 @@ export default document(
             <details>
               <summary>Measurement details &amp; raw data</summary>
               <p class="note">
-                Pressjet 0.1.0-beta.1 CLI on Linux x64, pinned to one logical
-                CPU on an Intel Core i7-1265U. Each size had one warm-up and
-                nine measured runs with a fresh CLI process. Wall time includes
-                reading the prepared JSON and writing the PDF. Peak RSS comes
-                from GNU time. The browser run uses WebAssembly. The 200-page
-                HTTP test used a limit of 25,000 layout nodes.
+                On 29 November 2026, the Pressjet CLI built from the current
+                source (version 0.1.0-beta.1) on Linux x64, pinned to one
+                logical CPU on an Intel Core i7-1265U. Each size had one warm-up
+                and nine measured runs with a fresh CLI process. Wall time
+                includes reading the prepared JSON and writing the PDF. Peak RSS
+                comes from GNU time. The browser run uses WebAssembly. The
+                200-page HTTP test used a limit of 25,000 layout nodes.
               </p>
               <button id="raw" class="textbtn">
                 Download CLI observations ↓
@@ -1911,7 +2017,9 @@ export default document(
           <a href="beta.html">Install beta</a>
           <a href="https://github.com/tonysantana1492/pressjet">GitHub ↗</a>
         </nav>
-        <p class="footer-copyright">© 2026 Tony Santana. Pressjet is a project by Tony Santana.</p>
+        <p class="footer-copyright">
+          © 2026 Tony Santana. Pressjet is a project by Tony Santana.
+        </p>
       </div>
     </footer>
     <article id="printout" hidden></article>

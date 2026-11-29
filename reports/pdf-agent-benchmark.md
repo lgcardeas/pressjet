@@ -32,12 +32,12 @@ On 28 November, Claude Code used 27.8% more input with Pressjet, and Codex's 26.
 compared against a default that read a ReportLab skill installed on the benchmark machine. The
 session transcripts showed where the tokens went:
 
-- The skill, about 3,800 tokens, was read again on every turn of the session.
+- The skill added about 3,600 tokens to Claude Code's context, read again on every later turn.
 - Agents checked the PDF with pdftotext or page images, a turn or more each time.
 - Every Codex session first called `python`, which the host does not have.
 - No property gave a header that starts on page 2, so agents guessed and searched the guide.
 
-The changes: a skill of about 1,000 tokens that points to `pressjet guide <topic>`; one command,
+The changes: a skill that adds about 1,650 tokens and points to `pressjet guide <topic>`; one command,
 `pressjet render build.py -o out.pdf`, that runs the script, renders and lists each page's first
 and last line; a `table` node; and `hideOnFirstPage`. A study with the first two changes alone
 measured 17.0% less input and 29.4% less output for Claude Code.

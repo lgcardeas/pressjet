@@ -16,7 +16,7 @@ from matplotlib.colors import LogNorm, Normalize
 NAMES = {
     "pressjet": "Pressjet JSON", "pressjet-html": "Pressjet HTML", "gotenberg": "Gotenberg", "browserless": "Browserless",
     "pressjet-html-reference": "Pressjet HTML (reference)",
-    "weasyprint": "WeasyPrint", "react-pdf": "react-pdf",
+    "weasyprint": "WeasyPrint", "react-pdf": "react-pdf", "dompdf": "dompdf",
 }
 
 

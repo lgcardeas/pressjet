@@ -61,5 +61,5 @@ for path, page in pages.items():
         assert target.is_relative_to(site) and target.is_file(), f"{path}: {link}"
         if url.fragment and target in pages:
             assert unquote(url.fragment) in pages[target].ids, f"{path}: {link}"
-assert (site / "assets/native-html-rows-summary.csv").read_bytes() == Path("bench/results/native-html-rows-summary.csv").read_bytes()
+assert (site / "assets/service-benchmark-summary.csv").read_bytes() == Path("bench/results/competitors-2026-11-29-summary.csv").read_bytes()
 print(f"Checked links and metadata for {len(pages)} pages, the sitemap and benchmark CSV.")

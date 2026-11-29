@@ -13,7 +13,7 @@ import time
 from contextlib import nullcontext
 from pathlib import Path
 
-from bench import gotenberg_html, multipart, request_for
+from bench import charge, gotenberg_html, multipart, request_for, unique_title
 from cgroup_metrics import Sample, container_group
 
 # The adapters and servers run on the same private Docker bridge.
@@ -23,6 +23,7 @@ SERVICES = {
     "browserless": ("pj-bench-browserless", 3000),
     "weasyprint": ("pj-bench-weasy", 8080),
     "react-pdf": ("pj-bench-react", 8080),
+    "dompdf": ("pj-bench-dompdf", 8080),
 }
 CSS_FOOTER = """<style>@page { @bottom-left {
   content: "Page " counter(page) " of " counter(pages);
@@ -30,8 +31,38 @@ CSS_FOOTER = """<style>@page { @bottom-left {
 } }</style>"""
 
 
+def dompdf_html(rows):
+    """The invoice as an HTML table: dompdf implements CSS 2.1, without flexbox."""
+    body = "".join(
+        f"<tr><td class=d>{label}</td><td class=q>1</td><td class=a>{amount}</td></tr>"
+        for label, amount in (charge(index) for index in range(rows))
+    )
+    total = sum(100 + index * 1.25 for index in range(rows))
+    return f"""<!doctype html><html><head><meta charset="utf-8"><title>{unique_title()}</title><style>
+@page {{ size: letter; margin: 32pt 32pt 48pt; }}
+body {{ font: 9pt Helvetica, Arial, sans-serif; margin: 0; color: #111; }}
+.top {{ background: #242424; color: #fff; padding: 12pt; margin-bottom: 12pt; }}
+.top b {{ float: right; font-size: 16pt; letter-spacing: 2pt; }}
+table {{ width: 100%; border-collapse: collapse; }}
+td, th {{ border-bottom: 0.5pt solid #e5e7eb; padding: 6pt 0; font-weight: normal; }}
+th {{ font-size: 7pt; border: 0; text-align: left; }}
+tr {{ page-break-inside: avoid; }}
+.d {{ padding-right: 24pt; }} .q {{ width: 40pt; text-align: center; }}
+.a {{ width: 80pt; text-align: right; font-family: Courier, monospace; }}
+.total {{ text-align: right; font-size: 12pt; font-weight: 700; margin-top: 12pt; page-break-inside: avoid; }}
+</style></head><body>
+<div class=top><b>INVOICE</b><div style="font-size:11pt">Example Freight Co.<br>100 Example Road, Springfield</div></div>
+<table><thead><tr><th class=d>DESCRIPTION</th><th class=q>QTY</th><th class=a>AMOUNT</th></tr></thead><tbody>
+{body}
+</tbody></table>
+<div class=total>Amount due (USD) ${total:,.2f}</div>
+</body></html>"""
+
+
 def render(engine, host, port, rows, resource_sample=None, html_source=None):
-    if engine in ("weasyprint", "gotenberg", "browserless", "pressjet-html", "pressjet-html-reference"):
+    if engine == "dompdf":
+        path, body, headers = "/render", dompdf_html(rows).encode(), {"Content-Type": "text/html; charset=utf-8"}
+    elif engine in ("weasyprint", "gotenberg", "browserless", "pressjet-html", "pressjet-html-reference"):
         html = html_source or gotenberg_html(rows).replace("</head>", CSS_FOOTER + "</head>")
         if engine in ("pressjet-html", "pressjet-html-reference"):
             path = "/v1/html"
@@ -89,7 +120,7 @@ def main():
     parser.add_argument("--samples", type=int, default=7)
     parser.add_argument("--save-examples", type=Path)
     parser.add_argument("--resource-csv", type=Path, help="Record per-request Linux cgroup v2 metrics")
-    parser.add_argument("--both-inputs", action="store_true", help="Also measure the public HTML endpoint and its isolated worker")
+    parser.add_argument("--both-inputs", action="store_true", help="Also measure the public HTML endpoint, /v1/html")
     parser.add_argument("--html-reference", action="store_true", help="Include a second HTML deployment with native row layout disabled")
     args = parser.parse_args()
     if args.html_reference and not args.both_inputs:
@@ -103,7 +134,8 @@ def main():
     records = []
     services = dict(SERVICES)
     if args.both_inputs:
-        services["pressjet-html"] = ("pj-bench-html-api", 8080)
+        # /v1/html compiles HTML in the API itself; the isolated worker serves only engine: "reference".
+        services["pressjet-html"] = ("pj-bench-native", 8080)
     if args.html_reference:
         services["pressjet-html-reference"] = ("pj-bench-html-reference-api", 8080)
     for name, (container, port) in services.items():
@@ -123,8 +155,6 @@ def main():
         hosts[name] = (host, port)
         if args.resource_csv:
             groups[name] = [container_group(container)]
-            if name == "pressjet-html":
-                groups[name].append(container_group("pj-bench-html-worker"))
             if name == "pressjet-html-reference":
                 groups[name].append(container_group("pj-bench-html-reference-worker"))
     for rows in args.rows:

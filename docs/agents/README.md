@@ -17,7 +17,7 @@ three starter layouts. [Workflow, prompt and limits](templates.md)
    report. `pressjet check doc.json` prints the report only. `--png page --scale 0.6 --pages 1,3`
    writes chosen pages as images when the agent needs to look.
 2. **The guide.** `pressjet guide` prints the format, the rules that prevent most mistakes and the
-   meaning of each diagnostic, in about 1,200 words. It is
+   meaning of each diagnostic, in about 1,900 words. It is
    [crates/pressjet-server/src/guide.md](../../crates/pressjet-server/src/guide.md).
 3. **The Agent Skill.** [skills/pressjet-pdf](../../skills/README.md) carries a short version of
    the guide as a `SKILL.md`, so Claude Code, Codex and other agents that read skills pick it up
@@ -35,8 +35,8 @@ edit the node the pointer names, render again
   out.pdf: 4 pages, no layout problems
 ```
 
-The report is the reason this is cheaper than writing a program. A page preview costs a model
-about 1,200 to 2,800 input tokens; a diagnostic costs about 40 and names the node to change. What
+The report is the reason this is cheaper than writing a program. A diagnostic is one line of text
+that names the node to change, where a page preview is an image the model has to read. What
 each code means, exactly, is in [layout-report.md](../layout-report.md).
 
 ## Over HTTP

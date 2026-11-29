@@ -1,7 +1,8 @@
 # Invoice batch HTTP benchmark
 
-The November 28, 2026 run printed a batch of synthetic North Quay Supply invoices.
-Pressjet 0.1.0-beta.1 received native JSON and Gotenberg 9.10.3 received equivalent HTML and
+The November 29, 2026 run printed a batch of synthetic North Quay Supply invoices. Pressjet,
+built from this source (version 0.1.0-beta.1), received native JSON and Gotenberg 9.10.3 received
+equivalent HTML and
 the same monochrome PNG logo. Each page uses the playground invoice layout and has a unique
 invoice number, billing data, a purchase order, 6–8 line items and calculated totals. Poppler
 checked page numbering, all line items and amounts, matching extracted words and an embedded
@@ -12,6 +13,11 @@ with an Intel Core i7-1265U. One client sent requests serially, alternating the 
 warm-up per engine. The published results are the medians of seven measured requests. curl's
 `time_total` covers the complete HTTP request and PDF download. Pressjet's result cache was disabled.
 The Pressjet API used a 25,000-node layout budget for the batch. The CLI and WebAssembly timings measure different execution paths.
+
+| Pages | Pressjet JSON | Gotenberg HTML |
+| ---: | ---: | ---: |
+| 20 | 24.4 ms | 332.1 ms |
+| 200 | 269.4 ms | 1,237.0 ms |
 
 [Measured requests](../../web/assets/invoice-batch-http.json) · [CLI measurements](../../web/assets/invoice-batch-metrics.json)
 
@@ -24,12 +30,13 @@ Run from the repository root on Linux with Docker, Node.js 22+, pnpm, Python 3, 
 BENCH_CPU=2
 work=$(mktemp -d)
 (cd sdks/typescript && pnpm install --frozen-lockfile && pnpm build)
+docker build -t pressjet:comparison .
 export PRESSJET_COMPARE_KEY="$(openssl rand -hex 32)"
 docker run -d --name pressjet-report-native --cpuset-cpus "$BENCH_CPU" --cpus 1 \
   --memory 1g --memory-swap 1g -p 127.0.0.1:18982:8080 \
   -e PRESSJET_API_KEY="$PRESSJET_COMPARE_KEY" -e PRESSJET_CACHE_BYTES=0 -e PRESSJET_WORKERS=1 \
   -e PRESSJET_MAX_NODES=25000 \
-  ghcr.io/tonysantana1492/pressjet:0.1.0-beta.1
+  pressjet:comparison
 docker run -d --name pressjet-report-gotenberg --cpuset-cpus "$BENCH_CPU" --cpus 1 \
   --memory 1g --memory-swap 1g -p 127.0.0.1:18983:3000 \
   gotenberg/gotenberg:9.10.3@sha256:a7726e0f52a4344656031393f0f61fdf35cd28aaf697c7ac3aea9519d72d726e
@@ -46,6 +53,6 @@ docker rm pressjet-report-native pressjet-report-gotenberg
 ```
 
 To reproduce the CLI chart and generate the two PDF downloads, run
-`taskset -c "$BENCH_CPU" node tools/site/measure-invoice-batch.mjs /path/to/pressjet "$work"` with the beta
-Linux binary. The driver records wall time and peak RSS from GNU time after one warm-up and nine
+`taskset -c "$BENCH_CPU" node tools/site/measure-invoice-batch.mjs /path/to/pressjet "$work"` with the
+static binary from `scripts/build-binary.sh`. The driver records wall time and peak RSS from GNU time after one warm-up and nine
 measured runs per size.

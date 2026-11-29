@@ -1,0 +1,9 @@
+{
+  "date": "2026-11-29",
+  "host": "Linux x86-64, Intel Core i7-1265U",
+  "binary": "target/static/release/pressjet built from feat/agent-token-efficiency",
+  "startup_ms_to_health": [6.2, 6.2, 6.3, 6.4, 6.4, 6.7, 6.8],
+  "startup_method": "Wall time from starting `pressjet serve` to the first 200 from GET /health, polled every millisecond; seven runs.",
+  "idle_container_mib": 2.8,
+  "idle_method": "cgroup v2 memory.current of a pressjet:comparison container with one worker, 10 s after start, before any request (1 CPU, 1 GiB)."
+}

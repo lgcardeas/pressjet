@@ -1,6 +1,6 @@
 # Invoice rendering comparison
 
-Gotenberg, Browserless, WeasyPrint and react-pdf are named here only to measure them; the names
+Gotenberg, Browserless, dompdf, WeasyPrint and react-pdf are named here only to measure them; the names
 belong to their owners, and Pressjet is not affiliated with or endorsed by them.
 
 ## Compare forced page breaks in generated HTML
@@ -26,48 +26,56 @@ python3 bench/html-pagination.py --pressjet target/release/pressjet \
   --seed 48127 --cases 24 --output /tmp/pressjet-page-breaks --check
 ```
 
-## Measure the Rust HTML row engine
+## Results on November 29, 2026
 
-Run both HTML configurations side by side from the same image. Each has its own private socket, API process and isolated worker. The compatibility deployment sets `PRESSJET_HTML_NATIVE_ROWS=0`. Both receive exactly the same input bytes, including the title, on each round. The driver checks every item, amount and total with Poppler, records page numbers and compares the two Pressjet HTML PDFs byte for byte. It also measures native JSON, Gotenberg, Browserless, WeasyPrint and react-pdf.
+Seven paths rendered the same invoice at 1, 100 and 500 line items: Pressjet from native JSON
+(`/v1/generate`) and from HTML (`/v1/html`, compiled inside the API), Gotenberg 9.10.3,
+Browserless Chromium 2.64.4, dompdf 3.1.6, react-pdf 4.9.2 and WeasyPrint 70.0. Medians of 21
+measured requests:
 
-Run these commands from the repository root on Linux with cgroup v2, Docker Compose 2.24.4+, Python 3.10+ and Poppler.
+| Renderer | 1 item · 1 page | 100 items · 4 pages | 500 items · 17 pages | CPU at 500 | Peak RAM at 500 | PDF at 500 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Pressjet JSON | 2.00 ms | 7.77 ms | 31.95 ms | 31.47 ms | 28.41 MiB | 63.3 KiB |
+| Pressjet HTML | 2.51 ms | 13.46 ms | 57.31 ms | 55.72 ms | 28.04 MiB | 70.7 KiB |
+| Gotenberg 9.10.3 | 268.91 ms | 280.43 ms | 353.12 ms | 350.38 ms | 552.58 MiB | 53.1 KiB |
+| Browserless Chromium 2.64.4 | 435.63 ms | 447.21 ms | 604.96 ms | 597.01 ms | 772.90 MiB | 375.2 KiB |
+| dompdf 3.1.6 | 8.78 ms | 92.05 ms | 746.82 ms | 745.08 ms | 93.00 MiB | 32.9 KiB |
+| react-pdf 4.9.2 | 12.92 ms | 242.97 ms | 1,715.53 ms | 1,701.44 ms | 179.58 MiB | 48.7 KiB |
+| WeasyPrint 70.0 | 223.13 ms | 548.40 ms | 1,971.43 ms | 1,953.28 ms | 105.47 MiB | 50.7 KiB |
+
+Every PDF passed the invoice checks (every item, amount, total and page footer, with Poppler).
+All paths used 1, 4 and 17 pages, except dompdf, which laid the 500-item invoice out on 18 pages.
+
+- **Inputs.** Gotenberg, Browserless, WeasyPrint and Pressjet HTML received the same HTML and
+  print CSS. dompdf implements CSS 2.1 without flexbox, so it received the same invoice as an HTML
+  table (`dompdf_html` in [compare.py](../compare.py)), and its [adapter](dompdf_server.php) wrote
+  the page footer with dompdf's `page_text`, since dompdf has no `@page` margin boxes. Pressjet JSON
+  received the equivalent document tree; the react-pdf adapter built React components from the
+  same tree.
+- **Run.** One client sent requests one at a time. Each size had one warm-up per path and 21
+  measured rounds in rotating order. All services were pinned to the same logical CPU of an Intel
+  Core i7-1265U, each with 1 GiB and no result cache. Pressjet JSON and HTML used the same
+  container, with one worker.
+- **Not measured here:** the optional WeasyPrint reference service of Pressjet
+  (`engine: "reference"`), concurrent clients, cold starts, image-heavy documents.
+
+![HTTP time, CPU time, CPU use and peak RAM for seven paths at three invoice sizes](../results/competitors-2026-11-29.png)
+
+[Every request](../results/competitors-2026-11-29.csv) ·
+[Medians and p95](../results/competitors-2026-11-29-summary.csv) ·
+[Driver output](../results/competitors-2026-11-29.jsonl)
+
+### Reproduce
+
+Linux with cgroup v2, Docker Compose 2.24.4 or newer, Python 3.10+ and Poppler, from the
+repository root. `BENCH_CPU` is the logical CPU every service is pinned to.
 
 ```bash
-export PRESSJET_API_KEY=pj_sk_local_benchmark_fixture_only
-export PRESSJET_HTML_NATIVE_ROWS=1
-compose=(docker compose -f bench/competitors/compose.yaml -f bench/competitors/both-inputs.yaml --profile html-reference)
-"${compose[@]}" up -d --build
-python3 bench/compare.py --both-inputs --html-reference --rows 1 100 500 --samples 21 --resource-csv samples.csv
-"${compose[@]}" down -v
-python3 -m venv /tmp/pressjet-bench-plot
-/tmp/pressjet-bench-plot/bin/pip install matplotlib==3.10.8
-/tmp/pressjet-bench-plot/bin/python bench/plot_resources.py samples.csv --summary summary.csv --chart resources.png
-```
-
-The November 28 row-layout run used one logical CPU on an Intel Core i7-1265U and 1 GiB per deployment. The HTML API and worker split that allowance equally. Each size had one warm-up and 21 measured rounds in rotating order, with one client and result caching disabled. The summary reports the median and empirical p95 (the 20th sorted observation of 21). CPU and sampled peak RAM cover both containers for each HTML configuration. Each request used a fresh print child. The throughput and tail latency of concurrent clients require a separate workload.
-
-At 500 rows, the measured median was 236.93 ms with native rows, versus 2,022.92 ms with the compatibility renderer. The exploratory target of 183 ms remains open. These invoices use Flexbox rows and printed page counters. The one-row invoice uses the compatibility layout even when native rows are enabled. HTML tables, branded fonts and PDF/UA use the general print path. The deployment suite also exercises the Anvil and Sparksuite invoices and validates the tagged invoice with veraPDF.
-
-[Measurements](../results/native-html-rows.csv) · [Medians and p95](../results/native-html-rows-summary.csv) · [Chart](../results/native-html-rows.png)
-
-## Compare native JSON and public HTML with the other renderers
-
-The November 28 run includes the public Pressjet endpoints `/v1/generate` and `/v1/html`, Gotenberg 9.10.3, Browserless Chromium 2.64.4, WeasyPrint 70.0 and react-pdf 4.9.2. The two Pressjet API containers used the same release binary built from commit `27b9343`. The JSON paths use the same tree generator (the react-pdf adapter builds React components). All four HTML paths use the same HTML and print CSS generator. Every request has a fresh title and the same item descriptions, amounts and total for its size.
-
-One warm client sent requests sequentially. Each invoice size had one warm-up per path and seven measured rounds in rotating order. All renderers were pinned to the same logical CPU on an Intel Core i7-1265U. Each path had a 1 GiB memory budget. The HTML API and its isolated worker split that budget equally, ran on the same CPU and had no result caching. Their CPU counters and memory readings were added at each sample. The native API ran alone with caching disabled. Peak RAM includes the idle services and charged file cache. The 5 ms sampling interval can miss short peaks.
-
-[Individual request measurements](../results/both-inputs.csv) · [Medians by size and renderer](../results/both-inputs-summary.csv) · [Chart](../results/both-inputs.png)
-
-### Reproduce the six-way run
-
-Use Linux with cgroup v2, Docker Compose 2.24.4 or newer, Python 3.10+ and Poppler. Run from the repository root. Set `BENCH_CPU` to an available logical CPU (default `0`). To reproduce the earlier HTML layout with the current checkout, set `PRESSJET_HTML_NATIVE_ROWS=0` before starting Compose.
-
-```bash
-export PRESSJET_API_KEY=pj_sk_local_benchmark_fixture_only
+export PRESSJET_API_KEY=pj_sk_local_benchmark_fixture_only BENCH_CPU=2
 compose=(docker compose -f bench/competitors/compose.yaml -f bench/competitors/both-inputs.yaml)
-"${compose[@]}" up --build -d
-python3 bench/compare.py --both-inputs --rows 1 100 500 --samples 7 --resource-csv samples.csv
-"${compose[@]}" down -v
+"${compose[@]}" up -d --build pressjet gotenberg browserless weasyprint react-pdf dompdf
+python3 bench/compare.py --both-inputs --rows 1 100 500 --samples 21 --resource-csv samples.csv > latency.jsonl
+"${compose[@]}" down
 python3 -m venv /tmp/pressjet-bench-plot
 /tmp/pressjet-bench-plot/bin/pip install matplotlib==3.10.8
 /tmp/pressjet-bench-plot/bin/python bench/plot_resources.py samples.csv --summary summary.csv --chart resources.png
@@ -75,7 +83,7 @@ python3 -m venv /tmp/pressjet-bench-plot
 
 ## Results on November 27, 2026
 
-Pressjet had the lowest median HTTP latency at all three sizes. Its lead over the nearest alternative was 2.7× for a one-row invoice (react-pdf) and 8.0× for a 500-row invoice (Gotenberg). At 500 rows, react-pdf produced the smallest file.
+An earlier binary and five renderers, kept for reference. Pressjet had the lowest median HTTP latency at all three sizes. Its lead over the nearest alternative was 2.7× for a one-row invoice (react-pdf) and 8.0× for a 500-row invoice (Gotenberg). At 500 rows, react-pdf produced the smallest file.
 
 | Renderer | 1 row · 1 page | 100 rows · 4 pages | 500 rows · 17 pages | PDF at 500 rows |
 | --- | ---: | ---: | ---: | ---: |
@@ -91,7 +99,7 @@ This is evidence for choosing Pressjet for structured, text-heavy invoices. The 
 
 **Environment.** Linux x86-64 on an Intel Core i7-1265U, Docker Engine 29.1.3, Compose 2.40.3 and Poppler 26.01. Gotenberg used Chromium 156.0.8078.108. The react-pdf adapter ran on Node 22.23.5 with React 19.3.1 and WeasyPrint on Python 3.13.18. The Pressjet static release binary came from [CI run 46105440750](https://github.com/tonysantana1492/pressjet/actions/runs/46105440750), whose source tree matches merge commit `4c037c0`. Binary SHA-256: `267e5beca639fdad01a50f567da37a7d6c0bd9bef383e83406b46e560cb49028`.
 
-## CPU, RAM and latency in the instrumented run
+## How CPU, RAM and latency are measured
 
 A second pass measured latency and resource use together, with the same binary, container limits, invoice inputs, warm-up and seven measured requests per cell. The [per-request CSV](../results/invoice-resources-2026-11-27.csv) includes 105 samples. The [summary CSV](../results/invoice-resource-summary.csv) includes medians, the highest observed memory sample and PDF size. This pass has its own latency values because it was a separate run.
 
@@ -110,10 +118,11 @@ A second pass measured latency and resource use together, with the same binary, 
 | Browserless | Self-hosted or hosted browser service. Its PDF endpoint accepts inline HTML or a URL and exposes browser print options. | [PDF API](https://docs.browserless.io/rest-apis/pdf-api) · [14.0k GitHub stars](https://github.com/browserless/browserless) |
 | react-pdf | The closest programming-model comparison. React components describe a PDF in terms of documents, pages, text and flexbox views. | [Documentation](https://react-pdf.org/) · [16.9k GitHub stars](https://github.com/diegomura/react-pdf) |
 | WeasyPrint | An open-source HTML and CSS print engine for invoices, reports and books. Applications can embed it in Python. | [Project](https://weasyprint.org/) · [9.8k GitHub stars](https://github.com/Kozea/WeasyPrint) |
+| dompdf | A PHP library that converts HTML and CSS 2.1 to PDF inside the application. | [Project](https://github.com/dompdf/dompdf) · [11.2k GitHub stars](https://github.com/dompdf/dompdf) |
 
-Rounded star counts were observed on 2026-11-27 and indicate developer visibility. Two commercial alternatives are relevant when customers want a managed API. DocRaptor offers Prince-based pagination and accessibility features. PDFShift converts HTML or URLs through a hosted endpoint. Measuring either would require a separate end-to-end cloud comparison that accounts for region, network and service plan. [DocRaptor](https://docraptor.com/) · [PDFShift](https://pdfshift.io/)
+Rounded star counts were read from the GitHub API on 2026-11-29 and indicate developer visibility. Two commercial alternatives are relevant when customers want a managed API. DocRaptor offers Prince-based pagination and accessibility features. PDFShift converts HTML or URLs through a hosted endpoint. Measuring either would require a separate end-to-end cloud comparison that accounts for region, network and service plan. [DocRaptor](https://docraptor.com/) · [PDFShift](https://pdfshift.io/)
 
-## Method
+## Method of the November 27 run
 
 A single client sent one request at a time on a private Docker bridge. Each persistent container had a quota of **1 CPU and 1 GiB RAM** with swap disabled beyond that limit. Pressjet had one worker and a disabled result cache. Gotenberg and Browserless used their packaged HTTP APIs. WeasyPrint and react-pdf used the small benchmark-only HTTP adapters in this directory; their times include adaptation and rendering. Each invoice had a unique title.
 
@@ -121,7 +130,7 @@ Each renderer received the same charge descriptions, amounts, totals and page-nu
 
 For each size, the driver discarded one warm-up per renderer, then rotated the order between rounds. It timed seven requests per renderer from opening a fresh HTTP connection through reading the entire PDF. Fixture construction, container startup and validation were outside the timer. The driver ran Poppler on every response, checked every item number and amount in order, checked the total, counted pages and recorded whether each page carried the correct footer. It stops on a failed render or incorrect invoice data.
 
-## Reproduce on Linux
+## Reproduce the November 27 run
 
 Use native Linux Docker Engine with Compose, Python 3.10+ with venv/pip and Poppler's `pdftotext` on the host. The resource collector needs read access to the containers' cgroup v2 `cpu.stat` and `memory.current` under `/sys/fs/cgroup`. The driver connects to the private bridge addresses. No host ports are published. From the repository root:
 
@@ -148,4 +157,4 @@ python3 -m venv /tmp/pressjet-plot-env
 
 To reproduce the published graphic from its exact inputs, replace the first argument to `plot_resources.py` with `bench/results/invoice-resources-2026-11-27.csv`.
 
-Set `PRESSJET_BINARY` to an absolute path to use an existing static release binary. Image digests, npm dependencies and Python package versions are pinned in this directory. Debian system packages are resolved when building the WeasyPrint adapter. For the original page-count and concurrent-client tests against Gotenberg 8, see the [original benchmark](../bench.py).
+Set `PRESSJET_BINARY` to an absolute path to use an existing static release binary. Image digests, npm dependencies and Python package versions are pinned in this directory. Debian system packages are resolved when building the WeasyPrint adapter. The page-count and concurrent-client tests use [bench.py](../bench.py); their 29 November results are in [page-scaling-2026-11-29.jsonl](../results/page-scaling-2026-11-29.jsonl).

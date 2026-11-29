@@ -42,6 +42,12 @@ services:
     build:
       context: .
       dockerfile: ReactPdf.Dockerfile
+  dompdf:
+    <<: *limits
+    container_name: pj-bench-dompdf
+    build:
+      context: .
+      dockerfile: Dompdf.Dockerfile
 
 networks:
   invoice:

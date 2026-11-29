@@ -12,7 +12,7 @@ const [examples, invoiceBenchmark, invoice, footprint, csv] = await Promise.all(
     readAsset("invoice-batch-metrics.json"),
     readAsset("invoices.json"),
     readAsset("image-sizes.json"),
-    readAsset("native-html-rows-summary.csv", "text"),
+    readAsset("service-benchmark-summary.csv", "text"),
   ],
 );
 const metrics = invoiceBenchmark.measurements;
@@ -415,6 +415,7 @@ const engineNames = {
   browserless: "Browserless",
   weasyprint: "WeasyPrint",
   "react-pdf": "react-pdf",
+  dompdf: "dompdf",
 };
 const measures = {
   median_latency_ms: ["Median HTTP time", "ms", "time"],
@@ -436,16 +437,25 @@ function barRow(label, value, maximum, formatted, classes) {
   row.append(make("span", label), track, make("b", formatted));
   return row;
 }
-const peers = ["gotenberg", "browserless", "react-pdf", "weasyprint"];
+const peers = ["gotenberg", "browserless", "dompdf", "react-pdf", "weasyprint"];
 function comparisonNote(value, other) {
   const percent = (100 * (value - other)) / other;
   const rounded = pretty(Math.abs(percent), 1);
   if (Math.abs(percent) < 0.05) return "Even (to 0.1%)";
   return rounded + "% " + (percent < 0 ? "lower" : "higher");
 }
-function compareRow(id, value, maximum, unit, focus, baseline, places) {
+function compareRow(
+  id,
+  value,
+  maximum,
+  unit,
+  focus,
+  baseline,
+  places,
+  name = engineNames[id],
+) {
   const row = barRow(
-    engineNames[id],
+    name,
     value,
     maximum,
     pretty(value, places) + " " + unit,
@@ -487,10 +497,10 @@ function serviceChart() {
     " printed " +
     (pages === 1 ? "page" : "pages");
   $("#formatNote").textContent =
-    "Gotenberg, Browserless and WeasyPrint render HTML. The react-pdf adapter builds React components. " +
+    "Gotenberg, Browserless and WeasyPrint render the invoice HTML, dompdf the same invoice as an HTML table, and the react-pdf adapter builds React components. " +
     (id === "pressjet"
       ? "Pressjet renders the equivalent native JSON tree."
-      : "Pressjet renders HTML with its isolated worker.");
+      : "Pressjet compiles the same HTML in its API.");
   $("#chartTitle").textContent = measures[k][0];
   $("#vsLegend").textContent =
     "Percentages show how much lower or higher " +
@@ -531,35 +541,38 @@ $("#share").addEventListener("click", async () => {
 });
 function imageChart() {
   const k = $("#sizeMode").value,
-    id = $("#imageInput").value;
+    id = "pressjet";
   const entries = [id, ...peers]
-    .map((engine) => [
-      engine,
-      (engine === "pressjet-html"
-        ? footprint.pressjet[k] + footprint.worker[k]
-        : footprint[engine][k]) / 1048576,
-    ])
+    .map((engine) => [engine, footprint[engine][k] / 1048576])
     .sort((a, b) => a[1] - b[1]);
   const a = entries.find((r) => r[0] === id)[1];
   $("#imageCompareKey").textContent =
-    engineNames[id] + " image size relative to each competitor";
+    "Pressjet image (JSON and HTML) relative to each competitor";
   $("#imagechart").replaceChildren(
     ...entries.map(([engine, v]) =>
-      compareRow(engine, v, entries.at(-1)[1], "MiB", id, a, 1),
+      compareRow(
+        engine,
+        v,
+        entries.at(-1)[1],
+        "MiB",
+        id,
+        a,
+        1,
+        engine === id ? "Pressjet" : engineNames[engine],
+      ),
     ),
   );
 }
 $("#sizeMode").onchange = imageChart;
-$("#imageInput").onchange = imageChart;
 imageChart();
 $("#imagesRaw").onclick = () =>
   saveJSON(
     {
-      date: "2026-11-28",
+      date: "2026-11-29",
       platform: "linux/amd64",
       units: "bytes",
       method:
-        "Docker Engine GET /images/{name}/json?manifests=1. Select the available linux/amd64 image manifest. Content = Size.Content. Unpacked = ImageData.Size.Unpacked. HTML pair sums API and worker.",
+        "Docker Engine GET /images/{name}/json?manifests=1. Select the available linux/amd64 image manifest. Content = Size.Content. Unpacked = ImageData.Size.Unpacked. The Pressjet image serves both JSON and HTML.",
       images: footprint,
     },
     "container-image-sizes.json",
@@ -574,7 +587,7 @@ function showFormat(f) {
   $("#htmlTab").setAttribute("aria-pressed", String(html));
   $("#endpoint").textContent = "POST " + a.path;
   $("#fmtDesc").textContent = html
-    ? "Populated markup and print CSS for the isolated HTML worker."
+    ? "Populated markup and print CSS, compiled by the Pressjet API."
     : "The invoice uses native text and views for the line-item table, billing details and totals.";
   updateCode(
     $("#sourcecode"),
@@ -679,7 +692,8 @@ $("#run-size").onclick = () => {
       const selected = tab === chosen;
       tab.setAttribute("aria-selected", String(selected));
       tab.tabIndex = selected ? 0 : -1;
-      document.getElementById(tab.getAttribute("aria-controls")).hidden = !selected;
+      document.getElementById(tab.getAttribute("aria-controls")).hidden =
+        !selected;
     }
     if (focus) chosen.focus();
     chosen.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -688,9 +702,17 @@ $("#run-size").onclick = () => {
     tab.addEventListener("click", () => select(tab, false));
     tab.addEventListener("keydown", (event) => {
       const index = tabs.indexOf(tab);
-      const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
+      const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[
+        event.key
+      ];
       const target =
-        event.key === "Home" ? tabs[0] : event.key === "End" ? tabs.at(-1) : step ? tabs[(index + step + tabs.length) % tabs.length] : null;
+        event.key === "Home"
+          ? tabs[0]
+          : event.key === "End"
+            ? tabs.at(-1)
+            : step
+              ? tabs[(index + step + tabs.length) % tabs.length]
+              : null;
       if (!target) return;
       event.preventDefault();
       select(target, true);

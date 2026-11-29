@@ -34,7 +34,7 @@ trial and error. The parts that reduce those are:
 | # | Decision | Why |
 | --- | --- | --- |
 | D1 | The agent channel is the command line plus an Agent Skill; MCP comes second. | Skills run where the demand is (the agent's sandbox). PDF-generation MCP servers show almost no use. |
-| D2 | The report is data first, pixels second. | A page preview costs about 1,200 to 2,800 input tokens; a diagnostic costs about 40. Previews stay available at a chosen scale and page set. |
+| D2 | The report is data first, pixels second. | A diagnostic is one line of text naming the node to change; a page preview is an image. Previews stay available at a chosen scale and page set. |
 | D3 | The report format is specified apart from the engine ([spec/check.schema.json](../../spec/check.schema.json)). | It is the part other renderers could implement; see "Open specification" below. |
 | D4 | `check` answers 200 with a report for a document that cannot be rendered. | The refusal is the report. Only a malformed request (not JSON, wrong version) is an HTTP error. |
 | D5 | Diagnostics never repeat document text. | Same rule as error details: structure and code points only, so reports are safe to log. |

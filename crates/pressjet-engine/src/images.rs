@@ -1,5 +1,6 @@
 //! Embedded images: PNG and JPEG only, measured before they are decoded, within a pixel budget.
 
+use std::collections::HashMap;
 use std::io::Cursor;
 use std::sync::Arc;
 
@@ -12,6 +13,9 @@ use image::{ImageDecoder, ImageFormat, ImageReader};
 use krilla::geom::{Size, Transform};
 use krilla::image::Image;
 use serde_json::Value;
+
+/// Immutable compressed images supplied separately from a native layout.
+pub type ImageAssets = HashMap<String, Arc<Vec<u8>>>;
 
 /// Accepts what Node's base64 decoder accepts once the text has passed the strict shape check.
 const LENIENT: GeneralPurpose = GeneralPurpose::new(
@@ -106,8 +110,12 @@ impl PixelBudget {
     /// Reads the format and size from the header, charges the budget, and prepares the image for
     /// embedding. The pixels themselves are decoded only when the PDF is written.
     pub fn admit(&mut self, bytes: Vec<u8>) -> Result<Arc<Picture>, String> {
+        self.admit_shared(Arc::new(bytes))
+    }
+
+    pub fn admit_shared(&mut self, bytes: Arc<Vec<u8>>) -> Result<Arc<Picture>, String> {
         let unreadable = || "Unreadable image".to_string();
-        let reader = ImageReader::new(Cursor::new(&bytes))
+        let reader = ImageReader::new(Cursor::new(bytes.as_slice()))
             .with_guessed_format()
             .map_err(|_| unreadable())?;
         let format = match reader.format() {
@@ -132,7 +140,7 @@ impl PixelBudget {
             return Err("Image pixel budget exceeded".into());
         }
 
-        let data: Arc<dyn AsRef<[u8]> + Send + Sync> = Arc::new(bytes);
+        let data: Arc<dyn AsRef<[u8]> + Send + Sync> = bytes;
 
         let image = match format {
             ImageFormat::Png => Image::from_png(data.into(), true),

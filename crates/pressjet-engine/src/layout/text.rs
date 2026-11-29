@@ -6,6 +6,7 @@
 //! height, and the baseline sits half the leading and one ascent below the top, as in CSS.
 
 use std::ops::Range;
+use std::rc::Rc;
 
 use unicode_linebreak::{BreakOpportunity, linebreaks};
 
@@ -29,6 +30,7 @@ pub struct Span {
     pub line_height: Option<f32>,
     pub background: Option<Color>,
     pub decoration: Decoration,
+    pub href: Option<Rc<str>>,
 }
 
 /// Lines drawn with the text, as CSS `text-decoration-line`.
@@ -396,6 +398,7 @@ mod tests {
             letter_spacing: 0.0,
             line_height: None,
             background: None,
+            href: None,
         }])
     }
 

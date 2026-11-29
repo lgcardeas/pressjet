@@ -13,8 +13,8 @@ use serde_json::{Map, Value};
 
 use crate::barcode::{Format, Spec, Symbol, encode};
 use crate::fonts::{Family, fonts};
-use crate::images::{Picture, PixelBudget, decode_base64};
-use crate::layout::style::{Color, Container, DEFAULT_FONT_SIZE, Length, Style, TextAlign};
+use crate::images::{ImageAssets, Picture, PixelBudget, decode_base64};
+use crate::layout::style::{BOTTOM, Color, Container, DEFAULT_FONT_SIZE, Length, Style, TextAlign};
 use crate::layout::text::{Line, Shaped, Span};
 use crate::limits::Limits;
 
@@ -268,8 +268,20 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "level",
             "alt",
             "id",
+            "href",
         ],
-        "image" => &["fixed", "wrap", "break", "style", "src", "keepWithNext", "role", "alt", "id"],
+        "image" => &[
+            "fixed",
+            "wrap",
+            "break",
+            "style",
+            "src",
+            "keepWithNext",
+            "role",
+            "alt",
+            "id",
+            "inlineBaseline",
+        ],
         "barcode" => &[
             "fixed",
             "wrap",
@@ -452,7 +464,7 @@ impl Node {
                 .replace("{pageNumber}", &page_number.to_string())
                 .replace("{totalPages}", &total_pages.to_string());
 
-            self.text = Some(TextBlock::new(vec![span(&self.style, text, None)]));
+            self.text = Some(TextBlock::new(vec![span(&self.style, text, None, None)]));
             self.lines.clear();
             self.lines_kept = false;
             changed = true;
@@ -557,7 +569,7 @@ fn quoted(key: &str) -> String {
     format!("\"{short}\"")
 }
 
-fn span(style: &Style, text: String, background: Option<Color>) -> Span {
+fn span(style: &Style, text: String, background: Option<Color>, href: Option<&Rc<str>>) -> Span {
     let family = style.font_family.unwrap_or(Family::HELVETICA);
     let weight = style.font_weight.unwrap_or(400.0);
     let size = style.font_size.unwrap_or(DEFAULT_FONT_SIZE);
@@ -575,6 +587,7 @@ fn span(style: &Style, text: String, background: Option<Color>) -> Span {
         letter_spacing: style.letter_spacing.unwrap_or(0.0),
         line_height: style.line_height.map(|height| height.points(size)),
         background,
+        href: href.cloned(),
     }
 }
 
@@ -583,6 +596,7 @@ type Inspected<'v> = (&'v str, &'v Map<String, Value>, &'v Vec<Value>);
 
 struct Builder<'a> {
     limits: &'a Limits,
+    assets: Option<&'a ImageAssets>,
     budget: PixelBudget,
     nodes: usize,
     pages: usize,
@@ -601,6 +615,14 @@ struct Builder<'a> {
 const INVALID: &str = "Invalid visual layout";
 
 impl Builder<'_> {
+    fn load_picture(&mut self, source: Option<&Value>) -> Result<Arc<Picture>, String> {
+        let attached = self.assets.and_then(|assets| assets.get(source?.as_str()?));
+        match attached {
+            Some(bytes) => self.budget.admit_shared(bytes.clone()),
+            None => decode_base64(source).and_then(|bytes| self.budget.admit(bytes)),
+        }
+    }
+
     fn pointer(&self) -> String {
         self.path.iter().map(|segment| format!("/{segment}")).collect()
     }
@@ -689,7 +711,7 @@ impl Builder<'_> {
             }
         }
 
-        for name in ["fixed", "wrap", "break", "keepTogether", "keepWithNext"] {
+        for name in ["fixed", "wrap", "break", "keepTogether", "keepWithNext", "inlineBaseline"] {
             if properties.get(name).is_some_and(|value| !value.is_boolean()) {
                 return Err(self.at("expected a boolean", &format!("/properties/{name}")));
             }
@@ -723,6 +745,12 @@ impl Builder<'_> {
             if !self.anchors.insert(id.as_str().unwrap_or_default().to_owned()) {
                 return Err(self.at("another node has this id", "/properties/id"));
             }
+        }
+
+        if let Some(href) = properties.get("href")
+            && !href.as_str().is_some_and(valid_text_href)
+        {
+            return Err(self.at("expected an HTTP(S) URL or a #destination", "/properties/href"));
         }
 
         if let Some(role) = properties.get("role")
@@ -887,16 +915,25 @@ impl Builder<'_> {
                 node.barcode = Some(Box::new(barcode));
             }
             Kind::Image => {
-                let picture = decode_base64(properties.get("src"))
-                    .and_then(|picture| self.budget.admit(picture))
+                let picture = self
+                    .load_picture(properties.get("src"))
                     .map_err(|reason| self.at(reason, "/properties/src"))?;
 
                 node.picture = Some(picture);
+                if flag("inlineBaseline") == Some(true)
+                    && let Length::Points(margin) = node.style.margin[BOTTOM]
+                {
+                    let font = span(parent_style, String::new(), None, None);
+                    let descent =
+                        fonts().face(font.face).inline_descent(font.size, font.line_height);
+                    node.style.margin[BOTTOM] = Length::Points(margin + descent);
+                }
             }
             Kind::Text => {
                 let mut spans = Vec::new();
 
-                self.spans(children, &node.style, None, depth, &mut spans)?;
+                let href = properties.get("href").and_then(Value::as_str).map(Rc::from);
+                self.spans(children, &node.style, None, href.as_ref(), depth, &mut spans)?;
 
                 let template = properties
                     .get("pageNumberText")
@@ -1047,12 +1084,13 @@ impl Builder<'_> {
         children: &[Value],
         style: &Style,
         background: Option<Color>,
+        href: Option<&Rc<str>>,
         depth: usize,
         spans: &mut Vec<Span>,
     ) -> Result<(), String> {
         for (index, child) in children.iter().enumerate() {
             self.within(index, |builder| {
-                builder.span_child(child, style, background, depth, spans)
+                builder.span_child(child, style, background, href, depth, spans)
             })?;
         }
 
@@ -1064,6 +1102,7 @@ impl Builder<'_> {
         child: &Value,
         style: &Style,
         background: Option<Color>,
+        href: Option<&Rc<str>>,
         depth: usize,
         spans: &mut Vec<Span>,
     ) -> Result<(), String> {
@@ -1073,7 +1112,7 @@ impl Builder<'_> {
             }
 
             if !text.is_empty() {
-                spans.push(span(style, text.to_owned(), background));
+                spans.push(span(style, text.to_owned(), background, href));
             }
 
             return Ok(());
@@ -1089,20 +1128,40 @@ impl Builder<'_> {
 
         match kind {
             "image" => {
-                decode_base64(properties.get("src"))
-                    .and_then(|picture| self.budget.admit(picture))
+                self.load_picture(properties.get("src"))
                     .map_err(|reason| self.at(reason, "/properties/src"))?;
             }
             "text" => {
                 let background = nested_style.background.or(background);
+                let local_href = properties.get("href").and_then(Value::as_str).map(Rc::from);
 
-                self.spans(nested, &nested_style, background, depth + 1, spans)?;
+                self.spans(
+                    nested,
+                    &nested_style,
+                    background,
+                    local_href.as_ref().or(href),
+                    depth + 1,
+                    spans,
+                )?;
             }
             _ => return Err(self.at("text contains only strings, text and images", "")),
         }
 
         Ok(())
     }
+}
+
+fn valid_text_href(href: &str) -> bool {
+    if let Some(id) = href.strip_prefix('#') {
+        return (1..=64).contains(&id.len())
+            && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"_.:-".contains(&byte));
+    }
+
+    href.len() <= 2048
+        && href.bytes().all(|byte| byte.is_ascii_graphic())
+        && ["https://", "http://"]
+            .iter()
+            .any(|prefix| href.strip_prefix(prefix).is_some_and(|rest| !rest.is_empty()))
 }
 
 /// Moves the children that are both `fixed` and absolutely positioned to the front, keeping each
@@ -1123,8 +1182,12 @@ fn out_of_flow_first(children: &mut VecDeque<Node>) {
 }
 
 /// Validates the request's layout and builds the typed tree, one source page per page node.
-pub fn build(layout: Option<&Value>, limits: &Limits) -> Result<Document, String> {
-    build_with(layout, limits, false).map(|(document, _)| document)
+pub fn build(
+    layout: Option<&Value>,
+    limits: &Limits,
+    assets: Option<&ImageAssets>,
+) -> Result<Document, String> {
+    build_with(layout, limits, false, assets).map(|(document, _)| document)
 }
 
 /// Builds the tree as [`build`] does and also returns the JSON Pointer of every node, by node id.
@@ -1132,16 +1195,18 @@ pub fn build_with_pointers(
     layout: Option<&Value>,
     limits: &Limits,
 ) -> Result<(Document, Vec<String>), String> {
-    build_with(layout, limits, true)
+    build_with(layout, limits, true, None)
 }
 
 fn build_with(
     layout: Option<&Value>,
     limits: &Limits,
     with_pointers: bool,
+    assets: Option<&ImageAssets>,
 ) -> Result<(Document, Vec<String>), String> {
     let mut builder = Builder {
         limits,
+        assets,
         budget: PixelBudget::new(limits.maximum_pixels),
         nodes: 0,
         pages: 0,
@@ -1214,7 +1279,7 @@ mod validation_properties {
         {
             let page = json!({"type":"page","properties":{key:value},"children":[]});
             let root = json!({"type":"document","properties":{},"children":[page]});
-            assert!(build(Some(&root), &Limits::default()).is_err());
+            assert!(build(Some(&root), &Limits::default(), None).is_err());
         }
     }
 
@@ -1225,7 +1290,7 @@ mod validation_properties {
             inline = json!({"type":"text","properties":{},"children":[inline]});
             let page = json!({"type":"page","properties":{},"children":[inline]});
             let root = json!({"type":"document","properties":{},"children":[page]});
-            assert!(build(Some(&root), &Limits::default()).is_err());
+            assert!(build(Some(&root), &Limits::default(), None).is_err());
         }
     }
 }

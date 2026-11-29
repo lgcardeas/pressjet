@@ -123,7 +123,8 @@ shared above and below the glyphs), `textAlign` (`left`, `right`, `center`, `jus
 `orphans`, `widows`.
 
 **Images.** `objectFit` (`fill`, `contain`, `cover`, `none`, `scale-down`), `objectPosition`
-(`"left top"`, `"center"`, lengths).
+(`"left top"`, `"center"`, lengths). The image property `inlineBaseline` reserves
+the space below the parent font's baseline for an image in a bottom-aligned row.
 
 **Units.** Numbers are points (1/72 inch). Strings may use `pt`, `in`, `mm`, `cm`, `px`, `rem`
 (18 pt), `vw` and `vh` (of the page), `%` (of the parent) and `auto` where it makes sense.
@@ -176,6 +177,9 @@ technical symbols, check marks and box drawing. Characters no face has are repor
 - **`id`** names a node: the layout report's `anchors` say on which page and where it was placed,
   and the PDF carries it as a named destination. Name a signature line `sig:tenant` to place a
   signature box there without hidden text markers.
+- **`href`** on text makes its spans clickable in regular PDFs. It accepts an absolute
+  HTTP(S) URL or `#id` for a named destination. PDF/UA currently preserves the text without
+  link annotations.
 
 ## HTML
 

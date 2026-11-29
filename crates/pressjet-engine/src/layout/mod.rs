@@ -13,6 +13,7 @@ use std::rc::Rc;
 
 use serde_json::Value;
 
+use crate::images::ImageAssets;
 use crate::layout::paginate::LaidPage;
 use crate::layout::tree::{Node, PageSource};
 use crate::limits::Limits;
@@ -99,14 +100,28 @@ pub fn generate(
     fonts: Option<&Value>,
     limits: &Limits,
 ) -> Result<Vec<u8>, String> {
-    crate::fonts::with_request_fonts(fonts, || generate_with_fonts(layout, limits))
+    generate_with_images(layout, fonts, limits, None)
 }
 
-fn generate_with_fonts(layout: Option<&Value>, limits: &Limits) -> Result<Vec<u8>, String> {
+/// Writes a native layout with optional out-of-band compressed image resources.
+pub fn generate_with_images(
+    layout: Option<&Value>,
+    fonts: Option<&Value>,
+    limits: &Limits,
+    assets: Option<&ImageAssets>,
+) -> Result<Vec<u8>, String> {
+    crate::fonts::with_request_fonts(fonts, || generate_with_fonts(layout, limits, assets))
+}
+
+fn generate_with_fonts(
+    layout: Option<&Value>,
+    limits: &Limits,
+    assets: Option<&ImageAssets>,
+) -> Result<Vec<u8>, String> {
     let stamped = crate::verification::stamp(layout);
     let layout = stamped.as_ref().or(layout);
     let tree::Document { title, author, lang, created, conformance, pages, structure } =
-        tree::build(layout, limits)?;
+        tree::build(layout, limits, assets)?;
     let pages = lay_out(pages, limits)?.pages;
     let info = paint::Info { title, author, lang, created, conformance };
     let pdf = paint::write(info, &structure, &pages)?;
@@ -308,6 +323,41 @@ mod tests {
     }
 
     #[test]
+    fn text_links_emit_url_and_destination_annotations() {
+        let link = |href: &str, text: &str| {
+            node(
+                "text",
+                json!({ "href": href }),
+                vec![node("text", json!({ "style": { "fontWeight": "bold" } }), vec![json!(text)])],
+            )
+        };
+        let layout = document(vec![
+            node(
+                "text",
+                json!({}),
+                vec![
+                    link("https://example.org/manual", "Manual"),
+                    json!(" "),
+                    link("#chapter", "Chapter"),
+                    link("#missing", "Missing"),
+                ],
+            ),
+            node("text", json!({ "id": "chapter", "break": true }), vec![json!("Chapter title")]),
+        ]);
+        let pdf = generate(Some(&layout), None, &LIMITS).expect("a PDF");
+        let pdf = lopdf::Document::load_mem(&pdf).expect("readable PDF");
+        let links = pdf.get_page_annotations(pdf.get_pages()[&1]).expect("link annotations");
+        assert_eq!(links.len(), 2);
+        let url = links[0].get(b"A").unwrap().as_dict().unwrap().get(b"URI").unwrap();
+        assert_eq!(url.as_str().unwrap(), b"https://example.org/manual");
+        assert!(links[1].has(b"Dest"));
+        assert!(
+            generate(Some(&document(vec![link("javascript:alert(1)", "Unsafe")])), None, &LIMITS,)
+                .is_err()
+        );
+    }
+
+    #[test]
     fn a_transform_turns_the_painting_about_the_origin_and_leaves_layout_alone() {
         let stamp = |transform: &str| {
             node(
@@ -425,7 +475,7 @@ mod tests {
         layout["properties"] = json!({ "verification": { "id": "OH-2026-0417", "url": "https://verify.example/v/{id}" } });
 
         let stamped = crate::verification::stamp(Some(&layout)).expect("a stamped document");
-        let built = super::tree::build(Some(&stamped), &LIMITS).expect("a valid layout");
+        let built = super::tree::build(Some(&stamped), &LIMITS, None).expect("a valid layout");
         let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
         let value = |page: &super::paginate::LaidPage| {
             fn find(node: &crate::layout::tree::Node) -> Option<String> {

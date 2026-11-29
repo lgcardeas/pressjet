@@ -35,7 +35,9 @@ mod sign;
 mod verification;
 
 pub use error::{Error, ErrorKind};
+pub use images::ImageAssets;
 pub use job::run;
+pub use layout::generate_with_images;
 pub use limits::Limits;
 pub use operation::Operation;
 pub use sign::{Identity, Signer};

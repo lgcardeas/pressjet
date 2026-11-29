@@ -6,6 +6,8 @@ use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 
 const KEY: &str = "0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -146,6 +148,29 @@ impl Server {
         self.post_as(KEY, operation, body, &[])
     }
 
+    fn post_html_files(&self, boundary: &str, manifest: &Value, files: &[(&str, &[u8])]) -> Reply {
+        let authorization = format!("Bearer {KEY}");
+        let content_type = format!("multipart/form-data; boundary={boundary}");
+        let mut body = format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"request\"\r\n\r\n{manifest}\r\n"
+        )
+        .into_bytes();
+        for (name, data) in files {
+            body.extend_from_slice(format!(
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"; filename=\"photo.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n"
+            ).as_bytes());
+            body.extend_from_slice(data);
+            body.extend_from_slice(b"\r\n");
+        }
+        body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+        self.request(
+            "POST",
+            "/v1/html",
+            Some(&body),
+            &[("authorization", &authorization), ("content-type", &content_type)],
+        )
+    }
+
     /// One value from `/metrics`, by its full sample name.
     fn metric(&self, sample: &str) -> f64 {
         let authorization = format!("Bearer {METRICS_TOKEN}");
@@ -156,6 +181,67 @@ impl Server {
             .find_map(|line| line.strip_prefix(sample)?.strip_prefix(' ')?.parse().ok())
             .unwrap_or(0.0)
     }
+}
+
+#[test]
+fn html_binary_images_preserve_jpeg_bytes_and_cache_by_content() {
+    let server = Server::start(&[]);
+    let first = include_bytes!("../../../web/assets/samples/invoice-batch-first.jpg");
+    let last = include_bytes!("../../../web/assets/samples/invoice-batch-last.jpg");
+    let name = "photos/report.jpg";
+    let html = "<img src='photos/report.jpg' style='width:100pt'>";
+    let manifest = json!({"version": 1, "html": html});
+    let inline = server.post(
+        "/v1/html",
+        &json!({
+            "version": 1, "html": html, "images": { (name): STANDARD.encode(first) }
+        }),
+    );
+    assert_eq!(inline.status, 200);
+
+    let binary = server.post_html_files("documents", &manifest, &[(name, first)]);
+    assert_eq!(binary.status, 200, "{}", String::from_utf8_lossy(&binary.body));
+    assert_eq!(binary.header("x-pressjet-engine"), "native");
+    assert_eq!(binary.body, inline.body);
+    assert!(binary.body.windows(first.len()).any(|bytes| bytes == first));
+
+    let cached = server.post_html_files("another-boundary", &manifest, &[(name, first)]);
+    assert_eq!(cached.header("x-pressjet-served"), "cache");
+    let changed = server.post_html_files("documents", &manifest, &[(name, last)]);
+    assert_eq!(changed.header("x-pressjet-served"), "rendered");
+    assert_ne!(changed.body, binary.body);
+    assert!(changed.body.windows(last.len()).any(|bytes| bytes == last));
+}
+
+#[test]
+fn html_binary_parts_share_request_and_pixel_budgets() {
+    let server = Server::start(&[("PRESSJET_MAX_PIXELS", "300000")]);
+    let jpeg = include_bytes!("../../../web/assets/samples/invoice-batch-first.jpg");
+    let name = "photo.jpg";
+    let manifest = json!({"version": 1, "html": "<img src='photo.jpg'>"});
+    let send = |files: &[(&str, &[u8])]| server.post_html_files("documents", &manifest, files);
+
+    assert_eq!(send(&[(name, jpeg)]).json()["code"], "limit_exceeded");
+    assert_eq!(send(&[]).json()["code"], "invalid_document");
+    assert_eq!(send(&[(name, jpeg), (name, jpeg)]).status, 400);
+    assert_eq!(send(&[("../photo.jpg", jpeg)]).status, 400);
+    assert_eq!(send(&[(name, &vec![b'a'; MAXIMUM_REQUEST_BYTES])]).status, 413);
+    assert_eq!(
+        server
+            .post_html_files(
+                "documents",
+                &json!({
+                    "version": 1, "html": "<p>Reference</p>", "engine": "reference"
+                }),
+                &[]
+            )
+            .status,
+        400
+    );
+    assert_eq!(
+        server.post("/v1/html", &json!({"version": 1, "html": "<p>Still working</p>"})).status,
+        200
+    );
 }
 
 fn node(kind: &str, properties: Value, children: Vec<Value>) -> Value {

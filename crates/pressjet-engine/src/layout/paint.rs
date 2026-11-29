@@ -5,14 +5,17 @@
 
 use std::collections::{HashMap, HashSet};
 use std::num::NonZeroU16;
+use std::rc::Rc;
 
 use krilla::Document as PdfDocument;
 use krilla::SerializeSettings;
+use krilla::action::LinkAction;
+use krilla::annotation::{LinkAnnotation, Target};
 use krilla::color::rgb;
 use krilla::configure::{Accessibility, Archival, Configuration, ConfigurationBuilder};
 use krilla::destination::{NamedDestination, XyzDestination};
 use krilla::error::KrillaError;
-use krilla::geom::{Path, PathBuilder, Point, Transform};
+use krilla::geom::{Path, PathBuilder, Point, Rect, Transform};
 use krilla::metadata::{DateTime, Metadata};
 use krilla::num::NormalizedF32;
 use krilla::outline::{Outline, OutlineNode};
@@ -448,7 +451,7 @@ fn paint_borders(surface: &mut Surface, node: &Node, bounds: Bounds) {
     }
 }
 
-fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, mut tags: Option<&mut Tags>) {
+fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, tags: &mut Tags, marking: bool) {
     let Some(text) = node.text.as_ref() else { return };
 
     if node.lines.is_empty() {
@@ -466,8 +469,7 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, mut tags: Opti
     for line in &node.lines {
         let baseline = origin_y + line.y + line.ascent;
         let mut pen = origin_x + line.x;
-        let marked =
-            tags.is_some().then(|| surface.start_tagged(ContentTag::Span(SpanTag::empty())));
+        let marked = marking.then(|| surface.start_tagged(ContentTag::Span(SpanTag::empty())));
 
         for run in &shaped.runs {
             let start = run.glyphs.start.max(line.glyphs.start);
@@ -551,6 +553,15 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, mut tags: Opti
                 surface.pop();
             }
 
+            if tags.links_enabled
+                && let Some(href) = &span.href
+                && let Some(rect) =
+                    Rect::from_xywh(run_start, origin_y + line.y, pen - run_start, line.height)
+                        .and_then(|rect| rect.transform(surface.cur_transform()))
+            {
+                tags.links.push((rect, Rc::clone(href)));
+            }
+
             let decorations = [
                 (span.decoration.underline, face.underline),
                 (span.decoration.line_through, face.strikeout),
@@ -576,9 +587,7 @@ fn paint_text(surface: &mut Surface, node: &Node, bounds: Bounds, mut tags: Opti
         if let Some(identifier) = marked {
             surface.end_tagged();
 
-            if let Some(tags) = tags.as_deref_mut() {
-                tags.add(node.id, identifier);
-            }
+            tags.add(node.id, identifier);
         }
     }
 }
@@ -771,6 +780,8 @@ pub struct Tags {
     headings: HashMap<u32, Heading>,
     page_index: usize,
     page_height: f32,
+    links_enabled: bool,
+    links: Vec<(Rect, Rc<str>)>,
 }
 
 type Heading = (u8, String, usize, f32);
@@ -879,7 +890,7 @@ fn paint_node(
     }
 
     match node.kind {
-        Kind::Text => paint_text(surface, node, bounds, marking.then_some(tags)),
+        Kind::Text => paint_text(surface, node, bounds, tags, marking),
         Kind::Image | Kind::Barcode => {
             let marked = marking.then(|| surface.start_tagged(ContentTag::Other));
 
@@ -1076,7 +1087,12 @@ pub fn write(
         headings: HashMap::new(),
         page_index: 0,
         page_height: 0.0,
+        links_enabled: !tagged,
+        links: Vec::new(),
     };
+    let destinations = anchors(pages);
+    let by_name: HashMap<_, _> =
+        destinations.iter().map(|anchor| (anchor.name.as_ref(), anchor)).collect();
 
     for (index, page) in pages.iter().enumerate() {
         let settings = PageSettings::from_wh(page.width, page.height).ok_or("Invalid page size")?;
@@ -1087,6 +1103,17 @@ pub fn write(
         tags.page_height = page.height;
         paint_node(&mut surface, &page.node, 0.0, 0.0, &mut tags, tagged);
         surface.finish();
+        for (rect, href) in tags.links.drain(..) {
+            let target = if let Some(name) = href.strip_prefix('#') {
+                let Some(anchor) = by_name.get(name) else { continue };
+                let destination =
+                    XyzDestination::new(anchor.page, Point::from_xy(anchor.left, anchor.top));
+                Target::Destination(destination.into())
+            } else {
+                Target::Action(LinkAction::new(href.to_string()).into())
+            };
+            pdf_page.add_annotation(LinkAnnotation::new(rect, target).into());
+        }
         pdf_page.finish();
     }
 
@@ -1095,7 +1122,7 @@ pub fn write(
     }
 
     // Every named node is a named destination, so a PDF reader finds where it was placed.
-    for anchor in anchors(pages) {
+    for anchor in destinations {
         let destination = XyzDestination::new(anchor.page, Point::from_xy(anchor.left, anchor.top));
 
         let named = NamedDestination::new(anchor.name.to_string(), destination);

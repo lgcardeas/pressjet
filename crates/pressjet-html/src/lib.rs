@@ -50,6 +50,15 @@ pub struct Compiled {
 /// Compiles an HTML request body into a native request body. `families` names the font
 /// families the renderer has (embedded and installed), to report a family it does not.
 pub fn compile(request: &Map<String, Value>, families: &[String]) -> Result<Compiled, Diagnostics> {
+    compile_with_images(request, families, &HashMap::new())
+}
+
+/// Compiles HTML with image names bound to renderer-owned references.
+pub fn compile_with_images(
+    request: &Map<String, Value>,
+    families: &[String],
+    image_references: &HashMap<String, String>,
+) -> Result<Compiled, Diagnostics> {
     let mut diagnostics = Diagnostics::default();
 
     for key in request.keys().filter(|key| !REQUEST_KEYS.contains(&key.as_str())) {
@@ -99,7 +108,7 @@ pub fn compile(request: &Map<String, Value>, families: &[String]) -> Result<Comp
         images.insert(name, String::new());
     }
 
-    let mut elements = dom::parse(html);
+    let (mut elements, quirks) = dom::parse(html);
     let mut author_text = Vec::new();
 
     for element in &elements {
@@ -192,7 +201,7 @@ pub fn compile(request: &Map<String, Value>, families: &[String]) -> Result<Comp
         }
     }
 
-    let computed = build::compute(&elements, &declared, &mut diagnostics);
+    let mut computed = build::compute(&elements, &declared, &mut diagnostics);
     let root_size = elements
         .iter()
         .position(|element| element.name == "html")
@@ -221,6 +230,9 @@ pub fn compile(request: &Map<String, Value>, families: &[String]) -> Result<Comp
     let pages: Vec<&css::PageRule> = splits.iter().flat_map(|split| &split.pages).collect();
     let page = page_box(&pages, root_size, &mut diagnostics);
     let body = elements.iter().position(|element| element.name == "body");
+    if quirks && let Some(body) = body {
+        build::discard_quirky_top_margins(body, &elements, &declared, &before, &mut computed);
+    }
     let html_index = elements.iter().position(|element| element.name == "html");
     let running: HashMap<String, usize> = computed
         .iter()
@@ -231,22 +243,46 @@ pub fn compile(request: &Map<String, Value>, families: &[String]) -> Result<Comp
             Some((name.to_owned(), index))
         })
         .collect();
+    let mut anchor_ids = HashMap::new();
+    for (index, id) in elements
+        .iter()
+        .enumerate()
+        .filter_map(|(index, element)| element.attribute("id").map(|id| (index, id)))
+    {
+        anchor_ids.entry(id).or_insert(index);
+    }
     let mut context = Context {
         elements: &elements,
         computed: &computed,
         images: &images,
+        image_references,
         diagnostics: &mut diagnostics,
         root_size,
         families: &known,
         before: &before,
         after: &after,
         running: &running,
+        initial_page_margins: page.margins,
+        initial_page_content_height: page.height - page.margins[0] - page.margins[2],
+        initial_positioned: Vec::new(),
+        anchor_ids,
+        placed_floats: Default::default(),
     };
     let mut children = margin_boxes(&pages, &page, root_size, &computed, html_index, &mut context);
 
-    if let Some(body) = body
-        && let Some(content) = context.block(body)
-    {
+    let content = body.and_then(|index| context.block(index));
+    if computed.iter().enumerate().any(|(index, style)| {
+        style.get("float").is_some_and(|value| value != "none")
+            && !context.placed_floats.contains(&index)
+    }) {
+        context.diagnostics.warn(
+            "ignored_css",
+            "the property float has no effect outside the supported fixed print box layout".into(),
+            "Use flex or grid for these elements.",
+        );
+    }
+    children.append(&mut context.initial_positioned);
+    if let Some((content, _)) = content {
         children.push(content);
     }
 
@@ -817,6 +853,183 @@ mod tests {
         );
         assert!(all(&body, &|node| node["properties"]["style"]["orphans"] == 3).len() == 1);
         assert!(codes.iter().any(|code| code.starts_with("ignored_css: the property box-shadow")));
+    }
+
+    #[test]
+    fn a_right_float_in_a_fixed_print_box_shares_the_image_row() {
+        let (body, codes) = compiled(
+            "<style>header { position: fixed; top: 10pt; width: 100% }
+                aside { float: right } img { height: 20pt }</style>
+             <header><img src='data:image/png;base64,aGVsbG8=' alt='Logo' width='40'>
+             <aside><h3>Order details</h3>Acme</aside></header>",
+        );
+        let fixed = all(&body, &|node| node["properties"]["fixed"] == true);
+        assert_eq!(fixed.len(), 1);
+        assert_eq!(fixed[0]["properties"]["style"]["flexWrap"], "wrap");
+        let children = fixed[0]["children"].as_array().expect("row children");
+        assert_eq!(children.len(), 2);
+        assert_eq!(children[0]["type"], "image");
+        assert_eq!(children[0]["properties"]["style"]["width"], 30.0);
+        assert_eq!(children[0]["properties"]["style"]["height"], 20.0);
+        assert_eq!(children[1]["properties"]["style"]["marginLeft"], "auto");
+        assert!(children[1].to_string().contains("Order details"));
+        assert!(codes.iter().all(|code| !code.contains("float")));
+    }
+
+    #[test]
+    fn floats_in_ordinary_block_flow_are_reported() {
+        let (_, codes) = compiled(
+            "<style>aside { float: right } header { position: fixed; width: 100% }</style>
+             <header>Inline text <aside>Float</aside></header>
+             <section><aside>A second unsupported float</aside></section>",
+        );
+        assert_eq!(
+            codes.iter().filter(|code| code.starts_with("ignored_css: the property float")).count(),
+            1
+        );
+    }
+
+    #[test]
+    fn quirks_mode_discards_only_adjoining_default_top_margins() {
+        let markup = "<div style='position:fixed'>Header</div><section><h4>First</h4><h4>Second</h4></section>";
+        for (html, expected_first) in [
+            (markup.to_owned(), None),
+            (format!("<!doctype html>{markup}"), Some(15.96)),
+            (markup.replace("<section>", "<section style='padding-top:1pt'>"), Some(15.96)),
+            (markup.replace("<h4>First", "<h4 style='margin-top:20pt'>First"), Some(20.0)),
+        ] {
+            let (body, _) = compiled(&html);
+            let headings = all(&body, &|node| node["properties"]["role"] == "heading");
+            assert_eq!(headings.len(), 2);
+            let top = |i: usize| headings[i]["properties"]["style"]["marginTop"].as_f64();
+            match expected_first {
+                Some(expected) => assert!((top(0).unwrap() - expected).abs() < 0.01),
+                None => assert_eq!(top(0), None),
+            }
+            assert!((top(1).unwrap() - 15.96).abs() < 0.01);
+        }
+    }
+
+    #[test]
+    fn only_in_flow_baseline_images_reserve_space_below_the_baseline() {
+        let (body, _) = compiled(
+            "<style>.middle { vertical-align: middle } .block { display: block }</style>
+             <p><img src='data:image/png;base64,YQ=='> Text
+             <img class='middle' src='data:image/png;base64,YQ=='>
+             <img class='block' src='data:image/png;base64,YQ=='></p>",
+        );
+        let images = all(&body, &|node| node["type"] == "image");
+        assert_eq!(images.len(), 3);
+        assert_eq!(images[0]["properties"]["inlineBaseline"], true);
+        assert!(images[1]["properties"].get("inlineBaseline").is_none());
+        assert!(images[2]["properties"].get("inlineBaseline").is_none());
+    }
+
+    #[test]
+    fn table_columns_include_inline_image_width_in_their_shared_weights() {
+        let (body, _) = compiled(
+            "<style>img { max-width: 24pt }</style>
+             <table><thead><tr><th>Name</th><th>Code</th></tr></thead>
+             <tbody><tr><td><span><img width='60' src='data:image/png;base64,aGVsbG8='></span> Name</td>
+             <td>Code</td></tr></tbody></table>",
+        );
+        let rows = all(&body, &|node| node["properties"]["role"] == "row");
+        assert_eq!(rows.len(), 2);
+        for row in rows {
+            assert_eq!(row["children"][0]["properties"]["style"]["flex"], "9 1 0");
+            assert_eq!(row["children"][1]["properties"]["style"]["flex"], "5 1 0");
+        }
+    }
+
+    #[test]
+    fn empty_blocks_keep_forced_boundaries_in_block_and_inline_flow() {
+        let (body, _) = compiled(
+            "<p>First</p>
+             <div style='page-break-after: always'></div>
+             <div style='break-after: page'></div>
+             <div style='position: absolute; break-after: page'>Overlay</div>
+             <span>Second</span>
+             <div style='break-before: page'></div>
+             <p>Third</p>",
+        );
+        let breaks = all(&body, &|node| node["properties"]["break"] == true);
+
+        assert_eq!(breaks.len(), 3);
+        assert_eq!(breaks[0]["type"], json!("view"));
+        assert_eq!(breaks[0]["children"], json!([]));
+        assert_eq!(breaks[1]["children"][0]["children"], json!(["Second"]));
+        assert_eq!(breaks[2]["type"], json!("view"));
+        assert_eq!(breaks[2]["children"], json!([]));
+    }
+
+    #[test]
+    fn a_trailing_break_propagates_out_of_nested_block_flow() {
+        let (body, _) = compiled(
+            "<section><div><p style='break-after: page'>First</p>
+               <div style='position: absolute'>Overlay</div>
+               <div style='display: none'>Hidden</div>
+             </div></section>
+             <section id='next'><p>Second</p></section>
+             <section><div><p style='break-after: page'>Third</p><span>Tail</span></div></section>
+             <section id='last'><p>Fourth</p></section>",
+        );
+        let breaks = all(&body, &|node| node["properties"]["break"] == true);
+
+        assert_eq!(breaks.len(), 2);
+        assert_eq!(breaks[0]["properties"]["id"], json!("next"));
+        assert_eq!(breaks[1]["children"][0]["children"], json!(["Tail"]));
+    }
+
+    #[test]
+    fn absolute_first_page_anchor_keeps_its_source_break() {
+        let (body, _) = compiled(
+            "<style>@page { margin: 20pt; } body { margin: 0; }</style>
+             <section style='padding-left: 5pt'>
+               <p style='break-after: page'>First</p>
+               <aside style='position: absolute; top: 7pt'>Overlay</aside>
+             </section>
+             <section style='position: relative'>
+               <aside style='position: absolute; top: 7pt'>Local</aside>
+               <p>Second</p>
+             </section>",
+        );
+        let page = &body["layout"]["children"][0]["children"];
+        assert_eq!(page.as_array().unwrap().len(), 2);
+        assert_eq!(page[0]["children"], json!(["Overlay"]));
+        assert_eq!(page[0]["properties"]["style"]["top"], json!(27.0));
+        assert_eq!(page[0]["properties"]["style"]["left"], json!(25.0));
+        let breaks = all(&body, &|node| node["properties"]["break"] == true);
+        assert_eq!(breaks.len(), 1);
+        assert_eq!(breaks[0]["children"], json!([]));
+
+        let (positioned_only, _) = compiled("<aside style='position:absolute; top:0'>Only</aside>");
+        assert_eq!(
+            positioned_only["layout"]["children"][0]["children"][0]["children"],
+            json!(["Only"])
+        );
+    }
+
+    #[test]
+    fn html_keeps_the_first_anchor_and_preserves_inline_links() {
+        let (body, _) = compiled(
+            "<style>#chapter { color: red }</style>
+             <p><a href='#chapter'>Contents</a>
+             <a href='https://example.org/manual'><b>Manual</b></a>
+             <a href='javascript:alert(1)'>Plain text</a></p>
+             <h2 id='chapter'>First</h2><h2 id='chapter'>Second</h2>",
+        );
+        let anchors = all(&body, &|node| node["properties"]["id"] == "chapter");
+        let links = all(&body, &|node| node["properties"]["href"].is_string());
+        assert_eq!(anchors.len(), 1);
+        assert_eq!(anchors[0]["children"], json!(["First"]));
+        assert_eq!(links.len(), 2);
+        assert_eq!(links[0]["properties"]["href"], "#chapter");
+        assert_eq!(links[1]["properties"]["href"], "https://example.org/manual");
+        let headings = all(&body, &|node| node["properties"]["role"] == "heading");
+        assert_eq!(
+            headings[0]["properties"]["style"]["color"],
+            headings[1]["properties"]["style"]["color"]
+        );
     }
 
     #[test]

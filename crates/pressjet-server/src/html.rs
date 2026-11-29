@@ -1,13 +1,95 @@
 //! The HTML service has no network interface. One private Unix connection owns one job.
 //! The same absolute deadline covers admission, translation and native PDF writing.
-use axum::body::Bytes;
+use std::collections::BTreeMap;
+
+use axum::body::{Body, Bytes};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
 use tokio::time::{Instant, timeout_at};
 
-use crate::{config::Config, pool::Failure};
+use crate::{
+    config::Config,
+    pool::{Failure, Payload},
+};
 
 pub const MAX_REQUEST_BYTES: usize = 4 * 1024 * 1024;
+pub const MAX_ATTACHMENTS: usize = 64;
+
+fn form_error(error: multer::Error) -> Failure {
+    match error {
+        multer::Error::FieldSizeExceeded { .. } | multer::Error::StreamSizeExceeded { .. } => {
+            Failure::new(413, "payload_too_large")
+        }
+        _ => Failure::new(400, "invalid_request"),
+    }
+}
+
+/// Reads the JSON manifest and named image parts without converting the compressed bytes.
+pub async fn binary_request(
+    body: Body,
+    content_type: &str,
+    maximum_bytes: usize,
+) -> Result<Payload, Failure> {
+    let boundary = multer::parse_boundary(content_type).map_err(form_error)?;
+    let constraints = multer::Constraints::new().size_limit(
+        multer::SizeLimit::new()
+            .whole_stream(maximum_bytes as u64)
+            .for_field("request", MAX_REQUEST_BYTES as u64),
+    );
+    let mut form =
+        multer::Multipart::with_constraints(body.into_data_stream(), boundary, constraints);
+    let invalid = Failure::new(400, "invalid_request");
+    let mut manifest = None;
+    let mut images = BTreeMap::new();
+
+    while let Some(field) = form.next_field().await.map_err(form_error)? {
+        let name = field.name().ok_or_else(|| invalid.clone())?;
+        if name == "request" {
+            if manifest.is_some() || field.file_name().is_some() {
+                return Err(invalid);
+            }
+            manifest = Some(field.bytes().await.map_err(form_error)?);
+        } else {
+            if images.len() >= MAX_ATTACHMENTS {
+                return Err(Failure::new(422, "limit_exceeded"));
+            }
+            if !image_name(name) || field.file_name().is_none() || images.contains_key(name) {
+                return Err(invalid);
+            }
+            let name = name.to_owned();
+            let image = field.bytes().await.map_err(form_error)?;
+            if image.is_empty() {
+                return Err(invalid);
+            }
+            images.insert(name, image);
+        }
+    }
+
+    let body = manifest.ok_or_else(|| invalid.clone())?;
+    let fields: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_slice(&body).map_err(|_| invalid.clone())?;
+    if !fields.get("html").is_some_and(serde_json::Value::is_string)
+        || fields.get("engine").and_then(serde_json::Value::as_str) == Some("reference")
+        || fields
+            .get("images")
+            .and_then(serde_json::Value::as_object)
+            .is_some_and(|inline| inline.keys().any(|name| images.contains_key(name)))
+    {
+        return Err(invalid);
+    }
+
+    Ok(Payload { body, images, multipart: true })
+}
+
+fn image_name(name: &str) -> bool {
+    name.len() <= 256
+        && name.split('/').all(|part| {
+            !matches!(part, "" | "." | "..")
+                && part
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+        })
+}
 
 pub enum Output {
     Layout(Bytes),

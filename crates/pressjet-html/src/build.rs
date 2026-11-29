@@ -2,7 +2,7 @@
 //! inline content become text with nested spans, and lists, tables, grids and page margin boxes
 //! become the views that lay them out the way a browser prints them.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::{Map, Value, json};
 
@@ -31,8 +31,9 @@ const INHERITED: [&str; 16] = [
 ];
 
 /// Properties the compiler reads; any other is reported once as ignored.
-const KNOWN: [&str; 75] = [
+const KNOWN: [&str; 76] = [
     "display",
+    "float",
     "position",
     "top",
     "right",
@@ -518,6 +519,7 @@ pub struct Context<'a> {
     pub elements: &'a [Element],
     pub computed: &'a [Computed],
     pub images: &'a HashMap<String, String>,
+    pub image_references: &'a HashMap<String, String>,
     pub diagnostics: &'a mut Diagnostics,
     pub root_size: f32,
     /// Families the renderer has, in lower case, to report a family that is not there.
@@ -527,6 +529,12 @@ pub struct Context<'a> {
     pub after: &'a [Option<String>],
     /// Elements taken out of the flow with `position: running(name)`, by name.
     pub running: &'a HashMap<String, usize>,
+    /// The first page's content area, in points.
+    pub initial_page_margins: [f32; 4],
+    pub initial_page_content_height: f32,
+    pub initial_positioned: Vec<Value>,
+    pub anchor_ids: HashMap<&'a str, usize>,
+    pub placed_floats: HashSet<usize>,
 }
 
 /// Stand-ins for the page counters in generated text, replaced when the text is written.
@@ -611,12 +619,72 @@ enum Inline {
     /// An image set in the line, such as an icon before a word.
     Image(Value),
     Text(String),
-    Span(Map<String, Value>, Vec<Inline>),
+    Span {
+        style: Map<String, Value>,
+        href: Option<String>,
+        children: Vec<Inline>,
+    },
     Break,
 }
 
 fn is_block(display: &str) -> bool {
     !matches!(display, "inline" | "contents" | "none")
+}
+
+/// In quirks mode, browsers discard adjoining default content margins at the
+/// start of the body. A border, padding or non-block content ends the chain.
+pub fn discard_quirky_top_margins(
+    body: usize,
+    elements: &[Element],
+    declared: &[HashMap<String, Declared>],
+    before: &[Option<String>],
+    computed: &mut [Computed],
+) {
+    let mut parent = body;
+    loop {
+        let style = &computed[parent];
+        let padding =
+            style.get("padding-top").and_then(|value| css::length(value, style.font_size, 12.0));
+        if style.display() != "block"
+            || padding
+                .is_some_and(|value| !matches!(value, Length::Points(0.0) | Length::Percent(0.0)))
+            || matches!(style.get("white-space"), Some("pre" | "pre-wrap" | "break-spaces"))
+            || style
+                .get("border-top-style")
+                .is_some_and(|value| !matches!(value, "none" | "hidden"))
+            || declared[parent]
+                .get("overflow")
+                .is_some_and(|d| !matches!(d.value.as_str(), "visible" | "clip"))
+            || before[parent].is_some()
+        {
+            return;
+        }
+
+        let first = elements[parent].children.iter().find(|child| match child {
+            Child::Text(text) => !text.chars().all(is_collapsible_space),
+            Child::Element(index) => {
+                let style = &computed[*index];
+                style.display() != "none"
+                    && is_in_flow(style)
+                    && !style.get("position").is_some_and(|value| value.starts_with("running("))
+            }
+        });
+        let Some(Child::Element(child)) = first else { return };
+        let style = &mut computed[*child];
+        if style.display() != "block"
+            || style.get("float").is_some_and(|value| value != "none")
+            || is_forced_break(style.get("break-before"))
+        {
+            return;
+        }
+        if let Some(declaration) = declared[*child].get("margin-top") {
+            if declaration.rank.1 != 0 {
+                return;
+            }
+            style.values.remove("margin-top");
+        }
+        parent = *child;
+    }
 }
 
 impl Context<'_> {
@@ -661,9 +729,8 @@ impl Context<'_> {
         }
     }
 
-    /// The children of a block as native nodes: blocks in order, with runs of inline content
-    /// between them as text.
-    fn block_children(&mut self, index: usize) -> Vec<Value> {
+    /// The native children and any forced break after the last in-flow child.
+    fn block_children(&mut self, index: usize) -> (Vec<Value>, bool) {
         let mut output = Vec::new();
         let mut run: Vec<Inline> = Vec::new();
         let mut pending_break = false;
@@ -682,6 +749,7 @@ impl Context<'_> {
                 Child::Text(text) => run.push(Inline::Text(text)),
                 Child::Element(child) => {
                     let display = self.style_of(child).display().to_owned();
+                    let absolute = self.style_of(child).get("position") == Some("absolute");
 
                     if display == "none"
                         || self.elements[child].name == "head"
@@ -692,29 +760,42 @@ impl Context<'_> {
 
                     if self.elements[child].name == "br" {
                         run.push(Inline::Break);
-                    } else if self.elements[child].name == "img" && display != "block" {
-                        if let Some(image) = self.image(child) {
+                    } else if self.elements[child].name == "img" && display != "block" && !absolute
+                    {
+                        if let Some(image) = self.inline_image(child) {
                             run.push(Inline::Image(image));
                         }
-                    } else if is_block(&display) && display != "inline-block"
+                    } else if absolute
+                        || is_block(&display) && display != "inline-block"
                         || self.has_block_child(child)
                     {
-                        self.flush(index, &mut run, &mut output);
+                        self.flush_block_run(index, &mut run, &mut output, &mut pending_break);
 
-                        if let Some(mut block) = self.block(child) {
-                            if pending_break {
-                                set_property(&mut block, "break", json!(true));
-                                pending_break = false;
+                        if let Some((mut block, break_after)) = self.block(child) {
+                            let style = self.style_of(child);
+                            if is_in_flow(style) {
+                                if pending_break {
+                                    set_property(&mut block, "break", json!(true));
+                                }
+                                pending_break = break_after;
                             }
 
-                            if matches!(
-                                self.style_of(child).get("break-after"),
-                                Some("page" | "always" | "left" | "right")
-                            ) {
-                                pending_break = true;
+                            if absolute
+                                && let Some(position) = self.initial_absolute_position(child)
+                            {
+                                set_style(&mut block, position);
+                                self.initial_positioned.push(block);
+                                if pending_break {
+                                    // Chromium advances the flow past a forced break at the
+                                    // source position, even when the box paints on page one.
+                                    let mut properties = Map::new();
+                                    properties.insert("break".into(), json!(true));
+                                    output.push(node("view", properties, Vec::new()));
+                                    pending_break = false;
+                                }
+                            } else {
+                                output.push(block);
                             }
-
-                            output.push(block);
                         }
                     } else {
                         run.push(self.inline(child));
@@ -723,8 +804,23 @@ impl Context<'_> {
             }
         }
 
-        self.flush(index, &mut run, &mut output);
-        output
+        self.flush_block_run(index, &mut run, &mut output, &mut pending_break);
+        (output, pending_break)
+    }
+
+    fn flush_block_run(
+        &mut self,
+        parent: usize,
+        run: &mut Vec<Inline>,
+        output: &mut Vec<Value>,
+        pending_break: &mut bool,
+    ) {
+        let first = output.len();
+        self.flush(parent, run, output);
+        if *pending_break && let Some(block) = output.get_mut(first) {
+            set_property(block, "break", json!(true));
+            *pending_break = false;
+        }
     }
 
     fn is_running(&self, index: usize) -> bool {
@@ -733,9 +829,67 @@ impl Context<'_> {
             .is_some_and(|position| position.starts_with("running("))
     }
 
+    /// First-page anchors with a definite top and horizontal insets through ordinary blocks.
+    /// A positioned ancestor, transform or unresolved static position keeps its local layout.
+    fn initial_absolute_position(&self, index: usize) -> Option<Map<String, Value>> {
+        let style = self.style_of(index);
+        let Length::Points(top) = css::length(style.get("top")?, style.font_size, self.root_size)?
+        else {
+            return None;
+        };
+        if !(0.0..self.initial_page_content_height).contains(&top)
+            || style.get("bottom").is_some_and(|value| value != "auto")
+            || style.get("right").is_some_and(|value| value != "auto")
+        {
+            return None;
+        }
+
+        let css_left = style.get("left").filter(|value| *value != "auto");
+        let mut left = 0.0;
+        let mut ancestor = self.elements[index].parent;
+        while let Some(parent) = ancestor {
+            let element = &self.elements[parent];
+            if element.name.is_empty() {
+                break;
+            }
+            let style = self.style_of(parent);
+            if style.display() != "block"
+                || style.get("position").is_some_and(|value| value != "static")
+                || style.get("transform").is_some_and(|value| value != "none")
+            {
+                return None;
+            }
+            if css_left.is_none() && element.name != "html" {
+                for property in ["margin-left", "padding-left", "border-left-width"] {
+                    if let Some(value) = style.get(property) {
+                        let Length::Points(points) =
+                            css::length(value, style.font_size, self.root_size)?
+                        else {
+                            return None;
+                        };
+                        left += points;
+                    }
+                }
+            }
+            ancestor = element.parent;
+        }
+
+        if let Some(value) = css_left {
+            let Length::Points(points) = css::length(value, style.font_size, self.root_size)?
+            else {
+                return None;
+            };
+            left = points;
+        }
+        Some(Map::from_iter([
+            ("top".into(), json!(round(self.initial_page_margins[0] + top))),
+            ("left".into(), json!(round(self.initial_page_margins[3] + left))),
+        ]))
+    }
+
     /// A running element as it is placed in a page margin box.
     pub fn running_block(&mut self, index: usize) -> Option<Value> {
-        let mut block = self.block(index)?;
+        let (mut block, _) = self.block(index)?;
 
         if let Some(style) = block["properties"]["style"].as_object_mut() {
             for key in ["marginTop", "marginBottom", "position", "top", "bottom"] {
@@ -792,8 +946,11 @@ impl Context<'_> {
         for child in own {
             match child {
                 Child::Element(child) if self.is_running(child) => {}
-                Child::Element(child) if self.elements[child].name == "img" => {
-                    if let Some(image) = self.image(child) {
+                Child::Element(child)
+                    if self.elements[child].name == "img"
+                        && self.style_of(child).display() != "none" =>
+                {
+                    if let Some(image) = self.inline_image(child) {
                         children.push(Inline::Image(image));
                     }
                 }
@@ -808,7 +965,13 @@ impl Context<'_> {
             }
         }
 
-        Inline::Span(style, children)
+        let href = (self.elements[index].name == "a")
+            .then(|| self.elements[index].attribute("href"))
+            .flatten()
+            .map(str::trim)
+            .filter(|href| supported_href(href))
+            .map(str::to_owned);
+        Inline::Span { style, href, children }
     }
 
     fn transform(&self, index: usize, text: &str) -> String {
@@ -916,7 +1079,7 @@ impl Context<'_> {
 
                 (!text.is_empty()).then(|| json!(text))
             }
-            Inline::Span(style, items) => {
+            Inline::Span { style, href, children: items } => {
                 let children: Vec<Value> = items
                     .into_iter()
                     .filter_map(|item| self.inline_value(item, preserve, last_space, parent))
@@ -926,12 +1089,12 @@ impl Context<'_> {
                     return None;
                 }
 
-                if style.is_empty() {
-                    // A span without styles of its own adds nothing: keep its text flat.
-                    return Some(json!({ "type": "text", "properties": {}, "children": children }));
+                let mut properties = with_style(style);
+                if let Some(href) = href {
+                    properties.insert("href".into(), json!(href));
                 }
 
-                Some(node("text", with_style(style), children))
+                Some(node("text", properties, children))
             }
         }
     }
@@ -942,7 +1105,7 @@ impl Context<'_> {
         let data = if let Some((_, data)) = source.split_once(";base64,") {
             Some(data.to_owned())
         } else {
-            self.images.get(&source).cloned()
+            self.images.get(&source).or_else(|| self.image_references.get(&source)).cloned()
         };
         if data.as_deref() == Some("") {
             return None;
@@ -963,11 +1126,9 @@ impl Context<'_> {
 
         for (attribute, key) in [("width", "width"), ("height", "height")] {
             if !style.contains_key(key)
-                && let Some(pixels) = element
-                    .attribute(attribute)
-                    .and_then(|value| value.trim_end_matches("px").parse::<f32>().ok())
+                && let Some(points) = image_attribute_length(element, attribute)
             {
-                style.insert(key.into(), json!(round(pixels * 0.75)));
+                style.insert(key.into(), json!(round(points)));
             }
         }
 
@@ -990,34 +1151,67 @@ impl Context<'_> {
         Some(node("image", properties, Vec::new()))
     }
 
-    /// One block-level element as a native node, or `None` when it shows nothing.
-    pub fn block(&mut self, index: usize) -> Option<Value> {
+    fn inline_image(&mut self, index: usize) -> Option<Value> {
+        let style = self.style_of(index);
+        let baseline =
+            matches!(style.get("vertical-align"), None | Some("baseline")) && is_in_flow(style);
+        let mut image = self.image(index)?;
+        if baseline {
+            set_property(&mut image, "inlineBaseline", json!(true));
+        }
+        Some(image)
+    }
+
+    /// A native block and whether its following sibling must start a new page.
+    pub fn block(&mut self, index: usize) -> Option<(Value, bool)> {
         let name = self.elements[index].name.clone();
         let display = self.style_of(index).display().to_owned();
+        let style = self.style_of(index);
+        let in_flow = is_in_flow(style);
+        let break_after = in_flow && is_forced_break(style.get("break-after"));
 
         if name == "img" {
-            return self.image(index);
+            return self.image(index).map(|image| (image, break_after));
         }
 
         self.check_family(index);
 
-        let mut value = match display.as_str() {
-            "table" | "inline-table" => self.table(index),
-            "grid" | "inline-grid" => self.grid(index),
-            "list-item" => self.list_item(index),
-            _ => self.plain_block(index, &display),
-        }?;
+        let (mut value, trailing_break) = match display.as_str() {
+            "table" | "inline-table" => (self.table(index)?, false),
+            "grid" | "inline-grid" => (self.grid(index)?, false),
+            "list-item" => (self.list_item(index)?, false),
+            _ => self.plain_block(index, &display)?,
+        };
 
         self.flags(index, &mut value, &name);
 
-        Some(value)
+        Some((value, break_after || (in_flow && trailing_break)))
     }
 
-    fn plain_block(&mut self, index: usize, display: &str) -> Option<Value> {
+    fn plain_block(&mut self, index: usize, display: &str) -> Option<(Value, bool)> {
         let computed = &self.computed[index];
         let parent = self.elements[index].parent.map(|parent| &self.computed[parent]);
         let mut style = box_style(computed, self.root_size, parent);
         let flex = matches!(display, "flex" | "inline-flex");
+
+        if display == "block"
+            && computed.get("position") == Some("fixed")
+            && let Some((image, floated)) = self.fixed_float_row(index, &style)
+        {
+            let mut children = Vec::new();
+            if let Some(image) = image.and_then(|image| self.image(image)) {
+                children.push(image);
+            }
+            if let Some((mut child, _)) = self.block(floated) {
+                set_style(&mut child, Map::from_iter([("marginLeft".into(), json!("auto"))]));
+                children.push(child);
+            }
+            self.placed_floats.insert(floated);
+            style.insert("flexDirection".into(), json!("row"));
+            style.insert("flexWrap".into(), json!("wrap"));
+            style.insert("alignItems".into(), json!("flex-start"));
+            return Some((node("view", with_style(style), children), false));
+        }
 
         if flex {
             let direction = computed.get("flex-direction").unwrap_or("row");
@@ -1056,7 +1250,15 @@ impl Context<'_> {
 
         self.flex_item(index, &mut style);
 
-        let children = self.block_children(index);
+        // Empty in-flow boxes can still separate pages. Keeping the box also preserves
+        // empty pages between consecutive forced breaks.
+        let has_page_boundary = is_in_flow(computed)
+            && (is_forced_break(computed.get("break-before"))
+                || is_forced_break(computed.get("break-after")));
+        let (children, trailing_break) = self.block_children(index);
+        // A normal block carries a forced break after its last in-flow child.
+        // Flex and grid have their own propagation rules.
+        let trailing_break = display == "block" && trailing_break;
         let only_text = children.len() == 1 && children[0]["type"] == "text" && !flex;
 
         if only_text {
@@ -1069,14 +1271,59 @@ impl Context<'_> {
                 object.insert("style".into(), Value::Object(style));
             }
 
-            return Some(text);
+            return Some((text, trailing_break));
         }
 
-        if children.is_empty() && !has_paint(&style) {
+        if children.is_empty() && !has_paint(&style) && !has_page_boundary {
             return None;
         }
 
-        Some(node("view", with_style(style), children))
+        Some((node("view", with_style(style), children), trailing_break))
+    }
+
+    /// A fixed-width print box can place a right float beside a single inline image.
+    /// A wrapping row models this case without changing ordinary block or inline layout.
+    fn fixed_float_row(
+        &self,
+        index: usize,
+        style: &Map<String, Value>,
+    ) -> Option<(Option<usize>, usize)> {
+        let computed = self.style_of(index);
+        if !style.get("width").is_some_and(|width| width != "auto")
+            || computed.get("direction") == Some("rtl")
+            || matches!(computed.get("white-space"), Some("pre" | "pre-wrap" | "break-spaces"))
+            || self.before[index].is_some()
+            || self.after[index].is_some()
+        {
+            return None;
+        }
+
+        let mut children = self.elements[index].children.iter().filter(|child| match child {
+            Child::Text(text) => {
+                !text.chars().all(|ch| matches!(ch, ' ' | '\t' | '\n' | '\r' | '\x0c'))
+            }
+            Child::Element(child) => self.style_of(*child).display() != "none",
+        });
+        let Child::Element(first) = *children.next()? else { return None };
+        let (image, floated) = match children.next() {
+            None => (None, first),
+            Some(Child::Element(second))
+                if self.elements[first].name == "img"
+                    && self.style_of(first).display() == "inline"
+                    && matches!(self.style_of(first).get("position"), None | Some("static"))
+                    && matches!(self.style_of(first).get("float"), None | Some("none")) =>
+            {
+                (Some(first), *second)
+            }
+            _ => return None,
+        };
+        let style = self.style_of(floated);
+        (children.next().is_none()
+            && style.display() == "block"
+            && style.get("float") == Some("right")
+            && matches!(style.get("position"), None | Some("static"))
+            && matches!(style.get("margin-left"), None | Some("auto")))
+        .then_some((image, floated))
     }
 
     /// The flex item properties of a child of a flex container.
@@ -1111,7 +1358,7 @@ impl Context<'_> {
     fn flags(&self, index: usize, value: &mut Value, name: &str) {
         let computed = &self.computed[index];
 
-        if matches!(computed.get("break-before"), Some("page" | "always" | "left" | "right")) {
+        if is_in_flow(computed) && is_forced_break(computed.get("break-before")) {
             set_property(value, "break", json!(true));
         }
 
@@ -1145,7 +1392,9 @@ impl Context<'_> {
             set_property(value, "role", json!(role));
         }
 
-        if let Some(id) = self.elements[index].attribute("id").filter(|id| valid_id(id)) {
+        if let Some(id) = self.elements[index].attribute("id").filter(|id| valid_id(id))
+            && self.anchor_ids.get(id) == Some(&index)
+        {
             set_property(value, "id", json!(id));
         }
     }
@@ -1157,7 +1406,7 @@ impl Context<'_> {
 
         style.insert("display".into(), json!("block"));
 
-        let mut body = self.block_children(index);
+        let (mut body, _) = self.block_children(index);
         let kind = computed.get("list-style-type").unwrap_or("disc").to_owned();
         let number = self.item_number(index);
         let marker = list_marker(&kind).map(|marker| marker(number));
@@ -1291,7 +1540,7 @@ impl Context<'_> {
             _ => 0.0,
         };
         let (row_gap, column_gap) = (gap("row-gap"), gap("column-gap"));
-        let items: Vec<Value> = self.block_children(index);
+        let (items, _) = self.block_children(index);
 
         style.insert("display".into(), json!("flex"));
         style.insert("flexDirection".into(), json!("column"));
@@ -1377,7 +1626,8 @@ impl Context<'_> {
             return None;
         }
 
-        // Each column's share: a stated width, or its longest single-column content.
+        // Each column's share: a stated width, or the largest content size
+        // estimate among the cells that span only this column.
         let mut weights = vec![1.0_f32; columns];
         let mut fixed: Vec<Option<Value>> = vec![None; columns];
 
@@ -1388,7 +1638,7 @@ impl Context<'_> {
                 let spans = span(&self.elements[*cell]);
 
                 if spans == 1 && column < columns {
-                    let length = text_length(self.elements, *cell) as f32;
+                    let length = self.table_content_weight(*cell, self.style_of(*cell).font_size);
 
                     weights[column] = weights[column].max(length);
 
@@ -1425,7 +1675,7 @@ impl Context<'_> {
         };
 
         if let Some(caption) = caption
-            && let Some(mut value) = self.block(caption)
+            && let Some((mut value, _)) = self.block(caption)
         {
             set_property(&mut value, "role", json!("caption"));
             native_rows.push(value);
@@ -1511,7 +1761,7 @@ impl Context<'_> {
     ) -> Option<Value> {
         let header = self.elements[cell].name == "th";
         let mut value = match self.plain_block(cell, "block") {
-            Some(value) => value,
+            Some((value, _)) => value,
             None => node("view", Map::new(), Vec::new()),
         };
 
@@ -1554,6 +1804,51 @@ impl Context<'_> {
                 Child::Text(_) => None,
             })
             .collect()
+    }
+
+    /// Estimate one column's share in character units. An inline image with an authored
+    /// width or upper bound contributes to the same line as the text around it.
+    fn table_content_weight(&self, index: usize, cell_font_size: f32) -> f32 {
+        self.elements[index]
+            .children
+            .iter()
+            .map(|child| match child {
+                Child::Text(text) => {
+                    text.split_whitespace().map(|word| word.chars().count() + 1).sum::<usize>()
+                        as f32
+                }
+                Child::Element(child) => {
+                    let element = &self.elements[*child];
+                    let style = self.style_of(*child);
+                    if style.display() == "none" || !is_in_flow(style) {
+                        0.0
+                    } else if element.name == "img" && style.display() == "inline" {
+                        // The CSS length parser also uses half the font size for one ch.
+                        self.image_width_hint(*child) / (cell_font_size * 0.5).max(1.0)
+                    } else {
+                        self.table_content_weight(*child, cell_font_size)
+                    }
+                }
+            })
+            .sum()
+    }
+
+    fn image_width_hint(&self, index: usize) -> f32 {
+        let style = self.style_of(index);
+        let length = |name| {
+            style.get(name).and_then(|value| css::length(value, style.font_size, self.root_size))
+        };
+        let cap = match length("max-width") {
+            Some(Length::Points(points)) => points,
+            _ => f32::INFINITY,
+        };
+        let width = match length("width") {
+            Some(Length::Points(points)) => Some(points),
+            None => image_attribute_length(&self.elements[index], "width"),
+            _ => None,
+        };
+        let width = width.unwrap_or(cap);
+        if width.is_finite() { width.min(cap).max(0.0) } else { 0.0 }
     }
 }
 
@@ -1626,18 +1921,11 @@ fn span(element: &Element) -> usize {
     element.attribute("colspan").and_then(|value| value.parse().ok()).unwrap_or(1).clamp(1, 64)
 }
 
-/// The characters of an element's text, a proxy for its widest content in table layout.
-fn text_length(elements: &[Element], index: usize) -> usize {
-    elements[index]
-        .children
-        .iter()
-        .map(|child| match child {
-            Child::Text(text) => {
-                text.split_whitespace().map(|word| word.chars().count() + 1).sum::<usize>()
-            }
-            Child::Element(child) => text_length(elements, *child),
-        })
-        .sum()
+fn image_attribute_length(element: &Element, attribute: &str) -> Option<f32> {
+    element
+        .attribute(attribute)
+        .and_then(|value| value.trim_end_matches("px").parse::<f32>().ok())
+        .map(|pixels| pixels * 0.75)
 }
 
 fn grid_tracks(value: &str) -> Vec<Map<String, Value>> {
@@ -1697,6 +1985,14 @@ fn has_paint(style: &Map<String, Value>) -> bool {
     })
 }
 
+fn is_in_flow(style: &Computed) -> bool {
+    !matches!(style.get("position"), Some("absolute" | "fixed"))
+}
+
+fn is_forced_break(value: Option<&str>) -> bool {
+    matches!(value, Some("page" | "always" | "left" | "right"))
+}
+
 fn set_property(value: &mut Value, name: &str, property: Value) {
     if let Some(properties) = value.get_mut("properties").and_then(Value::as_object_mut) {
         properties.insert(name.into(), property);
@@ -1718,6 +2014,17 @@ fn valid_id(id: &str) -> bool {
         && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | ':'))
 }
 
+fn supported_href(href: &str) -> bool {
+    if let Some(id) = href.strip_prefix('#') {
+        return valid_id(id);
+    }
+    href.len() <= 2048
+        && href.bytes().all(|byte| byte.is_ascii_graphic())
+        && ["https://", "http://"]
+            .iter()
+            .any(|prefix| href.strip_prefix(prefix).is_some_and(|rest| !rest.is_empty()))
+}
+
 fn shorten(text: &str) -> String {
     text.chars().take(60).collect()
 }
@@ -1727,7 +2034,7 @@ fn collapse(text: &str, last_space: &mut bool) -> String {
     let mut out = String::with_capacity(text.len());
 
     for character in text.chars() {
-        if matches!(character, ' ' | '\n' | '\t' | '\r' | '\u{c}') {
+        if is_collapsible_space(character) {
             if !*last_space {
                 out.push(' ');
                 *last_space = true;
@@ -1739,6 +2046,10 @@ fn collapse(text: &str, last_space: &mut bool) -> String {
     }
 
     out
+}
+
+fn is_collapsible_space(character: char) -> bool {
+    matches!(character, ' ' | '\n' | '\t' | '\r' | '\u{c}')
 }
 
 /// Removes the space a run ends with.
@@ -1775,7 +2086,7 @@ fn trim_end(children: &mut Vec<Value>) {
 fn contains_image(item: &Inline) -> bool {
     match item {
         Inline::Image(_) => true,
-        Inline::Span(_, items) => items.iter().any(contains_image),
+        Inline::Span { children, .. } => children.iter().any(contains_image),
         Inline::Text(_) | Inline::Break => false,
     }
 }
@@ -1787,13 +2098,17 @@ fn flatten_images(items: Vec<Inline>) -> Vec<Inline> {
 
     for item in items {
         match item {
-            Inline::Span(style, inner) if inner.iter().any(contains_image) => {
+            Inline::Span { style, href, children: inner } if inner.iter().any(contains_image) => {
                 let mut pending = Vec::new();
 
                 for piece in flatten_images(inner) {
                     if let Inline::Image(image) = piece {
                         if !pending.is_empty() {
-                            out.push(Inline::Span(style.clone(), std::mem::take(&mut pending)));
+                            out.push(Inline::Span {
+                                style: style.clone(),
+                                href: href.clone(),
+                                children: std::mem::take(&mut pending),
+                            });
                         }
 
                         out.push(Inline::Image(image));
@@ -1803,7 +2118,7 @@ fn flatten_images(items: Vec<Inline>) -> Vec<Inline> {
                 }
 
                 if !pending.is_empty() {
-                    out.push(Inline::Span(style, pending));
+                    out.push(Inline::Span { style, href, children: pending });
                 }
             }
             other => out.push(other),

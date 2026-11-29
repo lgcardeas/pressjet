@@ -40,7 +40,7 @@
     <meta property="og:image:height" content="630" />
     <meta
       property="og:image:alt"
-      content="Pressjet homepage showing the folded P and a 22.6 ms median HTTP time for a 20-page invoice batch."
+      content="Pressjet homepage showing the folded P and a 24.4 ms median HTTP time for a 20-page invoice batch."
     />
     <meta name="twitter:card" content="summary_large_image" />
     <meta
@@ -57,7 +57,7 @@
     />
     <meta
       name="twitter:image:alt"
-      content="Pressjet homepage showing the folded P and a 22.6 ms median HTTP time for a 20-page invoice batch."
+      content="Pressjet homepage showing the folded P and a 24.4 ms median HTTP time for a 20-page invoice batch."
     />
     <script type="application/ld+json">
       {
@@ -144,8 +144,8 @@
   &lt;h2&gt;Total due&lt;/h2&gt;&lt;p&gt;90.00 USD&lt;/p&gt;
 &lt;/body&gt;&lt;/html&gt;</code></pre>
           <p>
-            Save the markup as <code>invoice.html</code>. With the HTML worker
-            enabled, send it to <code>POST /v1/html</code> together with
+            Save the markup as <code>invoice.html</code>. Send it to
+            <code>POST /v1/html</code>, which compiles it with the native engine, together with
             <code>profile: "pdf-ua-1"</code>. Choose an HTTP example to save the
             tagged PDF.
           </p>

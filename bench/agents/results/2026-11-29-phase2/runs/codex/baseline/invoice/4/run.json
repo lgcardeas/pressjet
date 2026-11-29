@@ -1,0 +1,82 @@
+{
+ "agent": "codex",
+ "arm": "baseline",
+ "task": "invoice",
+ "repetition": 4,
+ "seconds": 66.7,
+ "timedOut": false,
+ "model": "gpt-6.1-terra",
+ "agentVersion": null,
+ "skills": [],
+ "failed": false,
+ "inputTokens": 179125,
+ "cachedInputTokens": 166272,
+ "outputTokens": 2854,
+ "costUsd": null,
+ "turns": null,
+ "toolCalls": 7,
+ "usedPressjet": false,
+ "usedSkill": false,
+ "verify": {
+  "ok": false,
+  "passed": 9,
+  "total": 10,
+  "pages": 6,
+  "checks": [
+   {
+    "check": "readable",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "pages",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "required_text",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "once_each",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "each_page_text",
+    "pass": false,
+    "detail": "absent (page, text): [(6, 'Unit price')]"
+   },
+   {
+    "check": "page_numbers",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "same_page",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "rows_not_split",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "inside_page",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "no_overlap",
+    "pass": true,
+    "detail": ""
+   }
+  ]
+ },
+ "exitCode": 0,
+ "cleanHome": true,
+ "rendererOperations": {},
+ "usageReported": true
+}

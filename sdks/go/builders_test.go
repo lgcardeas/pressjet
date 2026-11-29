@@ -222,3 +222,42 @@ func jsonEqual(a, b any) bool {
 	right, _ := json.Marshal(b)
 	return string(left) == string(right)
 }
+
+func TestTableProperties(t *testing.T) {
+	assertJSONString(t, pressjet.Table(pressjet.TableProps{
+		Columns: []pressjet.TableColumn{{Header: "Item"}},
+	}), `{"type":"table","properties":{"columns":[{"header":"Item"}]},"children":[]}`)
+	node := pressjet.Table(pressjet.TableProps{
+		Columns: []pressjet.TableColumn{
+			{Header: "Item"},
+			{Header: "Qty", Width: pressjet.Pt(60), Align: pressjet.TextAlignRight,
+				Style: &pressjet.Style{Color: "#333333"}},
+		},
+		Rows: [][]any{
+			{"Widget", 2.5},
+			{nil, pressjet.Text(pressjet.TextProps{}, "n/a")},
+		},
+		HeaderStyle: &pressjet.Style{FontSize: pressjet.Pt(9)}, RepeatHeader: new(false),
+		KeepWithNext: new(true), Break: new(true), ID: "items",
+	})
+	assertJSONString(t, node, `{"type":"table","properties":{"break":true,"rows":[["Widget",2.5],`+
+		`[null,{"type":"text","properties":{},"children":["n/a"]}]],"headerStyle":{"fontSize":9},`+
+		`"repeatHeader":false,"keepWithNext":true,"id":"items","columns":[{"header":"Item"},`+
+		`{"header":"Qty","width":60,"align":"right","style":{"color":"#333333"}}]},"children":[]}`)
+	defer func() {
+		if recover() == nil {
+			t.Fatal("a bool cell was accepted")
+		}
+	}()
+	pressjet.Table(pressjet.TableProps{
+		Columns: []pressjet.TableColumn{{Header: "Paid"}}, Rows: [][]any{{true}},
+	})
+}
+
+func TestHideOnFirstPage(t *testing.T) {
+	assertJSONString(t, pressjet.View(pressjet.ViewProps{Fixed: new(true), HideOnFirstPage: new(true)}),
+		`{"type":"view","properties":{"fixed":true,"hideOnFirstPage":true},"children":[]}`)
+	assertJSONString(t, pressjet.PageNumber("", pressjet.PageNumberProps{HideOnFirstPage: new(true)}),
+		`{"type":"text","properties":{"fixed":true,"hideOnFirstPage":true,`+
+			`"pageNumberText":"{pageNumber} / {totalPages}"},"children":[]}`)
+}

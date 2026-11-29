@@ -12,6 +12,7 @@ use Pressjet\Image;
 use Pressjet\Node;
 use Pressjet\Page;
 use Pressjet\Style;
+use Pressjet\Table;
 use Pressjet\Tests\Support\Fixtures;
 use Pressjet\Text;
 use Pressjet\View;
@@ -88,6 +89,7 @@ final class ConformanceTest extends TestCase
             'text' => Text::PROPERTIES,
             'image' => Image::PROPERTIES,
             'barcode' => Barcode::PROPERTIES,
+            'table' => Table::PROPERTIES,
         ];
 
         foreach ($classes as $type => $properties) {
@@ -145,7 +147,7 @@ final class ConformanceTest extends TestCase
      */
     public function testEveryBuilderDocumentsEveryStyleKey(): void
     {
-        foreach (['page', 'view', 'text', 'image', 'barcode', 'pageNumber'] as $builder) {
+        foreach (['page', 'view', 'text', 'image', 'barcode', 'table', 'pageNumber'] as $builder) {
             $doc = (string) (new \ReflectionFunction('Pressjet\\' . $builder))->getDocComment();
 
             foreach (Style::KEYS as $key) {

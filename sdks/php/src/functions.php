@@ -6,7 +6,7 @@ declare(strict_types=1);
  * Builders for Pressjet document trees.
  *
  * ```php
- * use function Pressjet\{document, page, view, text, image, barcode, pageNumber};
+ * use function Pressjet\{document, page, view, text, image, barcode, table, pageNumber};
  * ```
  *
  * Children may be strings, numbers (inside text), nodes, or arrays of them, which are flattened;
@@ -135,7 +135,7 @@ function document(array $properties, mixed ...$pages): Document
  * } $properties `size` is LETTER (the default), A4, LEGAL or A5, optionally followed by
  *              `landscape` or `portrait` (`'A4 landscape'`), or a width and a height with
  *              units (`'210mm 297mm'`).
- * @param View|Text|Image|Barcode|iterable<mixed>|null|false ...$children
+ * @param View|Text|Image|Barcode|Table|iterable<mixed>|null|false ...$children
  */
 function page(array $properties, mixed ...$children): Page
 {
@@ -224,6 +224,7 @@ function page(array $properties, mixed ...$children): Page
  *         borderLeftStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
  *     }|null,
  *     fixed?: bool|null,
+ *     hideOnFirstPage?: bool|null,
  *     wrap?: bool|null,
  *     keepTogether?: bool|null,
  *     break?: bool|null,
@@ -232,13 +233,13 @@ function page(array $properties, mixed ...$children): Page
  *     level?: int|null,
  *     alt?: string|null,
  *     id?: string|null,
- * } $properties `fixed` repeats the node on every page its parent spans, `wrap: false` keeps
- *              it on one page, `break` starts it on a new page, `keepWithNext` allows no
+ * } $properties `fixed` repeats the node on every page its parent spans (`hideOnFirstPage`
+ *              leaves it off the first of them), `wrap: false` keeps it on one page, `break` starts it on a new page, `keepWithNext` allows no
  *              page break before the next node. `role` places it in the structure of a
  *              tagged (PDF/UA) document (`artifact` leaves decoration out), with `level` (1 to
  *              6) for a heading and `alt` for a figure. `id` (`^[A-Za-z0-9_.:-]{1,64}$`) is a
  *              unique name the layout report lists in its anchors.
- * @param View|Text|Image|Barcode|iterable<mixed>|null|false ...$children
+ * @param View|Text|Image|Barcode|Table|iterable<mixed>|null|false ...$children
  */
 function view(array $properties, mixed ...$children): View
 {
@@ -328,6 +329,7 @@ function view(array $properties, mixed ...$children): View
  *         borderLeftStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
  *     }|null,
  *     fixed?: bool|null,
+ *     hideOnFirstPage?: bool|null,
  *     wrap?: bool|null,
  *     break?: bool|null,
  *     pageNumberText?: string|null,
@@ -435,6 +437,8 @@ function text(array $properties, mixed ...$children): Text
  * @param string|null $alt Alternative text.
  * @param string|null $id A unique name (`^[A-Za-z0-9_.:-]{1,64}$`) the layout report lists in
  *                        its anchors.
+ * @param bool|null $hideOnFirstPage With `fixed`, leave it off the first page it would repeat
+ *                                     on.
  */
 function image(
     ?string $src = null,
@@ -447,6 +451,7 @@ function image(
     ?string $role = null,
     ?string $alt = null,
     ?string $id = null,
+    ?bool $hideOnFirstPage = null,
     ?bool $inlineBaseline = null,
 ): Image {
     return new Image(
@@ -460,6 +465,7 @@ function image(
         role: $role,
         alt: $alt,
         id: $id,
+        hideOnFirstPage: $hideOnFirstPage,
         inlineBaseline: $inlineBaseline,
     );
 }
@@ -558,6 +564,8 @@ function image(
  * @param string|null $alt Alternative text; `Barcode` when absent.
  * @param string|null $id A unique name (`^[A-Za-z0-9_.:-]{1,64}$`) the layout report lists in
  *                        its anchors.
+ * @param bool|null $hideOnFirstPage With `fixed`, leave it off the first page it would repeat
+ *                                     on.
  */
 function barcode(
     string $format,
@@ -572,6 +580,7 @@ function barcode(
     ?string $role = null,
     ?string $alt = null,
     ?string $id = null,
+    ?bool $hideOnFirstPage = null,
 ): Barcode {
     return new Barcode(
         format: $format,
@@ -586,12 +595,286 @@ function barcode(
         role: $role,
         alt: $alt,
         id: $id,
+        hideOnFirstPage: $hideOnFirstPage,
+    );
+}
+
+/**
+ * A table: a header row that repeats on every page the table reaches, and one row per entry of
+ * `$rows` that is never split. The engine lays it out as views; a column without a width takes an
+ * equal share of what is left.
+ *
+ * @param list<string|array{
+ *     header?: string,
+ *     width?: int|float|string,
+ *     align?: 'left'|'center'|'right',
+ *     style?: array<string, mixed>,
+ * }> $columns 1 to 50 columns, left to right: a header string, or an array whose `width` is in
+ *             points or a length such as `'25mm'` or `'20%'` and whose `style` applies to every
+ *             cell of the column, header included.
+ * @param iterable<iterable<string|int|float|View|Text|Image|Barcode|Table|null>>|null $rows
+ *        One cell per column: a string, a number, null for an empty cell, or a node.
+ * @param array{
+ *     display?: 'flex'|'block',
+ *     boxSizing?: 'border-box'|'content-box',
+ *     flex?: int|float|string,
+ *     flexDirection?: 'column'|'row'|'column-reverse'|'row-reverse',
+ *     flexWrap?: 'nowrap'|'wrap'|'wrap-reverse',
+ *     alignSelf?: 'auto'|'flex-start'|'flex-end'|'center'|'stretch'|'baseline',
+ *     alignItems?: 'flex-start'|'flex-end'|'center'|'stretch'|'baseline',
+ *     justifyContent?: 'flex-start'|'flex-end'|'center'|'space-between'|'space-around'|'space-evenly',
+ *     gap?: int|float|string,
+ *     width?: int|float|string,
+ *     height?: int|float|string,
+ *     maxWidth?: int|float|string,
+ *     maxHeight?: int|float|string,
+ *     minWidth?: int|float|string,
+ *     minHeight?: int|float|string,
+ *     top?: int|float|string,
+ *     bottom?: int|float|string,
+ *     left?: int|float|string,
+ *     right?: int|float|string,
+ *     padding?: int|float|string,
+ *     paddingVertical?: int|float|string,
+ *     paddingHorizontal?: int|float|string,
+ *     paddingTop?: int|float|string,
+ *     paddingBottom?: int|float|string,
+ *     paddingLeft?: int|float|string,
+ *     paddingRight?: int|float|string,
+ *     margin?: int|float|string,
+ *     marginTop?: int|float|string,
+ *     marginBottom?: int|float|string,
+ *     marginLeft?: int|float|string,
+ *     marginRight?: int|float|string,
+ *     marginVertical?: int|float|string,
+ *     marginHorizontal?: int|float|string,
+ *     fontFamily?: 'Helvetica'|'Times-Roman'|'Courier'|'Archivo'|string,
+ *     fontSize?: int|float|string,
+ *     fontWeight?: int|float|'thin'|'hairline'|'ultralight'|'extralight'|'light'|'normal'|'medium'|'semibold'|'demibold'|'bold'|'ultrabold'|'extrabold'|'heavy'|'black',
+ *     fontStyle?: 'normal'|'italic'|'oblique',
+ *     letterSpacing?: int|float|string,
+ *     lineHeight?: int|float|string,
+ *     textAlign?: 'left'|'right'|'center'|'justify',
+ *     textDecoration?: string,
+ *     orphans?: int,
+ *     widows?: int,
+ *     color?: string,
+ *     backgroundColor?: string,
+ *     position?: 'relative'|'absolute',
+ *     borderRadius?: int|float|string,
+ *     borderWidth?: int|float|string,
+ *     borderColor?: string,
+ *     borderStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *     borderTop?: int|float|string,
+ *     borderRight?: int|float|string,
+ *     borderBottom?: int|float|string,
+ *     borderLeft?: int|float|string,
+ *     borderTopWidth?: int|float|string,
+ *     borderBottomWidth?: int|float|string,
+ *     borderTopColor?: string,
+ *     borderBottomColor?: string,
+ *     objectFit?: 'fill'|'contain'|'cover'|'none'|'scale-down',
+ *     objectPosition?: string,
+ *     opacity?: int|float,
+ *     transform?: string,
+ *     transformOrigin?: string,
+ *     borderTopStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *     borderRightWidth?: int|float|string,
+ *     borderRightColor?: string,
+ *     borderRightStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *     borderBottomStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *     borderLeftWidth?: int|float|string,
+ *     borderLeftColor?: string,
+ *     borderLeftStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ * }|null $style Styles of the table's view.
+ * @param array{
+ *     display?: 'flex'|'block',
+ *     boxSizing?: 'border-box'|'content-box',
+ *     flex?: int|float|string,
+ *     flexDirection?: 'column'|'row'|'column-reverse'|'row-reverse',
+ *     flexWrap?: 'nowrap'|'wrap'|'wrap-reverse',
+ *     alignSelf?: 'auto'|'flex-start'|'flex-end'|'center'|'stretch'|'baseline',
+ *     alignItems?: 'flex-start'|'flex-end'|'center'|'stretch'|'baseline',
+ *     justifyContent?: 'flex-start'|'flex-end'|'center'|'space-between'|'space-around'|'space-evenly',
+ *     gap?: int|float|string,
+ *     width?: int|float|string,
+ *     height?: int|float|string,
+ *     maxWidth?: int|float|string,
+ *     maxHeight?: int|float|string,
+ *     minWidth?: int|float|string,
+ *     minHeight?: int|float|string,
+ *     top?: int|float|string,
+ *     bottom?: int|float|string,
+ *     left?: int|float|string,
+ *     right?: int|float|string,
+ *     padding?: int|float|string,
+ *     paddingVertical?: int|float|string,
+ *     paddingHorizontal?: int|float|string,
+ *     paddingTop?: int|float|string,
+ *     paddingBottom?: int|float|string,
+ *     paddingLeft?: int|float|string,
+ *     paddingRight?: int|float|string,
+ *     margin?: int|float|string,
+ *     marginTop?: int|float|string,
+ *     marginBottom?: int|float|string,
+ *     marginLeft?: int|float|string,
+ *     marginRight?: int|float|string,
+ *     marginVertical?: int|float|string,
+ *     marginHorizontal?: int|float|string,
+ *     fontFamily?: 'Helvetica'|'Times-Roman'|'Courier'|'Archivo'|string,
+ *     fontSize?: int|float|string,
+ *     fontWeight?: int|float|'thin'|'hairline'|'ultralight'|'extralight'|'light'|'normal'|'medium'|'semibold'|'demibold'|'bold'|'ultrabold'|'extrabold'|'heavy'|'black',
+ *     fontStyle?: 'normal'|'italic'|'oblique',
+ *     letterSpacing?: int|float|string,
+ *     lineHeight?: int|float|string,
+ *     textAlign?: 'left'|'right'|'center'|'justify',
+ *     textDecoration?: string,
+ *     orphans?: int,
+ *     widows?: int,
+ *     color?: string,
+ *     backgroundColor?: string,
+ *     position?: 'relative'|'absolute',
+ *     borderRadius?: int|float|string,
+ *     borderBottomLeftRadius?: int|float|string,
+ *     borderBottomRightRadius?: int|float|string,
+ *     borderTopRightRadius?: int|float|string,
+ *     borderTopLeftRadius?: int|float|string,
+ *     borderWidth?: int|float|string,
+ *     borderColor?: string,
+ *     borderStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *     borderTop?: int|float|string,
+ *     borderRight?: int|float|string,
+ *     borderBottom?: int|float|string,
+ *     borderLeft?: int|float|string,
+ *     borderTopWidth?: int|float|string,
+ *     borderBottomWidth?: int|float|string,
+ *     borderTopColor?: string,
+ *     borderBottomColor?: string,
+ *     objectFit?: 'fill'|'contain'|'cover'|'none'|'scale-down',
+ *     objectPosition?: string,
+ *     opacity?: int|float,
+ *     transform?: string,
+ *     transformOrigin?: string,
+ *     borderTopStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *     borderRightWidth?: int|float|string,
+ *     borderRightColor?: string,
+ *     borderRightStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *     borderBottomStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *     borderLeftWidth?: int|float|string,
+ *     borderLeftColor?: string,
+ *     borderLeftStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ * }|null $headerStyle Styles of the header row, over its defaults.
+ * @param array{
+ *     display?: 'flex'|'block',
+ *     boxSizing?: 'border-box'|'content-box',
+ *     flex?: int|float|string,
+ *     flexDirection?: 'column'|'row'|'column-reverse'|'row-reverse',
+ *     flexWrap?: 'nowrap'|'wrap'|'wrap-reverse',
+ *     alignSelf?: 'auto'|'flex-start'|'flex-end'|'center'|'stretch'|'baseline',
+ *     alignItems?: 'flex-start'|'flex-end'|'center'|'stretch'|'baseline',
+ *     justifyContent?: 'flex-start'|'flex-end'|'center'|'space-between'|'space-around'|'space-evenly',
+ *     gap?: int|float|string,
+ *     width?: int|float|string,
+ *     height?: int|float|string,
+ *     maxWidth?: int|float|string,
+ *     maxHeight?: int|float|string,
+ *     minWidth?: int|float|string,
+ *     minHeight?: int|float|string,
+ *     top?: int|float|string,
+ *     bottom?: int|float|string,
+ *     left?: int|float|string,
+ *     right?: int|float|string,
+ *     padding?: int|float|string,
+ *     paddingVertical?: int|float|string,
+ *     paddingHorizontal?: int|float|string,
+ *     paddingTop?: int|float|string,
+ *     paddingBottom?: int|float|string,
+ *     paddingLeft?: int|float|string,
+ *     paddingRight?: int|float|string,
+ *     margin?: int|float|string,
+ *     marginTop?: int|float|string,
+ *     marginBottom?: int|float|string,
+ *     marginLeft?: int|float|string,
+ *     marginRight?: int|float|string,
+ *     marginVertical?: int|float|string,
+ *     marginHorizontal?: int|float|string,
+ *     fontFamily?: 'Helvetica'|'Times-Roman'|'Courier'|'Archivo'|string,
+ *     fontSize?: int|float|string,
+ *     fontWeight?: int|float|'thin'|'hairline'|'ultralight'|'extralight'|'light'|'normal'|'medium'|'semibold'|'demibold'|'bold'|'ultrabold'|'extrabold'|'heavy'|'black',
+ *     fontStyle?: 'normal'|'italic'|'oblique',
+ *     letterSpacing?: int|float|string,
+ *     lineHeight?: int|float|string,
+ *     textAlign?: 'left'|'right'|'center'|'justify',
+ *     textDecoration?: string,
+ *     orphans?: int,
+ *     widows?: int,
+ *     color?: string,
+ *     backgroundColor?: string,
+ *     position?: 'relative'|'absolute',
+ *     borderRadius?: int|float|string,
+ *     borderBottomLeftRadius?: int|float|string,
+ *     borderBottomRightRadius?: int|float|string,
+ *     borderTopRightRadius?: int|float|string,
+ *     borderTopLeftRadius?: int|float|string,
+ *     borderWidth?: int|float|string,
+ *     borderColor?: string,
+ *     borderStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *     borderTop?: int|float|string,
+ *     borderRight?: int|float|string,
+ *     borderBottom?: int|float|string,
+ *     borderLeft?: int|float|string,
+ *     borderTopWidth?: int|float|string,
+ *     borderBottomWidth?: int|float|string,
+ *     borderTopColor?: string,
+ *     borderBottomColor?: string,
+ *     objectFit?: 'fill'|'contain'|'cover'|'none'|'scale-down',
+ *     objectPosition?: string,
+ *     opacity?: int|float,
+ *     transform?: string,
+ *     transformOrigin?: string,
+ *     borderTopStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *     borderRightWidth?: int|float|string,
+ *     borderRightColor?: string,
+ *     borderRightStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *     borderBottomStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *     borderLeftWidth?: int|float|string,
+ *     borderLeftColor?: string,
+ *     borderLeftStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ * }|null $rowStyle Styles of each body row, over its defaults.
+ * @param bool|null $repeatHeader `false` prints the header row only on the table's first page.
+ * @param bool|null $keepWithNext No page break between the table and the next node.
+ * @param bool|null $break Start the table on a new page.
+ * @param string|null $id A unique name (`^[A-Za-z0-9_.:-]{1,64}$`) the layout report lists in
+ *                        its anchors.
+ */
+function table(
+    array $columns,
+    ?iterable $rows = null,
+    ?array $style = null,
+    ?array $headerStyle = null,
+    ?array $rowStyle = null,
+    ?bool $repeatHeader = null,
+    ?bool $keepWithNext = null,
+    ?bool $break = null,
+    ?string $id = null,
+): Table {
+    return new Table(
+        columns: $columns,
+        rows: $rows,
+        style: $style,
+        headerStyle: $headerStyle,
+        rowStyle: $rowStyle,
+        repeatHeader: $repeatHeader,
+        keepWithNext: $keepWithNext,
+        break: $break,
+        id: $id,
     );
 }
 
 /**
  * A text node showing the page number; `{pageNumber}` and `{totalPages}` are filled in.
- * It is fixed (repeated on every page) unless `fixed` is false.
+ * It is fixed (repeated on every page) unless `fixed` is false; `hideOnFirstPage` leaves it off
+ * the first page.
  *
  * @param array{
  *     display?: 'flex'|'block',
@@ -675,6 +958,12 @@ function pageNumber(
     string $template = '{pageNumber} / {totalPages}',
     ?array $style = null,
     bool $fixed = true,
+    ?bool $hideOnFirstPage = null,
 ): Text {
-    return new Text(['fixed' => $fixed, 'pageNumberText' => $template, 'style' => $style], []);
+    return new Text([
+        'fixed' => $fixed,
+        'hideOnFirstPage' => $hideOnFirstPage,
+        'pageNumberText' => $template,
+        'style' => $style,
+    ], []);
 }

@@ -51,5 +51,15 @@ pub use fonts::{font_families, install_fonts};
 /// Verification codes: the installed key and reading a scanned code.
 pub use verification::{digest, install_verification_key, verification_public_key, verify};
 
+/// The text of each page of a layout, line by line, the cells of one line joined with " | ".
+/// The command line prints it after a render so the result can be checked without a PDF reader.
+pub fn page_lines(
+    layout: Option<&serde_json::Value>,
+    fonts: Option<&serde_json::Value>,
+    limits: &Limits,
+) -> Result<Vec<Vec<String>>, String> {
+    layout::page_lines(layout, fonts, limits)
+}
+
 /// The page sizes a page may name in `size`. Without one a page is `LETTER`.
 pub const PAGE_SIZES: [&str; 4] = ["LETTER", "A4", "LEGAL", "A5"];

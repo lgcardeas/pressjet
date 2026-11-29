@@ -49,7 +49,7 @@ Requests with `"engine": "reference"` go to the WeasyPrint service instead. The 
 
 The HTML process validates a closed print profile and lays out the supplied document in a fresh child process. The resolver serves attached images. Standard invoices return positioned JSON to a native worker for validation and PDF writing. Documents with a selected brand font, PDF/UA semantics or box shadows are written inside the isolated child. The PDF/UA finisher uses source element identities to reconnect table fragments across pages and to associate values with their column and row headers.
 
-For standard HTML, the isolated process can use the [Rust row layout engine](../services/html/native/src/lib.rs). Its HTML5 tokenizer handles explicitly nested print markup and passes the resulting tree through the same input policy. The worker measures one representative flex row with the document's fonts and shapes each distinct cell value within the job. Rust resolves fixed and growing column widths, positions the text, and groups complete rows by the space available on each page. The print engine renders the remaining page content, including ambiguous boundary rows and CSS page counters. The worker verifies each group's position and expanded box count before writing the positioned document. If the CSS depends on sibling position, text needs wrapping, or the measured geometry disagrees, it renders the original tree within the existing worker deadline.
+Inside the reference service, the isolated process can use a [Rust row layout engine](../services/html/native/src/lib.rs). Its HTML5 tokenizer handles explicitly nested print markup and passes the resulting tree through the same input policy. The worker measures one representative flex row with the document's fonts and shapes each distinct cell value within the job. Rust resolves fixed and growing column widths, positions the text, and groups complete rows by the space available on each page. The print engine renders the remaining page content, including ambiguous boundary rows and CSS page counters. The worker verifies each group's position and expanded box count before writing the positioned document. If the CSS depends on sibling position, text needs wrapping, or the measured geometry disagrees, it renders the original tree within the existing worker deadline.
 
 The container has no external network connection. The parent verifies the font catalog at startup. Its children have a process memory limit and a wall-clock timer. The socket protocol and both images are versioned and deployed together. [Deployment and limits](self-hosting.md#the-optional-reference-service)
 
@@ -80,7 +80,8 @@ cost time in proportion to the square of its length. Instead:
 - Page-number text is filled in only where a pass lays it out.
 
 The result is the same layout node for node (the tests paginate both ways and compare every box and
-line), at about 2 ms of CPU time per page on the [invoice benchmark](../README.md#benchmarks).
+line), at 1.3 to 2.6 ms of CPU time per page from 1 to 500 pages on the
+[page-count benchmark](../README.md#page-count-and-concurrent-clients).
 
 **Painting** (`layout/paint.rs`) writes the PDF with [Krilla](https://github.com/LaurenzV/krilla),
 embedding font subsets. No creation date is written, so output is deterministic.

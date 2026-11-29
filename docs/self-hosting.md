@@ -122,10 +122,13 @@ Benchmarks should send distinct documents, or read this header, to measure rende
 ## Sizing and scaling
 
 - A worker renders one job at a time, so `PRESSJET_WORKERS` equal to the CPUs is right for most
-  loads. Each worker process uses 15–40 MiB for ordinary documents and up to
-  `PRESSJET_WORKER_HEAP_MB` for large ones.
-- A page costs about 2 ms of CPU for ordinary documents (text, tables, small images), so one CPU
-  renders a few hundred one-page documents per second; heavy images and very dense pages cost
+  loads. A worker may grow up to `PRESSJET_WORKER_HEAP_MB`; a 500-page invoice needed
+  `PRESSJET_WORKER_HEAP_MB=900` and fails at the default 512. A fresh one-worker container used
+  2.8 MiB, and the warm service measured about 15–28 MiB on the
+  [invoice benchmark](../bench/competitors/README.md), including charged file cache.
+- On the [page-count benchmark](../README.md#page-count-and-concurrent-clients) a page cost
+  1.3–2.6 ms of CPU, and one pinned CPU served 593 one-page documents per second to one client
+  (p95 2.2 ms) and 791 to eight clients (p95 13.7 ms). Heavy images and very dense pages cost
   more. Measure your own documents with `bench/bench.py`.
 - The server keeps no state that matters between requests (the cache is an optimization), so scale
   out by running more instances behind a load balancer. Rate limits are per instance: divide a
@@ -218,12 +221,12 @@ with it. It listens on a private Unix socket shared with the Rust server. From t
 docker compose -f deploy/docker-compose.yml -f deploy/html.compose.yml up -d --build
 ```
 
-Check that `GET /v1/info` lists `html`. Send populated UTF-8 HTML to the same authenticated server used for native documents.
+Without the socket, a request with `"engine": "reference"` gets `501 html_not_configured`. Send populated UTF-8 HTML with `"engine": "reference"` to the same authenticated server used for native documents; the response header `x-pressjet-engine: reference` says the service printed it.
 
 ```sh
 curl --fail-with-body http://localhost:8080/v1/html \
   -H "Authorization: Bearer $PRESSJET_API_KEY" -H 'Content-Type: application/json' \
-  -d '{"version":1,"html":"<h1>Invoice 42</h1><p>Total due: 100 USD</p>"}' -o invoice.pdf
+  -d '{"version":1,"engine":"reference","html":"<h1>Invoice 42</h1><p>Total due: 100 USD</p>"}' -o invoice.pdf
 ```
 
 The print profile accepts paragraphs, headings, tables, repeated table headers, running headers and footers, inline print CSS and attached stylesheets. Supply PNG/JPEG bytes under `images` keyed by the exact resource name used in the document. External stylesheet links, scripts, event attributes, CSS imports and unattached resources are refused. See the [tested templates and fidelity measurements](../experiments/html-invoices/COMMON.md).
@@ -232,7 +235,7 @@ Set `PRESSJET_HTML_MAX_BYTES` for Compose to select an HTML source limit between
 
 Each conversion runs in a fresh subprocess with a ceiling of 512 MiB of virtual memory, lowered by `PRESSJET_WORKER_HEAP_MB`. One service instance can run two conversions concurrently. Compose gives it a read-only root filesystem, private writable temporary storage, a process cap and no network interface for external connections. Mount the socket volume only in its matching API container. Build and restart the pair together whenever updating the protocol, renderer or fonts.
 
-**Native HTML row layout.** The HTML worker automatically accelerates a run of at least eight matching top-level flex rows with fixed or growing text columns, including Latin invoice text and currency symbols. Page-edge rows, complex selectors, HTML tables, attached resources and PDF/UA retain their print-layout support. To compare a template against the reference renderer, set `PRESSJET_HTML_NATIVE_ROWS=0` on the HTML worker and recreate it. Set it to `1` to enable the optimization again. Both modes accept the same HTTP and SDK requests. [Implementation and fidelity checks](architecture.md#optional-html-service)
+**Row layout inside the reference service.** The reference service automatically accelerates a run of at least eight matching top-level flex rows with fixed or growing text columns, including Latin invoice text and currency symbols. Page-edge rows, complex selectors, HTML tables, attached resources and PDF/UA retain their print-layout support. To compare a template against the reference renderer, set `PRESSJET_HTML_NATIVE_ROWS=0` on the HTML service container and recreate it. Set it to `1` to enable the optimization again. This setting affects only `"engine": "reference"` requests; the default native path does not use it. [Implementation and fidelity checks](architecture.md#optional-html-reference-service)
 
 **Brand fonts.** Install trusted, static TrueType files read-only under `/usr/local/share/fonts` in the HTML container. Set `PRESSJET_HTML_FONTS` on that container to a comma-separated list of their family names. Select a default with the request's `fontFamily`. A CSS declaration on an element can override the default. The service checks the declared faces and embedding flags at startup. The branded and tagged PDF writer rejects missing glyphs and failed font subsetting. Supply only fonts licensed for every tenant of that deployment. Use a separate deployment for a private tenant catalog.
 
@@ -254,15 +257,15 @@ services/html/check-deployment.sh pressjet:local results.csv
 python3 bench/html_service.py --plot results.csv results.png
 ```
 
-The November 28, 2026 run on an Intel Core i7-1265U used the release images, a two-CPU/1 GiB cap for the API, and one CPU/1 GiB for the network-isolated HTML service. One warm-up pair per length preceded seven measured pairs. Requests ran sequentially, alternated format order and used unique titles with caching disabled. Both formats carried the same freight charges. Layout and pagination can differ. Poppler checked the order of every item and the last charge and total outside the measured interval.
+The command measures the deployment under test. The figures below come from the [service benchmark](../bench/competitors/README.md) of 29 November 2026 on an Intel Core i7-1265U: a release build, one pinned logical CPU and 1 GiB per container, one worker, and 21 warm sequential requests per cell. HTML went to `POST /v1/html` on the default native path.
 
-| Invoice items | Input | HTTP median | CPU median, both containers | API peak RAM¹ | HTML worker peak RAM¹ |
-| ---: | --- | ---: | ---: | ---: | ---: |
-| 1 | HTML | 100.78 ms | 108.21 ms | 21.48 MiB | 54.29 MiB |
-| 1 | JSON | 3.37 ms | 2.60 ms | 20.87 MiB | 39.42 MiB |
-| 100 | HTML | 445.69 ms | 449.54 ms | 19.23 MiB | 62.37 MiB |
-| 100 | JSON | 15.45 ms | 13.79 ms | 18.83 MiB | 39.17 MiB |
-| 500 | HTML | 4,008.48 ms | 4,010.28 ms | 19.70 MiB | 98.02 MiB |
-| 500 | JSON | 51.59 ms | 51.65 ms | 21.29 MiB | 38.66 MiB |
+| Invoice items | Input | HTTP median | CPU median | Peak RAM¹ |
+| ---: | --- | ---: | ---: | ---: |
+| 1 | HTML | 2.51 ms | 1.98 ms | 15.07 MiB |
+| 1 | JSON | 2.00 ms | 1.52 ms | 15.32 MiB |
+| 100 | HTML | 13.46 ms | 12.39 ms | 16.18 MiB |
+| 100 | JSON | 7.77 ms | 7.43 ms | 16.39 MiB |
+| 500 | HTML | 57.31 ms | 55.72 ms | 28.04 MiB |
+| 500 | JSON | 31.95 ms | 31.47 ms | 28.41 MiB |
 
-¹ Median of per-request cgroup memory peaks sampled every 5 ms. The HTML service stayed running during JSON requests, so its figures on those rows include idle memory. These samples measure one host and workload. [Raw CSV](../bench/results/html-production.csv)
+¹ Median of per-request peaks of the container's cgroup `memory.current`, which includes the warm service and charged file cache. These samples measure one host and workload. [Summary CSV](../bench/results/competitors-2026-11-29-summary.csv)

@@ -40,7 +40,7 @@ const MAXIMUM_LINT_DEPTH: usize = 40;
 const SIDES: [(usize, &str); 4] =
     [(TOP, "top"), (RIGHT, "right"), (BOTTOM, "bottom"), (LEFT, "left")];
 const NODE_KEYS: [&str; 3] = ["type", "properties", "children"];
-const NODE_KINDS: [&str; 5] = ["document", "page", "view", "text", "image"];
+const NODE_KINDS: [&str; 6] = ["document", "page", "view", "text", "image", "table"];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Severity {
@@ -215,7 +215,8 @@ fn style_advice(key: &str) -> String {
         "boxShadow" | "aspectRatio" | "filter" | "backgroundImage" => {
             "The format has no such style. Remove it."
         }
-        "fixed" | "wrap" | "break" | "keepTogether" | "keepWithNext" | "pageNumberText" | "src" => {
+        "fixed" | "hideOnFirstPage" | "wrap" | "break" | "keepTogether" | "keepWithNext"
+        | "pageNumberText" | "src" => {
             "It is a property, not a style: move it out of \"style\", beside it in \"properties\"."
         }
         "size" | "orientation" => {
@@ -237,8 +238,8 @@ fn style_advice(key: &str) -> String {
 /// What to write instead of a node type the format does not have.
 fn kind_advice(kind: &str) -> String {
     let known = match kind.to_lowercase().as_str() {
-        "table" | "tr" | "td" | "th" | "row" | "cell" | "column" | "grid" => {
-            "Build tables from views: each row is a view with flexDirection: \"row\", each cell a view or text with a width or flex."
+        "tr" | "td" | "th" | "row" | "cell" | "column" | "grid" | "thead" | "tbody" => {
+            "Use a \"table\" node: properties columns (header, width, align) and rows (lists of cells)."
         }
         "div" | "section" | "box" | "container" | "block" | "group" | "stack" | "header"
         | "footer" => "Use \"view\".",
@@ -269,8 +270,10 @@ fn kind_advice(kind: &str) -> String {
 /// What to do with a key written beside `type`, `properties` and `children`.
 fn node_key_advice(key: &str) -> String {
     let known = match key {
-        "style" | "fixed" | "wrap" | "break" | "keepTogether" | "keepWithNext" | "src" | "size"
-        | "title" | "author" | "pageNumberText" => "Move it inside \"properties\".",
+        "style" | "fixed" | "hideOnFirstPage" | "wrap" | "break" | "keepTogether"
+        | "keepWithNext" | "src" | "size" | "title" | "author" | "pageNumberText" => {
+            "Move it inside \"properties\"."
+        }
         "props" | "attributes" | "attrs" | "property" => "Rename it to \"properties\".",
         "content" | "text" | "value" | "child" | "items" => "Put it in the \"children\" array.",
         "kind" | "name" | "tag" | "node" => "Rename it to \"type\".",
@@ -302,6 +305,10 @@ fn property_advice(key: &str, kind: &str, allowed: &[&str]) -> String {
             "Use wrap: false on a view around the nodes that must stay together."
         }
         "render" => "Dynamic content is not available. Page numbers use pageNumberText.",
+        "showOnFirstPage" | "skipFirstPage" | "hideFirstPage" | "firstPage" | "notFirstPage"
+        | "fromPage" | "startPage" => {
+            "To leave a fixed header off the first page, set hideOnFirstPage: true on it."
+        }
         "debug" | "id" | "key" | "className" | "bookmark" | "dpi" | "cache" => "Remove it.",
         _ => "",
     };
@@ -439,6 +446,24 @@ impl Lint<'_> {
 
             return;
         };
+
+        // A table is read as the views it becomes; a mistake in its columns or rows is one finding.
+        if node.get("type").and_then(Value::as_str) == Some("table") {
+            match super::table::table(value, "") {
+                Ok(view) => self.node(&view, parent, depth),
+                Err(refusal) => {
+                    let (message, suffix) = refusal.rsplit_once(" at ").unwrap_or((&refusal, ""));
+
+                    self.report.refuse(
+                        &self.at(suffix),
+                        message.to_owned(),
+                        "A table has columns (a header, or { header, width, align, style }) and rows, each a list of one cell per column.",
+                    );
+                }
+            }
+
+            return;
+        }
 
         for key in node.keys().filter(|key| !NODE_KEYS.contains(&key.as_str())) {
             let message = format!("unknown node key \"{}\"", shown(key));
@@ -1258,6 +1283,91 @@ fn check_with_fonts(layout: Option<&Value>, limits: &Limits) -> Vec<u8> {
     }
 }
 
+/// The text of each page as a reader of the PDF finds it: lines from top to bottom, and the
+/// pieces of one line (the cells of a table row) joined left to right. The command line prints
+/// it so an agent can check a document without extracting the text from the PDF again.
+pub fn page_lines(
+    layout: Option<&Value>,
+    fonts: Option<&Value>,
+    limits: &Limits,
+) -> Result<Vec<Vec<String>>, String> {
+    crate::fonts::with_request_fonts(fonts, || {
+        let (document, _) = tree::build_with_pointers(layout, limits)?;
+        let laid = lay_out(document.pages, limits)?;
+
+        Ok(laid
+            .pages
+            .iter()
+            .map(|page| {
+                let mut pieces = Vec::new();
+
+                collect_lines(&page.node, (0.0, 0.0), &mut pieces);
+
+                join_rows(pieces)
+            })
+            .collect())
+    })
+}
+
+/// A line of text on a page: its top, its left edge and its words.
+struct Piece {
+    top: f32,
+    left: f32,
+    text: String,
+}
+
+fn collect_lines(node: &Node, origin: (f32, f32), pieces: &mut Vec<Piece>) {
+    let x = origin.0 + node.frame.left;
+    let y = origin.1 + node.frame.top;
+
+    if let Some(text) = node.text.as_ref() {
+        let shaped = text.shaped();
+        let inner_x = x + node.frame.padding[LEFT] + node.frame.border[LEFT];
+        let inner_y = y + node.frame.padding[TOP] + node.frame.border[TOP];
+
+        for line in &node.lines {
+            let glyphs = &shaped.glyphs[line.glyphs.clone()];
+            let (Some(first), Some(last)) = (glyphs.first(), glyphs.last()) else { continue };
+            let words: String = shaped.text[first.start as usize..last.end as usize]
+                .chars()
+                .map(|character| if character.is_control() { ' ' } else { character })
+                .collect();
+            let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
+
+            if !words.is_empty() {
+                pieces.push(Piece { top: inner_y + line.y, left: inner_x + line.x, text: words });
+            }
+        }
+    }
+
+    for child in &node.children {
+        collect_lines(child, (x, y), pieces);
+    }
+}
+
+/// Orders the pieces as they are read and joins those that share a line.
+fn join_rows(mut pieces: Vec<Piece>) -> Vec<String> {
+    const SAME_LINE: f32 = 2.0;
+
+    pieces.sort_by(|a, b| a.top.total_cmp(&b.top).then(a.left.total_cmp(&b.left)));
+
+    let mut rows: Vec<(f32, Vec<Piece>)> = Vec::new();
+
+    for piece in pieces {
+        match rows.last_mut() {
+            Some((top, row)) if (piece.top - *top).abs() <= SAME_LINE => row.push(piece),
+            _ => rows.push((piece.top, vec![piece])),
+        }
+    }
+
+    rows.into_iter()
+        .map(|(_, mut row)| {
+            row.sort_by(|a, b| a.left.total_cmp(&b.left));
+            row.into_iter().map(|piece| piece.text).collect::<Vec<_>>().join(" | ")
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::{Value, json};
@@ -1294,6 +1404,72 @@ mod tests {
         serde_json::from_slice(&check(Some(layout), None, &LIMITS)).expect("a JSON report")
     }
 
+    #[test]
+    fn page_lines_read_top_to_bottom_and_join_a_row() {
+        let row = node(
+            "view",
+            json!({ "style": { "flexDirection": "row" } }),
+            vec![text(json!({ "width": 100 }), "SKU"), text(json!({ "flex": 1 }), "Description")],
+        );
+        let layout = document(vec![text(json!({}), "Invoice"), row]);
+        let pages = super::page_lines(Some(&layout), None, &LIMITS).expect("the page lines");
+
+        assert_eq!(pages, vec![vec!["Invoice".to_owned(), "SKU | Description".to_owned()]]);
+    }
+
+    #[test]
+    fn a_header_hidden_on_the_first_page_repeats_from_the_second() {
+        let header = node(
+            "text",
+            json!({ "fixed": true, "hideOnFirstPage": true,
+                    "style": { "position": "absolute", "top": 10, "left": 36 } }),
+            vec![json!("Quarterly report")],
+        );
+        let mut children = vec![header];
+
+        children.extend((0..200).map(|line| text(json!({}), &format!("Line {line}"))));
+
+        let layout = document(children);
+        let pages = super::page_lines(Some(&layout), None, &LIMITS).expect("the page lines");
+        let headed = |page: &Vec<String>| page.iter().any(|line| line == "Quarterly report");
+
+        assert!(pages.len() >= 3, "{} pages", pages.len());
+        assert!(!headed(&pages[0]));
+        assert!(pages[1..].iter().all(headed));
+        assert_eq!(report(&layout)["ok"], json!(true));
+    }
+
+    #[test]
+    fn a_table_repeats_its_header_and_reports_a_short_row() {
+        let rows: Vec<Value> = (0..150).map(|row| json!([format!("A-{row}"), row])).collect();
+        let table = node(
+            "table",
+            json!({ "columns": [{ "header": "SKU", "width": 80 }, { "header": "Qty", "align": "right" }],
+                    "rows": rows }),
+            vec![],
+        );
+        let layout = document(vec![table]);
+        let pages = super::page_lines(Some(&layout), None, &LIMITS).expect("the page lines");
+
+        assert!(pages.len() >= 2, "{} pages", pages.len());
+        assert!(pages.iter().all(|page| page[0] == "SKU | Qty"), "{pages:?}");
+        assert!(codes(&report(&layout)).is_empty());
+
+        let short = document(vec![node(
+            "table",
+            json!({ "columns": ["A", "B"], "rows": [["1"]] }),
+            vec![],
+        )]);
+
+        assert_eq!(
+            findings(&report(&short)),
+            [(
+                "invalid_document".to_owned(),
+                "/children/0/children/0/properties/rows/0".to_owned()
+            )]
+        );
+    }
+
     /// The `(code, pointer)` of every diagnostic, in order.
     fn findings(report: &Value) -> Vec<(String, String)> {
         report["diagnostics"]
@@ -1326,7 +1502,7 @@ mod tests {
     fn every_unknown_key_is_reported_at_once_with_its_replacement() {
         let mut layout = document(vec![
             node("view", json!({ "style": { "flexGrow": 1, "flexDirecton": "row" } }), vec![]),
-            node("table", json!({}), vec![]),
+            node("tr", json!({}), vec![]),
             json!({ "type": "text", "style": {}, "children": ["x"] }),
         ]);
 
@@ -1357,7 +1533,7 @@ mod tests {
         assert!(fixes[0].contains("portrait"));
         assert!(fixes[1].contains("flex:"));
         assert!(fixes[2].contains("\"flexDirection\""));
-        assert!(fixes[3].contains("Build tables from views"));
+        assert!(fixes[3].contains("\"table\" node"));
         assert!(fixes[4].contains("inside \"properties\""));
     }
 

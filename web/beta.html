@@ -37,7 +37,7 @@
     <meta property="og:image:height" content="630" />
     <meta
       property="og:image:alt"
-      content="Pressjet homepage showing the folded P and a 22.6 ms median HTTP time for a 20-page invoice batch."
+      content="Pressjet homepage showing the folded P and a 24.4 ms median HTTP time for a 20-page invoice batch."
     />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Install Beta 1 · Pressjet" />
@@ -51,7 +51,7 @@
     />
     <meta
       name="twitter:image:alt"
-      content="Pressjet homepage showing the folded P and a 22.6 ms median HTTP time for a 20-page invoice batch."
+      content="Pressjet homepage showing the folded P and a 24.4 ms median HTTP time for a 20-page invoice batch."
     />
   </head>
   <body>
@@ -138,8 +138,10 @@ docker run --rm -p 127.0.0.1:8080:8080 \
           <p>
             For an offline install, download the matching Docker image archive
             from the release and use <code>docker load -i FILE.tar.gz</code>.
-            For HTML, pair the API with the isolated HTML worker. The deployment
-            guide also covers configuring signing certificates, API keys and
+            For HTML, Beta 1 pairs the API with the isolated HTML worker; builds
+            after Beta 1 compile HTML inside the API and need the worker only
+            for <code>"engine": "reference"</code>. The deployment guide also
+            covers configuring signing certificates, API keys and
             Prometheus metrics.
           </p>
           <p class="refs">

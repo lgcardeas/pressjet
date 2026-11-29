@@ -19,6 +19,8 @@ import {
   type PageOptions,
   page,
   pageNumber,
+  type TableOptions,
+  table,
   text,
   view,
 } from "./builders.js";
@@ -32,6 +34,7 @@ import type {
   PageNode,
   PressjetNode,
   Style,
+  TableNode,
   TextNode,
   ViewNode,
 } from "./types.js";
@@ -75,6 +78,9 @@ export interface ImageProps extends BoxOptions {
 /** Props of {@link Barcode}. */
 export interface BarcodeProps extends BarcodeOptions {}
 
+/** Props of {@link Table}. */
+export interface TableProps extends TableOptions {}
+
 /** Props of {@link PageNumber}. */
 export interface PageNumberProps {
   /** The template; `{pageNumber}` and `{totalPages}` are filled in. Defaults to `"{pageNumber} / {totalPages}"`. */
@@ -83,6 +89,8 @@ export interface PageNumberProps {
   style?: Style | undefined;
   /** Repeat on every page. Defaults to `true`. */
   fixed?: boolean | undefined;
+  /** Leave the page number off the first page. */
+  hideOnFirstPage?: boolean | undefined;
 }
 
 /** Flattens JSX children into nodes and strings; numbers become strings and nothing is dropped. */
@@ -99,7 +107,11 @@ function describe(child: PressjetNode | string): string {
 function isBlock(child: PressjetNode | string): child is BlockNode {
   return (
     typeof child !== "string" &&
-    (child.type === "view" || child.type === "text" || child.type === "image" || child.type === "barcode")
+    (child.type === "view" ||
+      child.type === "text" ||
+      child.type === "image" ||
+      child.type === "barcode" ||
+      child.type === "table")
   );
 }
 
@@ -122,7 +134,7 @@ function blocksOf(parent: string, children: JsxChildren): BlockNode[] {
       return child;
     }
     throw new TypeError(
-      `<${parent}> children must be <View>, <Text>, <Image> or <Barcode>, found ${describe(child)}`,
+      `<${parent}> children must be <View>, <Text>, <Image>, <Barcode> or <Table>, found ${describe(child)}`,
     );
   });
 }
@@ -164,6 +176,11 @@ export function Image(props: ImageProps): ImageNode {
 /** A barcode drawn as vectors: QR, PDF417, Data Matrix or Code 128. */
 export function Barcode(props: BarcodeProps): BarcodeNode {
   return barcode(props);
+}
+
+/** A table from columns and rows; the header row repeats on every page. */
+export function Table(props: TableProps): TableNode {
+  return table(props);
 }
 
 /** The page number, as text that repeats on every page. */

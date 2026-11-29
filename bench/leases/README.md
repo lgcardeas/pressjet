@@ -54,17 +54,28 @@ it.
 The `.standards.json` version of every lease passes veraPDF 1.30.4's PDF/A-2b and PDF/UA-1
 profiles, and still does after `/v1/sign`.
 
-## Speed
+## Moving off Gotenberg: time, CPU and memory
 
-Measured with `crates/pressjet-engine/examples/speed.rs` in one process, best of 27 runs pinned to
-one core of an Intel Core i7-1265U shared with other work:
+[resources.py](resources.py) sends each lease to Gotenberg 8.39 (Chromium 156) as print HTML, and
+to Pressjet as the same HTML and as native JSON, in containers that share one pinned logical CPU
+and have 1 GiB each. One client sends the requests in turn, alternating the order every round
+after a warm-up. CPU time and the sampled memory peak come from each container's cgroup v2
+counters. Medians of seven requests on 29 November 2026, on an Intel Core i7-1265U:
 
-| Lease | Native JSON | With PDF/A-2b + PDF/UA-1 |
-| --- | --- | --- |
-| lease20 (20 pages) | 37.3 ms | 34.8 ms |
-| lease50 (47 pages) | 75.6 ms | 77.5 ms |
+| Document | Pages | Gotenberg HTML | Pressjet HTML | Pressjet JSON |
+| --- | ---: | ---: | ---: | ---: |
+| Notice | 2 | 217.1 ms · 215.2 ms CPU · 533.5 MiB | 5.4 ms · 4.8 ms CPU · 12.1 MiB | 4.3 ms · 4.0 ms CPU · 11.8 MiB |
+| Addendum | 4 | 257.4 ms · 252.6 ms CPU · 538.9 MiB | 11.4 ms · 10.8 ms CPU · 12.6 MiB | 9.3 ms · 8.8 ms CPU · 12.6 MiB |
+| Lease, 16 clauses | 10 | 273.8 ms · 271.6 ms CPU · 542.5 MiB | 29.4 ms · 28.1 ms CPU · 14.7 MiB | 21.0 ms · 20.1 ms CPU · 14.4 MiB |
+| Lease, 40 clauses | 20 | 284.1 ms · 282.8 ms CPU · 547.5 MiB | 53.2 ms · 52.5 ms CPU · 16.3 MiB | 43.6 ms · 42.8 ms CPU · 16.3 MiB |
+| Lease, 104 clauses | 47 | 405.6 ms · 404.7 ms CPU · 569.2 MiB | 116.2 ms · 114.0 ms CPU · 22.4 MiB | 99.0 ms · 98.1 ms CPU · 22.1 MiB |
 
-The CLI compiles and renders the print HTML of lease20 in 42 ms, process start included.
+Every PDF had Chromium's page count. [Every request](results/resources.csv) ·
+[Medians and p95](results/resources-summary.csv)
+
+```bash
+python3 bench/leases/resources.py --binary target/static/release/pressjet --cpu 2
+```
 
 ## What is not compared
 

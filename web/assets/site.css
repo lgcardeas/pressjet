@@ -1045,7 +1045,7 @@ footer .wrap {
   }
 }
 .headquartet {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 .headquartet .competitor {
   font-weight: 700;
@@ -1495,4 +1495,26 @@ footer .wrap {
   .feature-pair .sourcepanel .code-frame pre {
     max-height: 17rem;
   }
+}
+
+.migration {
+  margin-top: 16px;
+}
+.migration table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.migration th,
+.migration td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+  white-space: nowrap;
+}
+.migration th:first-child {
+  text-align: left;
+}
+.migration td {
+  font-family: var(--mono);
 }

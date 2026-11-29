@@ -17,6 +17,7 @@ final class Barcode extends Node
         'columns',
         'style',
         'fixed',
+        'hideOnFirstPage',
         'wrap',
         'break',
         'keepWithNext',
@@ -39,6 +40,8 @@ final class Barcode extends Node
      * @param string|null $alt Alternative text; `Barcode` when absent.
      * @param string|null $id A unique name, matching `^[A-Za-z0-9_.:-]{1,64}$`: the layout report
      *                        lists where the barcode was placed.
+     * @param bool|null $hideOnFirstPage With `fixed`, leave it off the first page it would
+     *                                     repeat on.
      */
     public function __construct(
         string $format,
@@ -53,6 +56,7 @@ final class Barcode extends Node
         ?string $role = null,
         ?string $alt = null,
         ?string $id = null,
+        ?bool $hideOnFirstPage = null,
     ) {
         parent::__construct(
             'barcode',
@@ -63,6 +67,7 @@ final class Barcode extends Node
                 'columns' => $columns,
                 'style' => $style,
                 'fixed' => $fixed,
+                'hideOnFirstPage' => $hideOnFirstPage,
                 'wrap' => $wrap,
                 'break' => $break,
                 'keepWithNext' => $keepWithNext,

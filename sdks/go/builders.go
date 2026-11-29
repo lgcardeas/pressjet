@@ -20,6 +20,7 @@ const (
 	NodeText     NodeType = "text"
 	NodeImage    NodeType = "image"
 	NodeBarcode  NodeType = "barcode"
+	NodeTable    NodeType = "table"
 )
 
 // PageSize is a named paper size, optionally followed by landscape or portrait
@@ -220,6 +221,9 @@ type Properties struct {
 	Style *Style   `json:"style,omitempty"`
 	// Fixed repeats the node on every page its parent spans (headers, footers).
 	Fixed *bool `json:"fixed,omitempty"`
+	// HideOnFirstPage, with Fixed, leaves the node off the first page it would repeat on, such
+	// as a running header that starts on page 2.
+	HideOnFirstPage *bool `json:"hideOnFirstPage,omitempty"`
 	// Wrap false keeps the node on one page, moving it whole to the next.
 	Wrap *bool `json:"wrap,omitempty"`
 	// Break starts the node on a new page.
@@ -244,6 +248,16 @@ type Properties struct {
 	// Columns is a PDF417 barcode's data columns, 1 to 30; by default the symbol takes the shape
 	// of its box.
 	Columns int `json:"columns,omitempty"`
+	// TableColumns are a table's columns, left to right, sent as its "columns" property.
+	TableColumns []TableColumn `json:"-"`
+	// Rows are a table's rows, each a list of one cell per column: a string, a number, nil for
+	// an empty cell, or a block *Node.
+	Rows [][]any `json:"rows,omitempty"`
+	// HeaderStyle and RowStyle style a table's header row and each body row, over the defaults.
+	HeaderStyle *Style `json:"headerStyle,omitempty"`
+	RowStyle    *Style `json:"rowStyle,omitempty"`
+	// RepeatHeader false prints a table's header row only on the first page of the table.
+	RepeatHeader *bool `json:"repeatHeader,omitempty"`
 	// KeepWithNext allows no page break between the node and the start of the next one (CSS
 	// break-after: avoid).
 	KeepWithNext *bool `json:"keepWithNext,omitempty"`
@@ -256,6 +270,32 @@ type Properties struct {
 	// ID is a unique name matching ^[A-Za-z0-9_.:-]{1,64}$: the layout report lists where the
 	// node was placed ([CheckResult].Anchors), and the PDF carries it as a named destination.
 	ID string `json:"id,omitempty"`
+}
+
+// MarshalJSON writes TableColumns as the "columns" property when they are set.
+func (p Properties) MarshalJSON() ([]byte, error) {
+	type plain Properties
+	if p.TableColumns == nil {
+		return json.Marshal(plain(p))
+	}
+	return json.Marshal(struct {
+		plain
+		Columns []TableColumn `json:"columns"`
+	}{plain(p), p.TableColumns})
+}
+
+// TableColumn is a column of a [Table].
+type TableColumn struct {
+	// Header is the text of the header cell. A table whose headers are all empty has no header
+	// row.
+	Header string `json:"header,omitempty"`
+	// Width is the column's width: [Pt], or a length such as Len("25mm") or [Pct]. Without one
+	// the column takes an equal share of what is left.
+	Width *Length `json:"width,omitempty"`
+	// Align is [TextAlignLeft], [TextAlignCenter] or [TextAlignRight].
+	Align TextAlign `json:"align,omitempty"`
+	// Style applies to every cell of the column, header included.
+	Style *Style `json:"style,omitempty"`
 }
 
 // MarshalJSON always writes children as an array, never null.
@@ -290,43 +330,46 @@ type PageProps struct {
 // ViewProps are the properties of [View]. Use [Bool] for Fixed, Wrap, Break, KeepTogether and
 // KeepWithNext. Role, Level, Alt and ID are described at [Properties].
 type ViewProps struct {
-	Style        *Style
-	Fixed        *bool
-	Wrap         *bool
-	Break        *bool
-	KeepTogether *bool
-	KeepWithNext *bool
-	Role         Role
-	Level        int
-	Alt          string
-	ID           string
+	Style           *Style
+	Fixed           *bool
+	HideOnFirstPage *bool
+	Wrap            *bool
+	Break           *bool
+	KeepTogether    *bool
+	KeepWithNext    *bool
+	Role            Role
+	Level           int
+	Alt             string
+	ID              string
 }
 
 // TextProps are the properties of [Text]. Use [Bool] for Fixed, Wrap, Break, KeepTogether and
 // KeepWithNext. Role, Level, Alt and ID are described at [Properties].
 type TextProps struct {
-	Style        *Style
-	Fixed        *bool
-	Wrap         *bool
-	Break        *bool
-	KeepTogether *bool
-	KeepWithNext *bool
-	Role         Role
-	Level        int
-	Alt          string
-	ID           string
-	Href         string
+	Style           *Style
+	Fixed           *bool
+	HideOnFirstPage *bool
+	Wrap            *bool
+	Break           *bool
+	KeepTogether    *bool
+	KeepWithNext    *bool
+	Role            Role
+	Level           int
+	Alt             string
+	ID              string
+	Href            string
 }
 
 // ImageProps are the properties of [Image].
 type ImageProps struct {
 	// Src is the image: []byte holding PNG or JPEG data (base64-encoded for you), or a string
 	// that is already base64 or a data: URL (sent unchanged).
-	Src   any
-	Style *Style
-	Fixed *bool
-	Wrap  *bool
-	Break *bool
+	Src             any
+	Style           *Style
+	Fixed           *bool
+	HideOnFirstPage *bool
+	Wrap            *bool
+	Break           *bool
 	// KeepWithNext, Role, Alt and ID are described at [Properties].
 	KeepWithNext   *bool
 	Role           Role
@@ -347,10 +390,11 @@ type BarcodeProps struct {
 	// Columns is the PDF417 data columns, 1 to 30.
 	Columns int
 	// Style's Color sets the dark modules.
-	Style *Style
-	Fixed *bool
-	Wrap  *bool
-	Break *bool
+	Style           *Style
+	Fixed           *bool
+	HideOnFirstPage *bool
+	Wrap            *bool
+	Break           *bool
 	// KeepWithNext, Role, Alt and ID are described at [Properties]. Alt is "Barcode" when empty.
 	KeepWithNext *bool
 	Role         Role
@@ -358,10 +402,30 @@ type BarcodeProps struct {
 	ID           string
 }
 
-// PageNumberProps are the properties of [PageNumber]. Fixed defaults to true.
+// PageNumberProps are the properties of [PageNumber]. Fixed defaults to true; HideOnFirstPage
+// leaves the number off the first page.
 type PageNumberProps struct {
-	Style *Style
-	Fixed *bool
+	Style           *Style
+	Fixed           *bool
+	HideOnFirstPage *bool
+}
+
+// TableProps are the properties of [Table]. Columns is required (1 to 50).
+type TableProps struct {
+	Columns []TableColumn
+	// Rows hold one cell per column: a string, a number, nil for an empty cell, or a block node.
+	Rows [][]any
+	// Style styles the table's view; HeaderStyle and RowStyle style the header row and each body
+	// row, over the defaults.
+	Style       *Style
+	HeaderStyle *Style
+	RowStyle    *Style
+	// RepeatHeader false prints the header row only on the first page of the table.
+	RepeatHeader *bool
+	// KeepWithNext, Break and ID are described at [Properties].
+	KeepWithNext *bool
+	Break        *bool
+	ID           string
 }
 
 // Document makes the root node. Children are pages; nil values are dropped and slices are
@@ -392,7 +456,8 @@ func View(props ViewProps, nodes ...any) *Node {
 	return &Node{
 		Type: NodeView,
 		Properties: Properties{
-			Style: props.Style, Fixed: props.Fixed, Wrap: props.Wrap, Break: props.Break,
+			Style: props.Style, Fixed: props.Fixed, HideOnFirstPage: props.HideOnFirstPage,
+			Wrap: props.Wrap, Break: props.Break,
 			KeepTogether: props.KeepTogether, KeepWithNext: props.KeepWithNext,
 			Role: props.Role, Level: props.Level, Alt: props.Alt, ID: props.ID,
 		},
@@ -406,7 +471,8 @@ func Text(props TextProps, content ...any) *Node {
 	return &Node{
 		Type: NodeText,
 		Properties: Properties{
-			Style: props.Style, Fixed: props.Fixed, Wrap: props.Wrap, Break: props.Break,
+			Style: props.Style, Fixed: props.Fixed, HideOnFirstPage: props.HideOnFirstPage,
+			Wrap: props.Wrap, Break: props.Break,
 			KeepTogether: props.KeepTogether, KeepWithNext: props.KeepWithNext,
 			Role: props.Role, Level: props.Level, Alt: props.Alt, ID: props.ID,
 			Href: props.Href,
@@ -421,7 +487,8 @@ func Image(props ImageProps) *Node {
 		Type: NodeImage,
 		Properties: Properties{
 			Src:   encodeSource(props.Src),
-			Style: props.Style, Fixed: props.Fixed, Wrap: props.Wrap, Break: props.Break,
+			Style: props.Style, Fixed: props.Fixed, HideOnFirstPage: props.HideOnFirstPage,
+			Wrap: props.Wrap, Break: props.Break,
 			KeepWithNext: props.KeepWithNext, Role: props.Role, Alt: props.Alt, ID: props.ID,
 			InlineBaseline: props.InlineBaseline,
 		},
@@ -439,7 +506,8 @@ func Barcode(props BarcodeProps) *Node {
 		Properties: Properties{
 			Format: props.Format, Value: props.Value,
 			ErrorCorrection: props.ErrorCorrection, Columns: props.Columns,
-			Style: props.Style, Fixed: props.Fixed, Wrap: props.Wrap, Break: props.Break,
+			Style: props.Style, Fixed: props.Fixed, HideOnFirstPage: props.HideOnFirstPage,
+			Wrap: props.Wrap, Break: props.Break,
 			KeepWithNext: props.KeepWithNext, Role: props.Role, Alt: props.Alt, ID: props.ID,
 		},
 		Children: []any{},
@@ -457,10 +525,51 @@ func PageNumber(template string, props PageNumberProps) *Node {
 		fixed = new(true)
 	}
 	return &Node{
-		Type:       NodeText,
-		Properties: Properties{Style: props.Style, Fixed: fixed, PageNumberText: template},
-		Children:   []any{},
+		Type: NodeText,
+		Properties: Properties{
+			Style: props.Style, Fixed: fixed, HideOnFirstPage: props.HideOnFirstPage,
+			PageNumberText: template,
+		},
+		Children: []any{},
 	}
+}
+
+// Table makes a table from columns and rows, a block that stands wherever a view may. The
+// engine lays it out as a header row that repeats on every page the table reaches and one row
+// per entry of Rows that is never split. It panics when a cell is not a string, a number, nil
+// or a node.
+func Table(props TableProps) *Node {
+	var rows [][]any
+	if props.Rows != nil {
+		rows = make([][]any, len(props.Rows))
+		for i, row := range props.Rows {
+			rows[i] = make([]any, len(row))
+			for j, value := range row {
+				rows[i][j] = cell(value)
+			}
+		}
+	}
+	return &Node{
+		Type: NodeTable,
+		Properties: Properties{
+			TableColumns: props.Columns, Rows: rows, Style: props.Style,
+			HeaderStyle: props.HeaderStyle, RowStyle: props.RowStyle,
+			RepeatHeader: props.RepeatHeader, KeepWithNext: props.KeepWithNext,
+			Break: props.Break, ID: props.ID,
+		},
+		Children: []any{},
+	}
+}
+
+func cell(value any) any {
+	switch value := value.(type) {
+	case nil, string, *Node,
+		int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, float32, float64:
+		return value
+	case Node:
+		return &value
+	}
+	panic(fmt.Sprintf("pressjet: %T is not a valid table cell; use a string, a number, nil or a node", value))
 }
 
 func encodeSource(src any) string {

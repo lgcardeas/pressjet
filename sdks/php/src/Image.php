@@ -9,7 +9,7 @@ namespace Pressjet;
  */
 final class Image extends Node
 {
-    public const PROPERTIES = ['src', 'style', 'fixed', 'wrap', 'break', 'keepWithNext', 'role', 'alt', 'id', 'inlineBaseline'];
+    public const PROPERTIES = ['src', 'style', 'fixed', 'hideOnFirstPage', 'wrap', 'break', 'keepWithNext', 'role', 'alt', 'id', 'inlineBaseline'];
 
     /**
      * Give exactly one source.
@@ -23,6 +23,8 @@ final class Image extends Node
      * @param string|null $alt Alternative text.
      * @param string|null $id A unique name, matching `^[A-Za-z0-9_.:-]{1,64}$`: the layout report
      *                        lists where the image was placed.
+     * @param bool|null $hideOnFirstPage With `fixed`, leave it off the first page it would
+     *                                     repeat on.
      */
     public function __construct(
         ?string $src = null,
@@ -35,6 +37,7 @@ final class Image extends Node
         ?string $role = null,
         ?string $alt = null,
         ?string $id = null,
+        ?bool $hideOnFirstPage = null,
         ?bool $inlineBaseline = null,
     ) {
         if (($src === null) === ($bytes === null)) {
@@ -49,6 +52,7 @@ final class Image extends Node
                 'src' => $src ?? base64_encode((string) $bytes),
                 'style' => $style,
                 'fixed' => $fixed,
+                'hideOnFirstPage' => $hideOnFirstPage,
                 'wrap' => $wrap,
                 'break' => $break,
                 'keepWithNext' => $keepWithNext,

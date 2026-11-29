@@ -31,6 +31,10 @@ from ._types import (
     QrErrorCorrection,
     Role,
     Style,
+    TableCell,
+    TableColumn,
+    TableNode,
+    TableProperties,
     TextContent,
     TextNode,
     TextProperties,
@@ -46,8 +50,8 @@ PageChild: TypeAlias = PageNode | bool | Sequence["PageChild"] | None
 """A page, a skipped value (``None``/``False``), or a nested sequence of them."""
 
 BlockChild: TypeAlias = BlockNode | bool | Sequence["BlockChild"] | None
-"""A view, text, image or barcode, a skipped value (``None``/``False``), or a nested sequence of
-them."""
+"""A view, text, image, barcode or table, a skipped value (``None``/``False``), or a nested
+sequence of them."""
 
 TextChild: TypeAlias = (
     str | int | float | TextNode | ImageNode | bool | Sequence["TextChild"] | None
@@ -57,7 +61,7 @@ nested sequence of them."""
 
 DEFAULT_PAGE_NUMBER_TEMPLATE = "{pageNumber} / {totalPages}"
 
-_BLOCK_TYPES = frozenset({"view", "text", "image", "barcode"})
+_BLOCK_TYPES = frozenset({"view", "text", "image", "barcode", "table"})
 _TEXT_NODE_TYPES = frozenset({"text", "image"})
 
 
@@ -118,6 +122,7 @@ def view(
     *children: BlockChild,
     style: Style | None = None,
     fixed: bool | None = None,
+    hide_on_first_page: bool | None = None,
     wrap: bool | None = None,
     break_: bool | None = None,
     keep_together: bool | None = None,
@@ -129,8 +134,9 @@ def view(
 ) -> ViewNode:
     """A flexbox container, like a ``div``.
 
-    ``fixed`` repeats it on every page the parent spans, ``wrap=False`` keeps it on one page and
-    ``break_=True`` starts it on a new page (``break`` is a Python keyword).
+    ``fixed`` repeats it on every page the parent spans (``hide_on_first_page=True`` leaves it off
+    the first of them, as for a running header from page 2 on), ``wrap=False`` keeps it on one
+    page and ``break_=True`` starts it on a new page (``break`` is a Python keyword).
     ``keep_with_next=True`` allows no page break before the next node. ``role``, ``level`` (of a
     heading, 1 to 6) and ``alt`` tag it for PDF/UA; ``id`` names it in the layout report's
     anchors and as a named destination in the PDF.
@@ -140,7 +146,9 @@ def view(
         properties["keepTogether"] = keep_together
     if level is not None:
         properties["level"] = level
-    _set_block_properties(properties, style, fixed, wrap, break_, keep_with_next, role, alt, id)
+    _set_block_properties(
+        properties, style, fixed, hide_on_first_page, wrap, break_, keep_with_next, role, alt, id
+    )
     return {"type": "view", "properties": properties, "children": _blocks(children, "view")}
 
 
@@ -148,6 +156,7 @@ def text(
     *children: TextChild,
     style: Style | None = None,
     fixed: bool | None = None,
+    hide_on_first_page: bool | None = None,
     wrap: bool | None = None,
     break_: bool | None = None,
     keep_together: bool | None = None,
@@ -170,7 +179,9 @@ def text(
         properties["keepTogether"] = keep_together
     if level is not None:
         properties["level"] = level
-    _set_block_properties(properties, style, fixed, wrap, break_, keep_with_next, role, alt, id)
+    _set_block_properties(
+        properties, style, fixed, hide_on_first_page, wrap, break_, keep_with_next, role, alt, id
+    )
     return {"type": "text", "properties": properties, "children": list(_text_content(children))}
 
 
@@ -179,6 +190,7 @@ def image(
     *,
     style: Style | None = None,
     fixed: bool | None = None,
+    hide_on_first_page: bool | None = None,
     wrap: bool | None = None,
     break_: bool | None = None,
     keep_with_next: bool | None = None,
@@ -196,7 +208,9 @@ def image(
     properties: ImageProperties = {"src": encode_binary(src)}
     if inline_baseline is not None:
         properties["inlineBaseline"] = inline_baseline
-    _set_block_properties(properties, style, fixed, wrap, break_, keep_with_next, role, alt, id)
+    _set_block_properties(
+        properties, style, fixed, hide_on_first_page, wrap, break_, keep_with_next, role, alt, id
+    )
     return {"type": "image", "properties": properties, "children": []}
 
 
@@ -208,6 +222,7 @@ def barcode(
     columns: int | None = None,
     style: Style | None = None,
     fixed: bool | None = None,
+    hide_on_first_page: bool | None = None,
     wrap: bool | None = None,
     break_: bool | None = None,
     keep_with_next: bool | None = None,
@@ -228,8 +243,50 @@ def barcode(
         properties["errorCorrection"] = error_correction
     if columns is not None:
         properties["columns"] = columns
-    _set_block_properties(properties, style, fixed, wrap, break_, keep_with_next, role, alt, id)
+    _set_block_properties(
+        properties, style, fixed, hide_on_first_page, wrap, break_, keep_with_next, role, alt, id
+    )
     return {"type": "barcode", "properties": properties, "children": []}
+
+
+def table(
+    columns: Sequence[str | TableColumn],
+    rows: Sequence[Sequence[TableCell]] | None = None,
+    *,
+    style: Style | None = None,
+    header_style: Style | None = None,
+    row_style: Style | None = None,
+    repeat_header: bool | None = None,
+    keep_with_next: bool | None = None,
+    break_: bool | None = None,
+    id: str | None = None,
+) -> TableNode:
+    """A table: a header row that repeats on every page it reaches and rows that never split.
+
+    ``columns`` are 1 to 50 header strings or ``TableColumn`` dicts (``header``, ``width``,
+    ``align``, ``style``). Each row lists one cell per column: a string, a number, ``None`` for an
+    empty cell, or a block node. ``header_style`` and ``row_style`` apply over the default row
+    styles, ``repeat_header=False`` prints the header only on the first page, and the other
+    properties are as for ``view``.
+    """
+    properties: TableProperties = {"columns": list(columns)}
+    if rows is not None:
+        properties["rows"] = [[_cell(cell) for cell in row] for row in rows]
+    if style is not None:
+        properties["style"] = style
+    if header_style is not None:
+        properties["headerStyle"] = header_style
+    if row_style is not None:
+        properties["rowStyle"] = row_style
+    if repeat_header is not None:
+        properties["repeatHeader"] = repeat_header
+    if keep_with_next is not None:
+        properties["keepWithNext"] = keep_with_next
+    if break_ is not None:
+        properties["break"] = break_
+    if id is not None:
+        properties["id"] = id
+    return {"type": "table", "properties": properties, "children": []}
 
 
 def page_number(
@@ -237,12 +294,16 @@ def page_number(
     *,
     style: Style | None = None,
     fixed: bool = True,
+    hide_on_first_page: bool | None = None,
 ) -> TextNode:
     """A text node showing the page number; ``{pageNumber}`` and ``{totalPages}`` are filled in.
 
-    It is ``fixed`` by default so it repeats on every page.
+    It is ``fixed`` by default so it repeats on every page; ``hide_on_first_page=True`` leaves it
+    off the first page.
     """
     properties: TextProperties = {"fixed": fixed, "pageNumberText": template}
+    if hide_on_first_page is not None:
+        properties["hideOnFirstPage"] = hide_on_first_page
     if style is not None:
         properties["style"] = style
     return {"type": "text", "properties": properties, "children": []}
@@ -261,6 +322,7 @@ def _set_block_properties(
     properties: BlockProperties,
     style: Style | None,
     fixed: bool | None,
+    hide_on_first_page: bool | None,
     wrap: bool | None,
     break_: bool | None,
     keep_with_next: bool | None,
@@ -270,6 +332,8 @@ def _set_block_properties(
 ) -> None:
     if fixed is not None:
         properties["fixed"] = fixed
+    if hide_on_first_page is not None:
+        properties["hideOnFirstPage"] = hide_on_first_page
     if wrap is not None:
         properties["wrap"] = wrap
     if break_ is not None:
@@ -288,6 +352,12 @@ def _set_block_properties(
 
 def _blocks(children: Sequence[BlockChild], parent: str) -> list[BlockNode]:
     return [cast(BlockNode, node) for node in _nodes(children, _BLOCK_TYPES, parent)]
+
+
+def _cell(cell: TableCell) -> TableCell:
+    if cell is None or (isinstance(cell, (str, int, float)) and not isinstance(cell, bool)):
+        return cell
+    return cast(BlockNode, _node(cell, _BLOCK_TYPES, "table cell"))
 
 
 def _text_content(children: Sequence[TextChild]) -> Iterator[TextContent]:

@@ -19,6 +19,8 @@ Copy the folder where your agent looks for skills:
 
 ## One source
 
-The body of `SKILL.md` is the guide the binary prints with `pressjet guide`
-(`crates/pressjet-server/src/guide.md`). A test keeps the two identical; edit the guide, then run
-`scripts/sync-skill.sh`.
+The body of `SKILL.md` is the short guide the binary carries
+(`crates/pressjet-server/src/skill.md`): the one command, an example and the rules that prevent
+most mistakes. An agent reads a loaded skill again on every turn, so it stays short; the details
+are in `pressjet guide <topic>`, which the agent runs only when it needs them. A test keeps the
+skill and `skill.md` identical; edit `skill.md`, then run `scripts/sync-skill.sh`.

@@ -4,7 +4,7 @@ Every node is a plain ``dict`` of the shape ``{"type", "properties", "children"}
 ``json.dumps`` serializes to the schema without further work. Keys keep the schema's camelCase.
 """
 
-from typing import Literal, TypeAlias, TypedDict
+from typing import Literal, Required, TypeAlias, TypedDict
 
 Length: TypeAlias = float | str
 """Points as a number, or a string such as ``"12pt"``, ``"1in"``, ``"50%"`` or ``"auto"``."""
@@ -250,6 +250,7 @@ BlockProperties = TypedDict(
     {
         "style": Style,
         "fixed": bool,
+        "hideOnFirstPage": bool,
         "wrap": bool,
         "break": bool,
         "keepWithNext": bool,
@@ -259,7 +260,8 @@ BlockProperties = TypedDict(
     },
     total=False,
 )
-"""What views, text, images and barcodes share. ``keepWithNext`` allows no page break before the
+"""What views, text, images and barcodes share. ``hideOnFirstPage`` (with ``fixed``) leaves the
+node off the first page it would repeat on, ``keepWithNext`` allows no page break before the
 next node, ``alt`` is the alternative text of an image, figure or barcode, and ``id`` (unique,
 matching ``^[A-Za-z0-9_.:-]{1,64}$``) names the node in the layout report's anchors and as a named
 destination in the PDF."""
@@ -333,8 +335,49 @@ class ViewNode(TypedDict):
     children: list["BlockNode"]
 
 
-BlockNode: TypeAlias = ViewNode | TextNode | ImageNode | BarcodeNode
+class TableColumn(TypedDict, total=False):
+    header: str
+    """The header cell's text. A table whose headers are all empty has no header row."""
+    width: float | str
+    """Points, or a length such as ``"25mm"`` or ``"20%"``; without one the column takes an equal
+    share of what is left."""
+    align: Literal["left", "center", "right"]
+    style: Style
+    """Styles for every cell of the column, header included."""
+
+
+TableProperties = TypedDict(
+    "TableProperties",
+    {
+        "columns": Required[list[str | TableColumn]],
+        "rows": list[list["TableCell"]],
+        "style": Style,
+        "headerStyle": Style,
+        "rowStyle": Style,
+        "repeatHeader": bool,
+        "keepWithNext": bool,
+        "break": bool,
+        "id": str,
+    },
+    total=False,
+)
+"""A table's columns (1 to 50, each a header string or a ``TableColumn``) and rows (one cell per
+column). ``headerStyle`` and ``rowStyle`` apply over the default row styles; ``repeatHeader=False``
+prints the header row only on the table's first page."""
+
+
+class TableNode(TypedDict):
+    type: Literal["table"]
+    properties: TableProperties
+    children: list[object]
+    """Always empty: the content is in the rows."""
+
+
+BlockNode: TypeAlias = ViewNode | TextNode | ImageNode | BarcodeNode | TableNode
 """What a page or a view holds."""
+
+TableCell: TypeAlias = str | int | float | BlockNode | None
+"""A table cell: a string, a number, ``None`` for an empty cell, or a node."""
 
 
 class PageNode(TypedDict):

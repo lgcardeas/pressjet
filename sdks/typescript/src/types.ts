@@ -324,6 +324,8 @@ export interface PageProperties {
 export interface BoxProperties {
   /** Repeat on every page the parent spans (headers, footers). */
   fixed?: boolean;
+  /** With `fixed: true`, leave the node off the first page it would repeat on (a running header from page 2 on). */
+  hideOnFirstPage?: boolean;
   /** `false` keeps the node on one page, moving it whole to the next. Defaults to `true`. */
   wrap?: boolean;
   /** Start this node on a new page. */
@@ -384,6 +386,46 @@ export interface BarcodeProperties extends BoxProperties {
   errorCorrection?: BarcodeErrorCorrection;
   /** PDF417 data columns, from 1 to 30; otherwise chosen so the symbol takes the shape of its box. */
   columns?: number;
+}
+
+/** A column of a {@link TableNode}. */
+export interface TableColumn {
+  /** The text of the header cell. A table whose headers are all empty has no header row. */
+  header?: string;
+  /** The width in points, or a length such as `"25mm"` or `"20%"`. Without one the column takes an equal share of what is left. */
+  width?: number | string;
+  /** The text alignment of the column's cells. */
+  align?: "left" | "center" | "right";
+  /** Styles for every cell of the column, header included. */
+  style?: Style;
+}
+
+/** A table cell: a string, a number, `null` for an empty cell, or a node. */
+export type TableCell = string | number | null | BlockNode;
+
+/** Properties of a {@link TableNode}. */
+export interface TableProperties {
+  /** The columns, left to right (1 to 50): a header string, or a {@link TableColumn}. */
+  columns: (string | TableColumn)[];
+  /** The rows, each a list of one cell per column. */
+  rows?: TableCell[][];
+  /** Styles of the table's view. */
+  style?: Style;
+  /** Styles of the header row, over its defaults (a bold row with a bottom border). */
+  headerStyle?: Style;
+  /** Styles of each body row, over its defaults (a row with a thin bottom border). */
+  rowStyle?: Style;
+  /** `false` prints the header row only on the first page of the table. Defaults to `true`. */
+  repeatHeader?: boolean;
+  /** No page break between the table and the start of the next node. */
+  keepWithNext?: boolean;
+  /** Start the table on a new page. */
+  break?: boolean;
+  /**
+   * A unique name of 1 to 64 letters, digits, `_`, `.`, `:` or `-`. The layout report lists where
+   * the node was placed ({@link CheckResult.anchors}), and the PDF carries it as a named destination.
+   */
+  id?: string;
 }
 
 /** The root of a document: one or more pages. */
@@ -450,14 +492,28 @@ export interface BarcodeNode {
   children: [];
 }
 
+/**
+ * A table from columns and rows. The engine expands it into a view: a header row that repeats on
+ * every page the table reaches, and one row per row that is never split.
+ */
+export interface TableNode {
+  /** The node kind. */
+  type: "table";
+  /** The columns, the rows and their styles. */
+  properties: TableProperties;
+  /** Always empty: the content is in `rows`. */
+  children: [];
+}
+
 /** A node that can sit inside a page or a view. */
-export type BlockNode = ViewNode | TextNode | ImageNode | BarcodeNode;
+export type BlockNode = ViewNode | TextNode | ImageNode | BarcodeNode | TableNode;
 
 /** A child of a text node. */
 export type InlineNode = string | TextNode | ImageNode;
 
 /** Any node of the document tree. */
-export type PressjetNode = DocumentNode | PageNode | ViewNode | TextNode | ImageNode | BarcodeNode;
+export type PressjetNode =
+  DocumentNode | PageNode | ViewNode | TextNode | ImageNode | BarcodeNode | TableNode;
 
 /** Binary input: bytes, or a string that is already base64 or a `data:` URL (sent unchanged). */
 export type BinaryInput = Uint8Array | ArrayBuffer | string;

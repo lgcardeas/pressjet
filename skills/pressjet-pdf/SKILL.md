@@ -1,199 +1,82 @@
 ---
 name: pressjet-pdf
-description: Create PDF files (invoices, reports, statements, contracts, letters, any paginated document) with the pressjet command. Use whenever the task is to produce or regenerate a PDF and the `pressjet` binary is available, instead of writing ReportLab, HTML-to-PDF or LaTeX code. Covers tables with repeating headers, page numbers, headers and footers, and a layout report that says what is wrong with the result and how to fix it.
+description: Make PDF files (invoices, reports, contracts, data sheets, letters, any paginated document) with the `pressjet` command, which writes the PDF and checks it in one step. Use it whenever a task asks for a PDF and `pressjet` is on PATH, instead of ReportLab, HTML-to-PDF or LaTeX.
 license: Apache-2.0
 ---
 
-# Making PDFs with Pressjet
+# PDFs with Pressjet
 
-Describe the document as a JSON tree, render it with one command, and read the report it prints.
-No browser, no network, no PDF library.
+Write a Python script that prints the document as JSON, then render it. One command runs the
+script with `python3`, writes the PDF and checks it:
 
 ```bash
-pressjet render doc.json -o out.pdf        # writes the PDF, prints the layout report
-pressjet render doc.json -o out.pdf --png page --scale 0.6 --pages 1,3   # also page-1.png, page-3.png
-pressjet check doc.json                    # the report only; exit 1 when it has errors
-pressjet render page.html -o out.pdf       # print HTML and CSS with the same engine
+pressjet render build.py -o out.pdf
 ```
 
-The report is one line when all is well (`out.pdf: 4 pages, no layout problems`). Otherwise each
-problem names its place as a JSON Pointer into the document and states the fix:
+It prints a report, then the first and last line of each page as the PDF's text reads (cells of
+one row joined with ` | `):
 
 ```text
-error missing_glyph at /children/0/children/2 (page 4): 1 character(s) have no glyph ...: U+4E2D
-  fix: Replace them with characters the fonts cover ...
+out.pdf: 3 pages, no layout problems
+page 1 (44 lines): Northwind Supply | INVOICE … Page 1 of 3
+page 2 (47 lines): SKU | Description | Qty | Amount … Page 2 of 3
 ```
 
-Fix every `error`; a `warning` means the content is complete but the page looks wrong. Render
-again until the report is clean. Look at a PNG only for what a report cannot judge (balance,
-spacing, emphasis); one page at `--scale 0.6` is enough.
+Add `--text` to also print every line of every page (`| grep` it for a value). This is the PDF's
+text, so you need no pdftotext, pdfinfo or page images. **When the report says no layout problems
+and the lines show what the task asks for, you are done.** Otherwise fix every error and warning
+(each names a JSON Pointer and its fix) and render again. A `sparse_last_page` warning means a
+nearly empty last page: tighten spacing or font size a little so it ends a page earlier.
 
-## Documents from app data
-
-If the Node SDK's `pressjet-template` is installed, use its `--help` for the short template
-grammar. Read the field contract and design the layout once. The app binds its own records or
-images and runs `pressjet-template render template.json data.json out.pdf`. Reuse the saved
-layout on later exports. `pressjet-template check template.json data.json` returns a short
-diagnostic summary.
-
-## The document
-
-Every node is `{ "type", "properties", "children" }`. All three keys are required, even when
-empty. Unknown keys are refused, never ignored.
-
-```json
-{ "type": "document", "properties": { "title": "Report" }, "children": [
-  { "type": "page", "properties": { "size": "A4", "style": { "padding": 40, "fontSize": 10 } }, "children": [
-    { "type": "text", "properties": { "style": { "fontSize": 20, "fontWeight": "bold" } }, "children": ["Report"] },
-    { "type": "view", "properties": { "style": { "flexDirection": "row", "gap": 12 } }, "children": [
-      { "type": "text", "properties": { "style": { "flex": 1 } }, "children": ["Left column"] },
-      { "type": "text", "properties": { "style": { "flex": 1 } }, "children": ["Right, with a ", { "type": "text", "properties": { "style": { "fontWeight": "bold" } }, "children": ["bold"] }, " word."] } ] } ] } ] }
-```
-
-| Node | Properties | Children |
-| --- | --- | --- |
-| `document` | `title`, `author`, `lang`, `created`, `conformance`, `verification` | `page` |
-| `page` | `size` (`LETTER` default, `A4`, `LEGAL`, `A5`, `A4 landscape`, `"210mm 297mm"`), `style` | `view`, `text`, `image`, `barcode` |
-| `view` | `style`, `fixed`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `role`, `id` | `view`, `text`, `image`, `barcode` |
-| `text` | `style`, `fixed`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `pageNumberText`, `role`, `level`, `id` | strings and nested `text` (spans) |
-| `image` | `src` (a PNG or JPEG file path, or base64), `style`, `fixed`, `break`, `alt`, `id` | none |
-| `barcode` | `format` (`qr`, `pdf417`, `datamatrix`, `code128`), `value`, `errorCorrection`, `columns`, `style`, `alt`, `id` | none |
-
-A `page` is a template: content that does not fit flows onto more pages of the same size and
-padding. Use the page's `padding` as the margins.
-
-## Rules that prevent most mistakes
-
-- **Set `fontSize` on the page** (10 or 11). The default is 18. Text inherits `fontSize`,
-  `fontFamily`, `fontWeight`, `fontStyle`, `color`, `lineHeight`, `textAlign`, `orphans` and
-  `widows` from its ancestors.
-- For flowing documents (letters, contracts, reports) set `"display": "block"` on the page:
-  children stack and fill the width and vertical margins collapse, as in HTML.
-- `lineHeight` is a multiple of the font size (`1.4`) and is inherited as a multiple, so one
-  value on the page suits headings and body text alike.
-- A `view` is a flex container, **column by default**. Use `flexDirection: "row"` for columns
-  side by side.
-- In a row, give each child a `width` or `flex: 1`. Without them a short label beside a long
-  text is squeezed until its words break between letters.
-- Strings go only inside `text`. Use `"\n"` for a line break.
-- Numbers are points (72 per inch). Strings may use `mm`, `cm`, `in`, `%`.
-- Colors are CSS colors: `"#1a1a1a"`, `"rgb(0,0,0)"`, names.
-- Fonts: `Helvetica` (default), `Times-Roman`, `Courier`, `Archivo`, or a list such as
-  `"Brand, Archivo, sans-serif"`; regular, bold and `fontStyle: "italic"`, `textDecoration:
-  "underline"`. Your own faces go in the request's `fonts` (`[{ "family", "src" }]`, `src` a
-  .ttf path or base64). No links or vector drawing. Latin, Greek, Cyrillic, arrows, math and
-  technical symbols and check marks are covered; emoji, CJK, Arabic and Hebrew are not.
-- Draw a rule as a view: `{ "height": 1, "backgroundColor": "#cccccc" }`.
-
-## Pagination
-
-- `"break": true` starts the node on a new page.
-- `"wrap": false` keeps a node whole: it moves to the next page instead of splitting.
-- **`"keepWithNext": true` on every heading** keeps it with the first lines of what follows.
-  Do not wrap a heading and its whole paragraph in a `wrap: false` view: that wastes pages.
-- `orphans` and `widows` (styles, default 2) set the fewest lines of a paragraph on each side
-  of a page break; 3 suits contracts.
-- Set `"keepTogether": true` on a signature section to move it whole when it fits on a fresh
-  page. Taller sections flow across pages. Use `"wrap": false` on each signer. An empty view
-  with `height: 52` and `borderBottomWidth: 0.75` draws a signature line. Use `borderWidth`
-  for a framed field, with equal width and height for a square.
-- `"fixed": true` repeats a node on every page its parent spans. A fixed first row of a table is
-  a header that repeats. A fixed node with `position: "absolute"` is a page header or footer.
-- `"pageNumberText": "Page {pageNumber} of {totalPages}"` on a `text` node prints page numbers.
-
-Footer on every page (leave room for it with the page's `paddingBottom`):
-
-```json
-{ "type": "text", "properties": { "fixed": true, "pageNumberText": "Page {pageNumber} of {totalPages}",
-  "style": { "position": "absolute", "bottom": 20, "left": 40, "right": 40, "textAlign": "center", "fontSize": 8, "color": "#777777" } }, "children": [] }
-```
-
-## Styles
-
-```text
-Layout   display (flex, block) flexDirection flexWrap justifyContent alignItems alignSelf flex gap
-Box      width height minWidth minHeight maxWidth maxHeight
-         padding paddingTop paddingRight paddingBottom paddingLeft paddingVertical paddingHorizontal
-         margin marginTop marginRight marginBottom marginLeft marginVertical marginHorizontal
-         boxSizing position (relative, absolute) top right bottom left transform transformOrigin
-Border   borderWidth ("1 solid #dddddd") borderColor borderStyle (solid, dashed, dotted, none)
-         borderTop borderRight borderBottom borderLeft (same shorthand), their Width/Color/Style
-         borderRadius
-Paint    backgroundColor opacity
-Text     fontFamily fontSize fontWeight fontStyle textDecoration color letterSpacing lineHeight
-         textAlign (left, right, center, justify) orphans widows
-Image    objectFit (fill, contain, cover, none, scale-down) objectPosition
-```
-
-`justifyContent`: flex-start, flex-end, center, space-between, space-around, space-evenly.
-`alignItems`: flex-start, flex-end, center, stretch, baseline. There is no `flexGrow`; the report names the replacement when you use one.
-
-## Structure, standards, anchors
-
-- `role: "heading"` with `level` on headings (they also become PDF bookmarks); `list`, `listItem`,
-  `table`, `row`, `headerCell`, `cell` where they apply; `alt` on images.
-- `"conformance": ["pdf-a-2b", "pdf-ua-1"]` on the document, with `title`, `lang` and `created`,
-  writes an archival, tagged PDF; the report says what is missing.
-- `"id": "sig:tenant"` on a signature line: the report's `anchors` give its page and box.
-- A draft watermark: a `fixed` text with `position: "absolute"`, `opacity: 0.15` and
-  `transform: "rotate(-35deg)"`, first among the page's children.
-- `"verification": { "id": "OH-2026-0417", "url": "https://…" }` on the document prints a QR code
-  in every page's margin with the id, a digest of the source and the page number, signed when the
-  server has a verification key. `position` (`bottom-right`, `left-edge` …) and `format`
-  (`qr`, `pdf417`, `datamatrix`) choose its place and kind. `/v1/verify` reads a scanned code.
-- A `barcode` needs room: keep modules at 0.25 mm or more (about 72 pt for a short QR code).
-
-## Documents built from data
-
-Do not write hundreds of nodes by hand. Write a short script that builds the tree from the data
-and prints JSON, in any language. In Python:
+## The script
 
 ```python
 import json
 
-def node(type, style=None, *children, **properties):
+def n(type, style=None, *children, **props):
     if style:
-        properties["style"] = style
-    return {"type": type, "properties": properties, "children": list(children)}
+        props["style"] = style
+    return {"type": type, "properties": props, "children": list(children)}
 
-COLUMNS = [("Item", None, "left"), ("Qty", 40, "right"), ("Price", 70, "right")]  # None = flex: 1
+items = json.load(open("items.json"))
+page = n("page", {"padding": 40, "paddingTop": 56, "paddingBottom": 56, "fontSize": 10, "lineHeight": 1.3},
+    n("text", {"position": "absolute", "top": 24, "left": 40, "fontSize": 8}, "Invoice INV-1",
+      fixed=True, hideOnFirstPage=True),
+    n("text", {"fontSize": 18, "fontWeight": "bold"}, "Invoice", keepWithNext=True, role="heading", level=1),
+    n("table", None,
+      columns=[{"header": "SKU", "width": 70}, "Description", {"header": "Amount", "width": 70, "align": "right"}],
+      rows=[[i["sku"], i["name"], f"{i['amount']:.2f}"] for i in items]),
+    n("text", {"position": "absolute", "bottom": 24, "left": 40, "right": 40, "textAlign": "center",
+               "fontSize": 8}, fixed=True, pageNumberText="Page {pageNumber} of {totalPages}"),
+    size="A4")
 
-def cell(value, width, align, **style):
-    size = {"width": width} if width else {"flex": 1}
-    return node("text", {"textAlign": align, **size, **style}, str(value))
-
-def row(values, **properties):
-    line = {"flexDirection": "row", "gap": 8, "paddingVertical": 4,
-            "borderBottomWidth": 0.5, "borderBottomColor": "#dddddd"}
-    cells = [cell(value, width, align) for value, (_, width, align) in zip(values, COLUMNS)]
-    return node("view", line, *cells, **properties)
-
-header = node("view", {"flexDirection": "row", "gap": 8, "paddingVertical": 5, "backgroundColor": "#f2f2f2"},
-              *[cell(name, width, align, fontWeight="bold") for name, width, align in COLUMNS], fixed=True)
-table = node("view", None, header, *[row(values, wrap=False) for values in rows])
-page = node("page", {"padding": 40, "paddingBottom": 50, "fontSize": 10}, table, size="A4")
-
-json.dump(node("document", None, page, title="Invoice"), open("doc.json", "w"))
+print(json.dumps(n("document", None, page, title="Invoice")))
 ```
 
-Then `pressjet render doc.json -o out.pdf`. Rows with `wrap: False` are never split across pages,
-and the `fixed` header repeats on each page the table reaches.
+Every node is `{"type", "properties", "children"}`; strings go only inside `text`. A `table`
+repeats its header row on every page and never splits a row. A column is a header string or
+`{"header", "width", "align", "style"}`; a cell is a string, a number, `None` or a node.
+`headerStyle` and `rowStyle` restyle the rows.
 
-## What the report can say
+## Rules
 
-| Code | Meaning |
-| --- | --- |
-| `invalid_document` | A key, type or value the format does not have. All are listed at once. |
-| `missing_glyph` | Characters no embedded font can draw; they would print as boxes. |
-| `unsupported_script` | Right-to-left text, which is not supported yet. |
-| `outside_page` | A node reaches past the page edge and is cut off. |
-| `overflows_parent` | A node is larger than the view that holds it and may cover what follows. |
-| `cramped_lines` | Lines are closer together than the text is tall and overlap. |
-| `word_broken` | A column is so narrow that words are split between letters. |
-| `sparse_last_page` | The last page is nearly empty. |
-| `stranded_heading` | A heading sits at the bottom of a page, apart from its content. |
-| `low_resolution_image` | An image is drawn larger than its pixels allow. |
-| `barcode_too_small` | A barcode's modules are too fine to scan; make it larger. |
-| `barcode_covered` | Text or an image is drawn over a barcode. |
-| `ignored_value` | A style value that is not one of the allowed keywords or a color. |
-| `font_substituted` | A weight or style the font family lacks; it is approximated. |
+- Set `fontSize` (10 or 11) on the page; the default is 18. Text inherits font, size, color,
+  `lineHeight` and `textAlign`.
+- A `view` is a flex column. Use `flexDirection: "row"` for cells side by side, and give each
+  cell a `width` or `flex: 1`.
+- Headings: `keepWithNext: True`. A block that must stay on one page (totals, a signature):
+  `keepTogether: True` or `wrap: False`.
+- `break: True` starts a new page. A `fixed` text with `position: "absolute"` is a header or
+  footer on every page; leave room with the page's padding. `hideOnFirstPage: True` starts it on
+  page 2.
+- Letters, contracts and reports: `"display": "block"` on the page stacks children as in HTML;
+  `textAlign: "justify"` justifies.
+- Numbers are points; strings may use `mm`, `cm`, `in`, `%`. Colors are CSS colors.
+- Fonts: Helvetica (default), Times-Roman, Courier, Archivo, with bold and italic. Latin, Greek,
+  Cyrillic, arrows, math and technical symbols are covered; emoji, CJK, Arabic and Hebrew are not.
+
+## More, only when needed
+
+`pressjet guide styles` (every style), `pressjet guide pagination`, `pressjet guide document`
+(images, barcodes, links to app data), `pressjet guide structure` (tags, PDF/A, PDF/UA) and
+`pressjet guide report` (every report code).

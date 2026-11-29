@@ -1,11 +1,11 @@
 {
-  "date": "2026-11-28",
+  "date": "2026-11-29",
   "host": "Linux x86-64, Intel Core i7-1265U",
   "logical_cpus": 1,
   "memory_limit_mib_per_engine": 1024,
   "warmups_per_engine": 1,
   "measured_requests_per_engine": 7,
-  "pressjet": "0.1.0-beta.1",
+  "pressjet": "0.1.0-beta.1, built from the feat/agent-token-efficiency branch",
   "gotenberg": "9.10.3",
   "pressjet_max_nodes": 25000,
   "metric": "HTTP round trip including PDF download (curl time_total)",
@@ -14,53 +14,53 @@
     "20": {
       "Pressjet JSON": {
         "samples_ms": [
-          23.249,
-          22.569,
-          25.69,
-          23.475,
-          21.933,
-          22.571,
-          22.553
+          28.483999999999998,
+          24.413,
+          24.352,
+          25.385,
+          23.796999999999997,
+          21.955,
+          22.427
         ],
-        "median_ms": 22.571
+        "median_ms": 24.352
       },
       "Gotenberg HTML": {
         "samples_ms": [
-          297.525,
-          275.506,
-          292.97,
-          278.548,
-          288.914,
-          280.922,
-          338.223
+          334.42100000000005,
+          343.75,
+          324.01000000000005,
+          332.052,
+          314.168,
+          383.67400000000004,
+          282.058
         ],
-        "median_ms": 288.914
+        "median_ms": 332.052
       }
     },
     "200": {
       "Pressjet JSON": {
         "samples_ms": [
-          294.33,
-          242.075,
-          221.857,
-          218.375,
-          226.642,
-          223.94,
-          226.821
+          265.724,
+          311.433,
+          252.309,
+          259.88899999999995,
+          269.385,
+          364.36600000000004,
+          277.145
         ],
-        "median_ms": 226.642
+        "median_ms": 269.385
       },
       "Gotenberg HTML": {
         "samples_ms": [
-          1111.505,
-          1194.898,
-          1134.175,
-          1044.277,
-          1043.297,
-          1028.088,
-          1064.519
+          1410.468,
+          1601.7820000000002,
+          1076.114,
+          1134.475,
+          1064.239,
+          1236.963,
+          1623.212
         ],
-        "median_ms": 1064.519
+        "median_ms": 1236.963
       }
     }
   }

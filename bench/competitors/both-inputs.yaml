@@ -73,6 +73,8 @@ services:
     cpuset: "${BENCH_CPU:-0}"
   react-pdf:
     cpuset: "${BENCH_CPU:-0}"
+  dompdf:
+    cpuset: "${BENCH_CPU:-0}"
 volumes:
   html-socket:
   html-reference-socket:

@@ -40,7 +40,7 @@
     <meta property="og:image:height" content="630" />
     <meta
       property="og:image:alt"
-      content="Pressjet homepage showing the folded P and a 22.6 ms median HTTP time for a 20-page invoice batch."
+      content="Pressjet homepage showing the folded P and a 24.4 ms median HTTP time for a 20-page invoice batch."
     />
     <meta name="twitter:card" content="summary_large_image" />
     <meta
@@ -57,7 +57,7 @@
     />
     <meta
       name="twitter:image:alt"
-      content="Pressjet homepage showing the folded P and a 22.6 ms median HTTP time for a 20-page invoice batch."
+      content="Pressjet homepage showing the folded P and a 24.4 ms median HTTP time for a 20-page invoice batch."
     />
     <script type="application/ld+json">
       {
@@ -128,9 +128,10 @@
             The 500-item benchmark timed a warm HTTP request through receipt of
             the final PDF. All renderers handled the same items and amounts on
             one logical CPU, with a 1 GiB budget per deployment. Each
-            configuration ran 21 measured requests in rotating order. The two
-            Pressjet HTML containers shared the allowance. Here are the
-            published medians for the 17-page invoice.
+            configuration ran 21 measured requests in rotating order. Pressjet
+            served JSON and HTML from one API container with one worker; HTML
+            was compiled by the native engine. Here are the published medians
+            for the 17-page invoice.
           </p>
           <div
             class="table-scroll"
@@ -153,39 +154,45 @@
               <tbody>
                 <tr>
                   <th>Pressjet JSON</th>
-                  <td>39.91</td>
-                  <td>38.34</td>
-                  <td>18.80</td>
+                  <td>31.95</td>
+                  <td>31.47</td>
+                  <td>28.41</td>
                 </tr>
                 <tr>
                   <th>Pressjet HTML</th>
-                  <td>236.93</td>
-                  <td>233.40</td>
-                  <td>81.81</td>
+                  <td>57.31</td>
+                  <td>55.72</td>
+                  <td>28.04</td>
                 </tr>
                 <tr>
                   <th>Gotenberg</th>
-                  <td>390.32</td>
-                  <td>388.95</td>
-                  <td>280.92</td>
+                  <td>353.12</td>
+                  <td>350.38</td>
+                  <td>552.58</td>
                 </tr>
                 <tr>
                   <th>Browserless</th>
-                  <td>690.88</td>
-                  <td>681.10</td>
-                  <td>658.44</td>
+                  <td>604.96</td>
+                  <td>597.01</td>
+                  <td>772.90</td>
+                </tr>
+                <tr>
+                  <th>dompdf²</th>
+                  <td>746.82</td>
+                  <td>745.08</td>
+                  <td>93.00</td>
                 </tr>
                 <tr>
                   <th>react-pdf</th>
-                  <td>2,113.62</td>
-                  <td>2,037.53</td>
-                  <td>129.96</td>
+                  <td>1,715.53</td>
+                  <td>1,701.44</td>
+                  <td>179.58</td>
                 </tr>
                 <tr>
                   <th>WeasyPrint</th>
-                  <td>2,231.05</td>
-                  <td>2,161.69</td>
-                  <td>84.45</td>
+                  <td>1,971.43</td>
+                  <td>1,953.28</td>
+                  <td>105.47</td>
                 </tr>
               </tbody>
             </table>
@@ -193,7 +200,8 @@
           <p class="fine">
             ¹ Median of the observed per-request peaks. The sampler read
             container memory every 5 ms, including the service, its children and
-            charged file cache. Short spikes can fall between samples.
+            charged file cache. Short spikes can fall between samples. ² dompdf
+            laid the invoice out on 18 pages.
           </p>
           <h2 id="section-2">Match the test to the buying decision</h2>
           <p>
@@ -201,8 +209,8 @@
             reasonable input. If the team maintains print stylesheets, compare
             the HTML endpoint with the HTML services. The react-pdf adapter
             builds React components. The resulting files also differed:
-            react-pdf produced a 48.69 KiB invoice, while Pressjet JSON produced
-            97.31 KiB. Font embedding and tagging choices affect the bytes
+            dompdf produced a 32.9 KiB invoice and react-pdf 48.7 KiB, while
+            Pressjet JSON produced 63.3 KiB and Pressjet HTML 70.7 KiB. Font embedding and tagging choices affect the bytes
             customers download.
           </p>
           <p>
@@ -217,12 +225,12 @@
           <p class="refs">
             <a href="../#benchmarks">Interactive comparison</a> ·
             <a
-              href="https://github.com/tonysantana1492/pressjet/blob/ac8e676a6030781a4e2bf28c46c9f9e3b9f2436e/bench/results/native-html-rows.csv"
-              >Raw observations</a
+              href="../assets/service-benchmark-summary.csv"
+              >Measured medians</a
             >
             ·
             <a
-              href="https://github.com/tonysantana1492/pressjet/blob/ac8e676a6030781a4e2bf28c46c9f9e3b9f2436e/bench/competitors/README.md"
+              href="https://github.com/tonysantana1492/pressjet/blob/main/bench/competitors/README.md"
               >Reproduction procedure</a
             >
           </p>

@@ -1,0 +1,82 @@
+{
+ "agent": "claude",
+ "arm": "baseline",
+ "task": "invoice",
+ "repetition": 3,
+ "seconds": 23.3,
+ "timedOut": false,
+ "model": "claude-sonnet-5-5",
+ "agentVersion": "2.1.310",
+ "skills": [],
+ "failed": false,
+ "inputTokens": 166189,
+ "cachedInputTokens": 153804,
+ "outputTokens": 2962,
+ "costUsd": 0.09450839999999999,
+ "turns": 9,
+ "toolCalls": 8,
+ "usedPressjet": false,
+ "usedSkill": false,
+ "verify": {
+  "ok": true,
+  "passed": 10,
+  "total": 10,
+  "pages": 5,
+  "checks": [
+   {
+    "check": "readable",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "pages",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "required_text",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "once_each",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "each_page_text",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "page_numbers",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "same_page",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "rows_not_split",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "inside_page",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "no_overlap",
+    "pass": true,
+    "detail": ""
+   }
+  ]
+ },
+ "exitCode": 0,
+ "cleanHome": true,
+ "rendererOperations": {},
+ "usageReported": true
+}

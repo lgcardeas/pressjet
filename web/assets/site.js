@@ -687,6 +687,18 @@ $("#run-size").onclick = () => {
 // JavaScript every panel stays visible.
 {
   const tabs = [...document.querySelectorAll('.feature-tabs [role="tab"]')];
+  // Bring a tab into view inside its own strip only. scrollIntoView would also scroll the
+  // page, and on page load that pulled visitors away from the header.
+  const reveal = (tab) => {
+    const strip = tab.parentElement;
+    const offset =
+      tab.getBoundingClientRect().left - strip.getBoundingClientRect().left;
+    strip.scrollTo({
+      left:
+        strip.scrollLeft + offset - (strip.clientWidth - tab.offsetWidth) / 2,
+      behavior: "smooth",
+    });
+  };
   const select = (chosen, focus) => {
     for (const tab of tabs) {
       const selected = tab === chosen;
@@ -695,11 +707,13 @@ $("#run-size").onclick = () => {
       document.getElementById(tab.getAttribute("aria-controls")).hidden =
         !selected;
     }
-    if (focus) chosen.focus();
-    chosen.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (focus) chosen.focus({ preventScroll: true });
   };
   for (const tab of tabs) {
-    tab.addEventListener("click", () => select(tab, false));
+    tab.addEventListener("click", () => {
+      select(tab, false);
+      reveal(tab);
+    });
     tab.addEventListener("keydown", (event) => {
       const index = tabs.indexOf(tab);
       const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[
@@ -716,6 +730,7 @@ $("#run-size").onclick = () => {
       if (!target) return;
       event.preventDefault();
       select(target, true);
+      reveal(target);
     });
   }
   if (tabs.length) select(tabs[0], false);

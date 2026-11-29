@@ -1,10 +1,46 @@
-# Pressjet
+<p align="center">
+  <img src="web/pressjet-icon.svg" width="96" height="96" alt="Pressjet folded P">
+</p>
 
-**Beta 1** · [Get the binary and SDKs](docs/beta.md) · [Interactive benchmarks](https://tonysantana1492.github.io/pressjet/#benchmarks) · [Product site and playground](https://tonysantana1492.github.io/pressjet/) · [Blog](https://tonysantana1492.github.io/pressjet/blog/) · [Sitemap](https://tonysantana1492.github.io/pressjet/sitemap.xml)
+<h1 align="center">Pressjet</h1>
 
-**PDF generation that keeps up.** Describe a document as pages, boxes, text and images, styled
-with flexbox; Pressjet lays it out, paginates it and writes the PDF in milliseconds. Run it
-yourself as one small container, and call it from any language.
+<p align="center">
+  <strong>Generate PDFs from JSON or HTML with a Rust engine.</strong><br>
+  Build reusable document layouts with automatic pagination, or print existing HTML with print CSS.<br>
+  Run the CLI on Linux or self-host the HTTP API. SDKs are available for TypeScript, Python, Go and PHP.
+</p>
+
+<p align="center">
+  <a href="https://tonysantana1492.github.io/pressjet/#playground"><img src="https://img.shields.io/badge/Playground-Try_in_browser-B54221?style=for-the-badge" alt="Try the browser playground"></a>
+  <a href="https://github.com/tonysantana1492/pressjet/releases/tag/v0.1.0-beta.1"><img src="https://img.shields.io/badge/Beta_1-Downloads-245741?style=for-the-badge" alt="Download Pressjet Beta 1"></a>
+  <a href="docs/self-hosting.md"><img src="https://img.shields.io/badge/Docker-Self--host-254960?style=for-the-badge" alt="Self-host Pressjet with Docker"></a>
+</p>
+
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="docs/document-format.md">Document format</a> ·
+  <a href="#sdks">SDKs</a> ·
+  <a href="https://tonysantana1492.github.io/pressjet/#benchmarks">Interactive benchmarks</a> ·
+  <a href="https://tonysantana1492.github.io/pressjet/blog/">Blog</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/tonysantana1492/pressjet/actions/workflows/ci.yml"><img src="https://github.com/tonysantana1492/pressjet/actions/workflows/ci.yml/badge.svg?branch=main" alt="Continuous integration status on main"></a>
+  <a href="LICENSE.md"><img src="https://img.shields.io/badge/Engine_%26_API-FSL--1.1--ALv2-245741" alt="Engine and API license FSL-1.1-ALv2"></a>
+  <a href="LICENSES/Apache-2.0.txt"><img src="https://img.shields.io/badge/SDKs_%26_spec-Apache_2.0-254960" alt="SDK and specification license Apache 2.0"></a>
+</p>
+
+<p align="center">
+  <a href="web/assets/invoice-json.pdf"><img src="web/assets/invoice-json.png" width="285" alt="Sample invoice rendered by Pressjet from native JSON"></a>
+  <a href="web/assets/dispatch.pdf"><img src="web/assets/dispatch.png" width="285" alt="Sample dispatch slip rendered by Pressjet from a native template"></a>
+</p>
+
+<p align="center">
+  <em>Sample PDFs rendered by Pressjet.</em>
+  <a href="web/assets/invoice-json.pdf">Invoice</a> · <a href="web/assets/dispatch.pdf">Dispatch slip</a>
+</p>
+
+## Measured performance
 
 **17 pages in 30.88 ms.** On a 500-item invoice, Pressjet served native JSON in 62.4–98.2% less time than Gotenberg, Browserless, dompdf, jsPDF, react-pdf and WeasyPrint, and the same invoice from HTML in 53.82 ms. These are median HTTP times from 21 warm sequential requests per configuration on one logical CPU. [Compare timings, CPU and memory](https://tonysantana1492.github.io/pressjet/#benchmarks) · [Method and data](#benchmarks)
 

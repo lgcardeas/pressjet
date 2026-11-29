@@ -1,8 +1,9 @@
 # Pressjet for AI agents: plan
 
 The initial 16-session study established a baseline for the agent workflow. The follow-up
-compares the default and Pressjet configurations across 72 sessions. Phase 1 has registry publishing open, and the local template work in phase 3 is available in the
-TypeScript SDK.
+compares the default and Pressjet configurations across 72 sessions. Beta 2 ships the native CLI
+through npm and PyPI, with clean installs verified on both supported Linux architectures. The
+TypeScript SDK includes local templates with data and bounded expansion.
 [Agent benchmark](../../reports/pdf-agent-benchmark.md) · [Template authoring and scaling](../../reports/pdf-generation-tokens.md)
 
 ## Goal
@@ -88,7 +89,7 @@ repetition per cell, so it indicates and does not prove.
 | Agent docs | `docs/agents/`, `llms.txt` | done |
 | `check()` in the four SDKs | `sdks/*` | done |
 | GitHub Releases binaries for Linux x86-64 and ARM64 | release workflow | available since Beta 1 |
-| Binary on npm and PyPI | release workflow | registry publishing pending |
+| Binary on npm and PyPI | [Beta 2 installation guide](../beta.md#choose-an-sdk) | published, with clean installs verified on Linux x86-64 and ARM64 |
 | A symbol fallback font (arrows, check marks, technical symbols) | `crates/pressjet-engine/fonts` | done: DejaVu Sans |
 
 Exit: an agent with only the binary and the skill produces and corrects a PDF with no server and

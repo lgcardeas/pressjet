@@ -14,19 +14,19 @@ Pressjet keeps deterministic output, closed validation and no network access whi
   [Agent guide](agents/README.md)
 - **Local templates with data.** The TypeScript SDK and `pressjet-template` support bounded
   expansion and repetition. [Template guide](agents/templates.md)
-- **Distribution and benchmarks.** GitHub Releases carries Linux x86-64 and ARM64 binaries and
+- **Beta 2 on npm and PyPI.** Clean installs from both registries were verified on Linux x86-64
+  and ARM64. The installed CLI rendered an HTML invoice locally and through the native HTTP
+  endpoint. [npm](https://www.npmjs.com/package/pressjet/v/0.1.0-beta.2) ·
+  [PyPI](https://pypi.org/project/pressjet/0.1.0b2/) · [Install the beta](beta.md)
+- **Releases and benchmarks.** GitHub Releases carries Linux x86-64 and ARM64 binaries and
   all four SDKs. The browser playground renders with WebAssembly, and the invoice benchmark
-  includes Dompdf and jsPDF. [Install the beta](beta.md) · [Invoice benchmark](../bench/competitors/README.md)
-
-## Next for distribution
-
-- **Publish to npm and PyPI.** The Beta 2 release workflow tests both installers from release
-  assets. Complete registry publishing and verify fresh installs from npm and PyPI on Linux
-  x86-64 and ARM64.
+  includes Dompdf and jsPDF. [GitHub release](https://github.com/tonysantana1492/pressjet/releases/tag/v0.1.0-beta.2) ·
+  [Invoice benchmark](../bench/competitors/README.md)
 
 ## Next for AI agents
 
-- **Templates in the native CLI.** Render and check an authored template with a data object.
+- **Templates in the native CLI.** Use the existing template format and a JSON data file to run
+  layout checks and render PDFs, including multipage invoices.
 - **MCP inside the binary.** Add `pressjet mcp` over stdio and `POST /mcp` over HTTP with diagnostics
   and file paths or resource links.
 - **Conformance for the open specification.** The document and layout-report schemas are public.

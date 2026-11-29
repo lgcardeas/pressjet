@@ -1606,6 +1606,8 @@ impl Context<'_> {
                 Some("heading")
             }
             "p" if value["type"] == "text" => Some("paragraph"),
+            // The items carry listItem; PDF/UA needs them inside a list element (L).
+            "ul" | "ol" | "menu" if value["type"] == "view" => Some("list"),
             "blockquote" => Some("quote"),
             "section" | "article" => Some("section"),
             "figcaption" | "caption" => Some("caption"),

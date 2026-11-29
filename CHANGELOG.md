@@ -71,6 +71,8 @@ original HTML. Measured on a synthetic lease set in [bench/leases](bench/leases/
 
 ### Fixed
 
+- **HTML:** `ul`, `ol` and `menu` are tagged as lists, so their items sit in an `L` element as
+  PDF/UA-1 requires. Before, a tagged document with an HTML list failed veraPDF rule 7.2-17.
 - A node whose page break falls above its first line of text, such as a table row cut in its
   top padding, moves to the next page whole instead of leaving an empty piece and losing its top
   padding and border.

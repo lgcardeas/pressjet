@@ -904,6 +904,23 @@ mod tests {
     }
 
     #[test]
+    fn list_items_sit_in_a_list_for_tagged_pdf() {
+        // PDF/UA-1 (veraPDF 7.2-17): an LI element must be contained in an L element.
+        let (body, _) = compiled(
+            "<ul><li>Rent</li><li>Fee</li></ul>
+             <ol><li>One<ol><li>Inner</li></ol></li><li>Two</li></ol>",
+        );
+        let lists = all(&body, &|node| node["properties"]["role"] == "list");
+
+        assert_eq!(lists.len(), 3);
+        for list in lists {
+            let items = list["children"].as_array().expect("children");
+            assert!(!items.is_empty());
+            assert!(items.iter().all(|item| item["properties"]["role"] == "listItem"));
+        }
+    }
+
+    #[test]
     fn a_right_float_in_a_fixed_print_box_shares_the_image_row() {
         let (body, codes) = compiled(
             "<style>header { position: fixed; top: 10pt; width: 100% }

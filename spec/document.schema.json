@@ -695,6 +695,9 @@
         },
         {
           "$ref": "#/$defs/barcode"
+        },
+        {
+          "$ref": "#/$defs/table"
         }
       ]
     },
@@ -721,6 +724,11 @@
             "fixed": {
               "type": "boolean",
               "description": "Repeat on every page the parent spans (headers, footers)."
+            },
+            "hideOnFirstPage": {
+              "type": "boolean",
+              "default": false,
+              "description": "With fixed: true, leave the node off the first page it would repeat on, such as a running header that starts on page 2."
             },
             "keepTogether": {
               "type": "boolean",
@@ -813,6 +821,11 @@
             "fixed": {
               "type": "boolean",
               "description": "Repeat on every page the parent spans (headers, footers)."
+            },
+            "hideOnFirstPage": {
+              "type": "boolean",
+              "default": false,
+              "description": "With fixed: true, leave the node off the first page it would repeat on, such as a running header that starts on page 2."
             },
             "wrap": {
               "type": "boolean",
@@ -924,6 +937,11 @@
               "type": "boolean",
               "description": "Repeat on every page the parent spans (headers, footers)."
             },
+            "hideOnFirstPage": {
+              "type": "boolean",
+              "default": false,
+              "description": "With fixed: true, leave the node off the first page it would repeat on, such as a running header that starts on page 2."
+            },
             "wrap": {
               "type": "boolean",
               "default": true,
@@ -1010,6 +1028,11 @@
             "fixed": {
               "type": "boolean",
               "description": "Repeat on every page the parent spans (headers, footers)."
+            },
+            "hideOnFirstPage": {
+              "type": "boolean",
+              "default": false,
+              "description": "With fixed: true, leave the node off the first page it would repeat on, such as a running header that starts on page 2."
             },
             "wrap": {
               "type": "boolean",
@@ -1102,6 +1125,138 @@
         "children": {
           "type": "array",
           "maxItems": 0
+        }
+      }
+    },
+    "table": {
+      "type": "object",
+      "description": "A table from columns and rows. It becomes a view with role table: a header row with fixed: true that repeats on every page the table reaches, and one row view per row with wrap: false, so no row is split. Cells are text nodes with role headerCell or cell; a column without a width takes an equal share of what is left.",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "properties",
+        "children"
+      ],
+      "properties": {
+        "type": {
+          "const": "table"
+        },
+        "properties": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "columns"
+          ],
+          "properties": {
+            "columns": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 50,
+              "description": "The columns, left to right: a header string, or an object.",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "header": {
+                        "type": "string",
+                        "maxLength": 2000,
+                        "description": "The text of the column's header cell. A table whose headers are all empty has no header row."
+                      },
+                      "width": {
+                        "oneOf": [
+                          {
+                            "$ref": "#/$defs/number"
+                          },
+                          {
+                            "type": "string",
+                            "maxLength": 40
+                          }
+                        ],
+                        "description": "The column's width in points or as a length such as \"25mm\" or \"20%\"."
+                      },
+                      "align": {
+                        "enum": [
+                          "left",
+                          "center",
+                          "right"
+                        ],
+                        "description": "The text alignment of the column's cells."
+                      },
+                      "style": {
+                        "$ref": "#/$defs/style",
+                        "description": "Styles for every cell of the column, header included."
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            "rows": {
+              "type": "array",
+              "description": "The rows, each a list of one cell per column: a string, a number, null for an empty cell, or a node.",
+              "items": {
+                "type": "array",
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "#/$defs/block"
+                    }
+                  ]
+                }
+              }
+            },
+            "style": {
+              "$ref": "#/$defs/style",
+              "description": "Styles of the table's view."
+            },
+            "headerStyle": {
+              "$ref": "#/$defs/style",
+              "description": "Styles of the header row, over the defaults flexDirection row, gap 8, paddingVertical 4, fontWeight bold, borderBottomWidth 1 and borderBottomColor #999999."
+            },
+            "rowStyle": {
+              "$ref": "#/$defs/style",
+              "description": "Styles of each body row, over the defaults flexDirection row, gap 8, paddingVertical 3, borderBottomWidth 0.5 and borderBottomColor #dddddd."
+            },
+            "repeatHeader": {
+              "type": "boolean",
+              "default": true,
+              "description": "false prints the header row only on the first page of the table."
+            },
+            "keepWithNext": {
+              "type": "boolean",
+              "default": false,
+              "description": "No page break between the table and the start of the next node."
+            },
+            "break": {
+              "type": "boolean",
+              "description": "Start the table on a new page."
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.:-]{1,64}$",
+              "description": "A unique name: the layout report lists where the node was placed, and the PDF carries it as a named destination."
+            }
+          }
+        },
+        "children": {
+          "type": "array",
+          "maxItems": 0,
+          "description": "Always empty: the content is in rows."
         }
       }
     },

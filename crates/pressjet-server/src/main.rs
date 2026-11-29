@@ -39,8 +39,14 @@ use crate::keys::{KeyRing, Kind};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// The document format guide, the same text the Agent Skill in `skills/pressjet-pdf` carries.
+/// The document format guide, every rule and style; `pressjet guide <topic>` prints one section.
 const GUIDE: &str = include_str!("guide.md");
+
+/// The short guide the Agent Skill in `skills/pressjet-pdf` carries: the one command, an example
+/// and the rules that prevent most mistakes. Every token of it is read again on each turn of an
+/// agent's session, so the details stay in `GUIDE`, fetched when needed.
+#[cfg(test)]
+const SKILL: &str = include_str!("skill.md");
 
 /// The budgets of a render on this machine, where the caller is the owner of the machine.
 const LOCAL_LIMITS: Limits = Limits {
@@ -62,11 +68,12 @@ Usage:
       --png <prefix>                Also write the pages as <prefix>-<page>.png, to look at them
       --scale <number>              Size of those images; 1 is 72 pixels per inch (default 1)
       --pages <list>                The pages to write as images, such as 1,3-5 (default: all)
-      --quiet                       Do not print the layout report
+      --quiet                       Do not print the layout report and page summary
+      --text                        Also print every page's text on standard output (needs -o)
       --embedded-images-only        Read image data from the document only
   pressjet check <file> [--json]    Report layout problems without writing a PDF
   pressjet compile <file.html>      Print the native document an HTML file compiles to
-  pressjet guide                    Print the document format guide for people and AI agents
+  pressjet guide [topic]            Print the document format guide, or one section of it
   pressjet keys new [options]       Make an API key and the line for the key file
   pressjet keys verification        Make a key that signs verification codes
   pressjet verify <code> [options]  Read a scanned verification code; exit 1 when it does not hold
@@ -77,7 +84,8 @@ Usage:
   pressjet healthcheck              Exit 0 when the local server answers its health check
   pressjet --version                Print the version
 
-A <file> of '-' reads standard input. A render file is either a document (a node of type
+A <file> of '-' reads standard input. A .py, .js or .mjs file is run with python3 or node and
+must print the document as JSON. A render file is either a document (a node of type
 \"document\") or a full request body with \"version\": 1. An image \"src\" may be the path of a PNG
 or JPEG file, relative to the document. `check` exits 1 when the report has errors.
 
@@ -123,6 +131,19 @@ fn main() {
             println!("{}", GUIDE.trim_end());
             0
         }
+        ["guide", topic] => match guide_section(topic) {
+            Some(section) => {
+                println!("{}", section.trim_end());
+                0
+            }
+            None => {
+                eprintln!(
+                    "pressjet: no guide section \"{topic}\"; the topics are {}",
+                    guide_topics().join(", ")
+                );
+                2
+            }
+        },
         ["keys", "new", rest @ ..] => report(new_key(rest)),
         ["keys", "verification"] => report(new_verification_key()),
         ["verify", rest @ ..] => match verify(rest) {
@@ -380,6 +401,8 @@ fn read_request(input: &str, embedded_images_only: bool) -> Result<Value, String
 
     if input == "-" {
         std::io::stdin().read_to_end(&mut text).map_err(|error| error.to_string())?;
+    } else if let Some(interpreter) = script_interpreter(input) {
+        text = run_script(interpreter, input)?;
     } else {
         text = std::fs::read(input).map_err(|error| format!("cannot read {input}: {error}"))?;
     }
@@ -417,6 +440,76 @@ fn read_request(input: &str, embedded_images_only: bool) -> Result<Value, String
     date_archival_document(&mut body);
 
     Ok(body)
+}
+
+/// The topic that names each section of the guide in `pressjet guide <topic>`, by its heading.
+const GUIDE_TOPICS: [(&str, &str); 8] = [
+    ("app", "Documents from app data"),
+    ("document", "The document"),
+    ("rules", "Rules that prevent most mistakes"),
+    ("pagination", "Pagination"),
+    ("styles", "Styles"),
+    ("structure", "Structure, standards, anchors"),
+    ("data", "Documents built from data"),
+    ("report", "What the report can say"),
+];
+
+fn guide_topics() -> Vec<&'static str> {
+    GUIDE_TOPICS.iter().map(|(topic, _)| *topic).collect()
+}
+
+/// The section of the guide a topic names, with its heading.
+fn guide_section(topic: &str) -> Option<String> {
+    let wanted = topic.to_lowercase();
+    let (_, heading) = GUIDE_TOPICS.iter().find(|(name, _)| *name == wanted)?;
+
+    GUIDE
+        .split("\n## ")
+        .skip(1)
+        .find(|section| section.lines().next() == Some(heading))
+        .map(|section| format!("## {section}"))
+}
+
+/// The program that runs a script which prints a document: `python3` for `.py`, `node` for
+/// `.js` and `.mjs`.
+fn script_interpreter(input: &str) -> Option<&'static str> {
+    let lowered = input.to_ascii_lowercase();
+
+    if lowered.ends_with(".py") {
+        Some("python3")
+    } else if lowered.ends_with(".js") || lowered.ends_with(".mjs") {
+        Some("node")
+    } else {
+        None
+    }
+}
+
+/// Runs a script that builds a document and returns what it printed: the document as JSON.
+/// Writing, running and rendering is then one command, and a failing script is reported with
+/// the end of its error output.
+fn run_script(interpreter: &str, input: &str) -> Result<Vec<u8>, String> {
+    let output = std::process::Command::new(interpreter)
+        .arg(input)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|error| format!("cannot run {interpreter} {input}: {error}"))?;
+
+    if !output.status.success() {
+        let errors = String::from_utf8_lossy(&output.stderr);
+        let lines: Vec<&str> = errors.trim_end().lines().collect();
+        let tail = lines[lines.len().saturating_sub(15)..].join("\n");
+
+        return Err(format!("{interpreter} {input} failed ({}):\n{tail}", output.status));
+    }
+
+    if output.stdout.iter().all(u8::is_ascii_whitespace) {
+        return Err(format!(
+            "{input} printed nothing; it must print the document as JSON on standard output, \
+             for example with print(json.dumps(document))"
+        ));
+    }
+
+    Ok(output.stdout)
 }
 
 /// The layout report of a request body.
@@ -507,7 +600,7 @@ fn write_page_images(
 fn render(arguments: &[&str]) -> Result<(), String> {
     const WITH_VALUE: [&str; 6] = ["-o", "--output", "--operation", "--png", "--scale", "--pages"];
 
-    known_flags(arguments, &WITH_VALUE, &["--quiet", "--embedded-images-only"])?;
+    known_flags(arguments, &WITH_VALUE, &["--quiet", "--text", "--embedded-images-only"])?;
 
     let inputs = positional(arguments, &WITH_VALUE);
     let [input] = inputs.as_slice() else {
@@ -533,13 +626,22 @@ fn render(arguments: &[&str]) -> Result<(), String> {
     };
     let pages = option(arguments, &["--pages"])?.map(page_list).transpose()?;
     let quiet = arguments.contains(&"--quiet");
+    let full_text = arguments.contains(&"--text");
+
+    if full_text && output.is_none() {
+        return Err(
+            "--text prints the pages' text on standard output; give the PDF a file with -o".into(),
+        );
+    }
 
     let body = read_request(input, arguments.contains(&"--embedded-images-only"))?;
     let subject = output.unwrap_or(input);
     let rendered =
         pressjet_engine::run(operation, body.to_string().as_bytes(), &LOCAL_LIMITS, None);
 
-    if operation != Operation::Generate || (quiet && image_prefix.is_none() && rendered.is_ok()) {
+    if operation != Operation::Generate
+        || (quiet && !full_text && image_prefix.is_none() && rendered.is_ok())
+    {
         let bytes = rendered.map_err(|error| error.message)?;
 
         return write_result(output, &bytes);
@@ -563,8 +665,23 @@ fn render(arguments: &[&str]) -> Result<(), String> {
         write_page_images(&body, prefix, scale, pages.as_deref())?;
     }
 
+    let lines = if quiet && !full_text {
+        Vec::new()
+    } else {
+        pressjet_engine::page_lines(body.get("layout"), body.get("fonts"), &LOCAL_LIMITS)
+            .unwrap_or_default()
+    };
+
     if !quiet {
         eprintln!("{summary}");
+
+        if report["ok"] == true {
+            eprintln!("{}", report::outline(&lines));
+        }
+    }
+
+    if full_text {
+        println!("{}", report::full_text(&lines));
     }
 
     Ok(())
@@ -855,13 +972,36 @@ mod tests {
         std::fs::remove_dir_all(&folder).unwrap();
     }
 
-    /// The Agent Skill carries the guide word for word, after its front matter.
+    /// The Agent Skill carries the short guide word for word, after its front matter.
     #[test]
-    fn the_agent_skill_carries_the_guide() {
+    fn the_agent_skill_carries_the_short_guide() {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../skills/pressjet-pdf/SKILL.md");
         let skill = std::fs::read_to_string(path).expect("the skill file");
         let body = skill.splitn(3, "---\n").nth(2).expect("front matter");
 
-        assert_eq!(body.trim_start(), GUIDE, "run scripts/sync-skill.sh");
+        assert_eq!(body.trim_start(), SKILL, "run scripts/sync-skill.sh");
+    }
+
+    /// Every `pressjet guide <topic>` the skill sends an agent to exists.
+    #[test]
+    fn the_topics_the_skill_names_exist() {
+        let named: Vec<&str> = SKILL
+            .split("`pressjet guide ")
+            .skip(1)
+            .filter_map(|rest| rest.split('`').next())
+            .collect();
+
+        assert!(named.len() >= 4, "{named:?}");
+
+        for topic in named {
+            assert!(super::guide_section(topic).is_some(), "no guide section {topic}");
+        }
+
+        assert!(super::guide_section("nothing-like-this").is_none());
+
+        for topic in super::guide_topics() {
+            assert!(super::guide_section(topic).is_some(), "the guide has no section for {topic}");
+        }
+        assert!(super::guide_section("styles").unwrap().starts_with("## Styles"));
     }
 }

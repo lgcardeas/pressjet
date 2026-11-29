@@ -5,6 +5,7 @@ mod engine;
 mod paginate;
 mod paint;
 pub mod style;
+mod table;
 pub mod text;
 pub(crate) mod tree;
 
@@ -17,7 +18,7 @@ use crate::layout::paginate::LaidPage;
 use crate::layout::tree::{Node, PageSource};
 use crate::limits::Limits;
 
-pub use check::check;
+pub use check::{check, page_lines};
 
 /// The laid-out pages of a document and, for each, which page node of the request it came from.
 struct Laid {
@@ -88,9 +89,26 @@ fn lay_out(sources: Vec<PageSource>, limits: &Limits) -> Result<Laid, String> {
         laid.pages.extend(pages);
     }
 
+    let mut seen = HashSet::new();
+
+    for page in &mut laid.pages {
+        drop_first_copies(&mut page.node, &mut seen);
+    }
+
     paginate::number_pages(&mut laid.pages)?;
 
     Ok(laid)
+}
+
+/// Removes each `hideOnFirstPage` node from the first page it repeats on. The copies of a fixed
+/// node share its id, so the first copy met in page order is the one to leave out.
+fn drop_first_copies(node: &mut Node, seen: &mut HashSet<u32>) {
+    node.children
+        .retain(|child| !(child.hide_on_first_page && child.is_fixed() && seen.insert(child.id)));
+
+    for child in &mut node.children {
+        drop_first_copies(child, seen);
+    }
 }
 
 /// Renders the layout tree of a request into a PDF.

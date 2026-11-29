@@ -29,11 +29,12 @@ names it and its place (`invalid_document`, see [errors](errors.md)). Nothing is
 | Node | Properties | Children |
 | --- | --- | --- |
 | `document` | `title`, `author`, `lang`, `created`, `conformance`, `verification` | one or more `page` |
-| `page` | `size`, `style` | `view`, `text`, `image`, `barcode` |
-| `view` | `style`, `fixed`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `role`, `level`, `alt`, `id` | `view`, `text`, `image`, `barcode` |
-| `text` | `style`, `fixed`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `pageNumberText`, `role`, `level`, `alt`, `id` | strings, `text`, `image` |
-| `image` | `src` (required), `style`, `fixed`, `wrap`, `break`, `keepWithNext`, `role`, `alt`, `id` | none |
-| `barcode` | `format` and `value` (required), `errorCorrection`, `columns`, `style`, `fixed`, `wrap`, `break`, `keepWithNext`, `role`, `alt`, `id` | none |
+| `page` | `size`, `style` | `view`, `text`, `image`, `barcode`, `table` |
+| `view` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `role`, `level`, `alt`, `id` | `view`, `text`, `image`, `barcode`, `table` |
+| `text` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `pageNumberText`, `role`, `level`, `alt`, `id` | strings, `text`, `image` |
+| `image` | `src` (required), `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepWithNext`, `role`, `alt`, `id` | none |
+| `barcode` | `format` and `value` (required), `errorCorrection`, `columns`, `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepWithNext`, `role`, `alt`, `id` | none |
+| `table` | `columns` (required), `rows`, `style`, `headerStyle`, `rowStyle`, `repeatHeader`, `keepWithNext`, `break`, `id` | none |
 
 - **`page`** is a template, not a single sheet: its content flows onto as many pages of the same size
   and style as it needs. `size` is `LETTER` (default, 612 × 792 pt), `A4`, `LEGAL` or `A5`,
@@ -48,6 +49,15 @@ names it and its place (`invalid_document`, see [errors](errors.md)). Nothing is
   `{pageNumber}` and `{totalPages}`. The document property **`verification`** stamps every page
   with a code that names the document, its source and the page. See
   [Barcodes and verification codes](verification.md).
+- **`table`** builds a table from `columns` and `rows`. A column is a header string or
+  `{ header, width, align, style }`; a column without a width takes an equal share of the rest. A
+  row is a list of one cell per column: a string, a number, `null` or a node. The table becomes a
+  view with role `table`: a header row with `fixed: true` that repeats on every page the table
+  reaches (`repeatHeader: false` prints it once), and a row view with `wrap: false` per row, so
+  no row is split. `headerStyle` and `rowStyle` are written over the defaults (bold header with a
+  1 pt rule; rows with 3 pt vertical padding and a 0.5 pt `#dddddd` rule).
+- **`hideOnFirstPage`** on a node with `fixed: true` leaves it off the first page it would repeat
+  on: a running header that starts on page 2.
 
 ## Pagination
 

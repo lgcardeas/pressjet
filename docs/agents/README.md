@@ -19,9 +19,9 @@ three starter layouts. [Workflow, prompt and limits](templates.md)
 2. **The guide.** `pressjet guide` prints the format, the rules that prevent most mistakes and the
    meaning of each diagnostic, in about 1,200 words. It is
    [crates/pressjet-server/src/guide.md](../../crates/pressjet-server/src/guide.md).
-3. **The Agent Skill.** [skills/pressjet-pdf](../../skills/README.md) carries the same guide as a
-   `SKILL.md`, so Claude Code, Codex and other agents that read skills pick it up when a task asks
-   for a PDF.
+3. **The Agent Skill.** [skills/pressjet-pdf](../../skills/README.md) carries a short version of
+   the guide as a `SKILL.md`, so Claude Code, Codex and other agents that read skills pick it up
+   when a task asks for a PDF. It sends the agent to `pressjet guide <topic>` for the rest.
 
 ## The loop
 

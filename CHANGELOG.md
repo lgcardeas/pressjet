@@ -11,6 +11,16 @@ original HTML. Measured on a synthetic lease set in [bench/leases](bench/leases/
 
 ### Added
 
+- **Fewer agent turns.** `pressjet render build.py` (or `.js`, `.mjs`) runs the script with
+  `python3` or `node` and renders the JSON it prints. After a clean render the report lists the
+  first and last line of each page as the PDF's text reads, and `--text` prints every line, so an
+  agent checks the result without pdftotext or page images. `pressjet guide <topic>` prints one
+  section of the guide. The Agent Skill is now a short guide (about 1,000 tokens instead of
+  3,000) that sends the agent to those topics for the rest.
+- **`table` node.** `columns` and `rows` become a table whose header row repeats on every page
+  and whose rows never split, tagged for PDF/UA, with no helper code in the caller.
+- **`hideOnFirstPage`** on a fixed node leaves it off its first page: a running header from
+  page 2 on.
 - **HTML on the native engine.** `/v1/html`, `pressjet render page.html` and the new
   `pressjet compile` compile print HTML and CSS into the native format: the cascade, block flow,
   flexbox, grids, lists, tables with repeated headers, `@page` with margin boxes and counters,

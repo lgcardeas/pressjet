@@ -8,7 +8,12 @@ pressjet render doc.json -o out.pdf        # writes the PDF, prints the layout r
 pressjet render doc.json -o out.pdf --png page --scale 0.6 --pages 1,3   # also page-1.png, page-3.png
 pressjet check doc.json                    # the report only; exit 1 when it has errors
 pressjet render page.html -o out.pdf       # print HTML and CSS with the same engine
+pressjet render build.py -o out.pdf        # run a script that prints the document, then render
+pressjet render doc.json -o out.pdf --text # also print every page's text
 ```
+
+After a clean render the report lists the first and last line of each page as the PDF's text
+reads, cells of one row joined with ` | `, so a document can be checked without a PDF reader.
 
 The report is one line when all is well (`out.pdf: 4 pages, no layout problems`). Otherwise each
 problem names its place as a JSON Pointer into the document and states the fix:
@@ -47,11 +52,12 @@ empty. Unknown keys are refused, never ignored.
 | Node | Properties | Children |
 | --- | --- | --- |
 | `document` | `title`, `author`, `lang`, `created`, `conformance`, `verification` | `page` |
-| `page` | `size` (`LETTER` default, `A4`, `LEGAL`, `A5`, `A4 landscape`, `"210mm 297mm"`), `style` | `view`, `text`, `image`, `barcode` |
-| `view` | `style`, `fixed`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `role`, `id` | `view`, `text`, `image`, `barcode` |
-| `text` | `style`, `fixed`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `pageNumberText`, `role`, `level`, `id` | strings and nested `text` (spans) |
+| `page` | `size` (`LETTER` default, `A4`, `LEGAL`, `A5`, `A4 landscape`, `"210mm 297mm"`), `style` | `view`, `text`, `image`, `barcode`, `table` |
+| `view` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `role`, `id` | `view`, `text`, `image`, `barcode`, `table` |
+| `text` | `style`, `fixed`, `hideOnFirstPage`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `pageNumberText`, `role`, `level`, `id` | strings and nested `text` (spans) |
 | `image` | `src` (a PNG or JPEG file path, or base64), `style`, `fixed`, `break`, `alt`, `id` | none |
 | `barcode` | `format` (`qr`, `pdf417`, `datamatrix`, `code128`), `value`, `errorCorrection`, `columns`, `style`, `alt`, `id` | none |
+| `table` | `columns` (header strings or `{ header, width, align, style }`), `rows` (lists of cells: strings, numbers, `null` or nodes), `style`, `headerStyle`, `rowStyle`, `repeatHeader`, `keepWithNext`, `break`, `id` | none |
 
 A `page` is a template: content that does not fit flows onto more pages of the same size and
 padding. Use the page's `padding` as the margins.
@@ -92,7 +98,9 @@ padding. Use the page's `padding` as the margins.
   with `height: 52` and `borderBottomWidth: 0.75` draws a signature line. Use `borderWidth`
   for a framed field, with equal width and height for a square.
 - `"fixed": true` repeats a node on every page its parent spans. A fixed first row of a table is
-  a header that repeats. A fixed node with `position: "absolute"` is a page header or footer.
+  a header that repeats. A fixed node with `position: "absolute"` is a page header or footer;
+  `"hideOnFirstPage": true` leaves it off the first page, for a header that starts on page 2.
+- A `table` node repeats its header row on every page it reaches and never splits a row.
 - `"pageNumberText": "Page {pageNumber} of {totalPages}"` on a `text` node prints page numbers.
 
 Footer on every page (leave room for it with the page's `paddingBottom`):
@@ -140,7 +148,8 @@ Image    objectFit (fill, contain, cover, none, scale-down) objectPosition
 ## Documents built from data
 
 Do not write hundreds of nodes by hand. Write a short script that builds the tree from the data
-and prints JSON, in any language. In Python:
+and prints JSON, in any language. A plain table is one `table` node with `columns` and `rows`;
+for rows with their own layout, build views. In Python:
 
 ```python
 import json
@@ -170,7 +179,8 @@ page = node("page", {"padding": 40, "paddingBottom": 50, "fontSize": 10}, table,
 json.dump(node("document", None, page, title="Invoice"), open("doc.json", "w"))
 ```
 
-Then `pressjet render doc.json -o out.pdf`. Rows with `wrap: False` are never split across pages,
+Then `pressjet render doc.json -o out.pdf`, or print the document instead of writing doc.json and
+run `pressjet render build.py -o out.pdf`. Rows with `wrap: False` are never split across pages,
 and the `fixed` header repeats on each page the table reaches.
 
 ## What the report can say

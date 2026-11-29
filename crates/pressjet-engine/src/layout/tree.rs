@@ -246,6 +246,7 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
         "page" => &["size", "style"],
         "view" => &[
             "fixed",
+            "hideOnFirstPage",
             "wrap",
             "break",
             "style",
@@ -258,6 +259,7 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
         ],
         "text" => &[
             "fixed",
+            "hideOnFirstPage",
             "wrap",
             "break",
             "style",
@@ -269,9 +271,21 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "alt",
             "id",
         ],
-        "image" => &["fixed", "wrap", "break", "style", "src", "keepWithNext", "role", "alt", "id"],
+        "image" => &[
+            "fixed",
+            "hideOnFirstPage",
+            "wrap",
+            "break",
+            "style",
+            "src",
+            "keepWithNext",
+            "role",
+            "alt",
+            "id",
+        ],
         "barcode" => &[
             "fixed",
+            "hideOnFirstPage",
             "wrap",
             "break",
             "style",
@@ -384,6 +398,8 @@ pub struct Node {
     pub style: Style,
     /// An omitted property is stored as `None`.
     pub fixed: Option<bool>,
+    /// A `fixed` node left off the first page it would repeat on: a header from page 2 on.
+    pub hide_on_first_page: bool,
     pub wrap: bool,
     pub keep_together: bool,
     /// No page break may fall between this node and the start of the next one in its column.
@@ -689,7 +705,7 @@ impl Builder<'_> {
             }
         }
 
-        for name in ["fixed", "wrap", "break", "keepTogether", "keepWithNext"] {
+        for name in ["fixed", "hideOnFirstPage", "wrap", "break", "keepTogether", "keepWithNext"] {
             if properties.get(name).is_some_and(|value| !value.is_boolean()) {
                 return Err(self.at("expected a boolean", &format!("/properties/{name}")));
             }
@@ -854,6 +870,7 @@ impl Builder<'_> {
                 _ => Kind::View,
             },
             fixed: flag("fixed"),
+            hide_on_first_page: flag("hideOnFirstPage").unwrap_or(false),
             // An image never splits across pages.
             // Images and barcodes never split across pages.
             wrap: !matches!(kind, "image" | "barcode") && flag("wrap").unwrap_or(true),
@@ -1152,6 +1169,9 @@ fn build_with(
         signed: crate::verification::current_identity(),
     };
     let root = layout.ok_or_else(|| format!("{INVALID}: the request has no layout"))?;
+    // Tables become views first; everything after reads them as the views they are.
+    let expanded = super::table::expand(root).map_err(|reason| format!("{INVALID}: {reason}"))?;
+    let root = expanded.as_ref().unwrap_or(root);
     let (_, properties, children) = builder.inspect(root, None, 0)?;
     let standards = properties.get("conformance").and_then(conformance).unwrap_or_default();
 

@@ -152,12 +152,15 @@ pub fn compile_with_images(
     let splits: Vec<css::Split> =
         author_text.iter().map(|text| css::split(text, &mut diagnostics)).collect();
     let mut nths = Vec::new();
+    let mut excluded_classes = Vec::new();
     let rewritten: Vec<selectors::Rewritten> = splits
         .iter()
-        .map(|split| selectors::rewrite(&split.rules, &mut nths, &mut diagnostics))
+        .map(|split| {
+            selectors::rewrite(&split.rules, &mut nths, &mut excluded_classes, &mut diagnostics)
+        })
         .collect();
 
-    selectors::mark(&mut elements, &nths);
+    selectors::mark(&mut elements, &nths, &excluded_classes);
 
     let mut declared: Vec<HashMap<String, Declared>> = vec![HashMap::new(); elements.len()];
     let mut before: Vec<HashMap<String, Declared>> = vec![HashMap::new(); elements.len()];
@@ -173,19 +176,31 @@ pub fn compile_with_images(
 
         declared[root]
             .entry("font-family".into())
-            .or_insert(Declared { value: family.to_owned(), rank: (false, 0, [0, 0, 0], 0) });
+            .or_insert(Declared::new(family.to_owned(), (false, 0, [0, 0, 0], 0)));
     }
 
     for sheet in &rewritten {
         css::cascade(
-            &StyleSheet::parse(&sheet.element),
+            &css::author_stylesheet(&sheet.element),
             1,
             &element_index,
             &mut declared,
             &mut order,
         );
-        css::cascade(&StyleSheet::parse(&sheet.before), 1, &element_index, &mut before, &mut order);
-        css::cascade(&StyleSheet::parse(&sheet.after), 1, &element_index, &mut after, &mut order);
+        css::cascade(
+            &css::author_stylesheet(&sheet.before),
+            1,
+            &element_index,
+            &mut before,
+            &mut order,
+        );
+        css::cascade(
+            &css::author_stylesheet(&sheet.after),
+            1,
+            &element_index,
+            &mut after,
+            &mut order,
+        );
     }
 
     let generated = |declared: &[HashMap<String, Declared>]| -> Vec<Option<String>> {
@@ -200,7 +215,16 @@ pub fn compile_with_images(
             .collect()
     };
     let before = generated(&before);
-    let after = generated(&after);
+    let generated_after = generated(&after);
+    let clears_floats: Vec<bool> = after
+        .iter()
+        .zip(&generated_after)
+        .map(|(style, content)| {
+            content.is_some()
+                && style.get("clear").is_some_and(|clear| clear.value.eq_ignore_ascii_case("both"))
+        })
+        .collect();
+    let after = generated_after;
 
     for (index, element) in elements.iter().enumerate() {
         if let Some(style) = element.attribute("style") {
@@ -237,15 +261,21 @@ pub fn compile_with_images(
     let pages: Vec<&css::PageRule> = splits.iter().flat_map(|split| &split.pages).collect();
     let page = page_box(&pages, root_size, &mut diagnostics);
     let body = elements.iter().position(|element| element.name == "body");
-    if let Some(body) = body {
-        build::fit_print_body(
+    let body_scale = if let Some(body) = body {
+        let scale = build::fit_print_body(
             &mut computed[body],
             &declared[body],
             root_size,
             page.width - page.margins[1] - page.margins[3],
             page.height - page.margins[0] - page.margins[2],
         );
-    }
+        if scale < 1.0 {
+            build::scale_print_body(&elements[body..], &mut computed[body..], scale);
+        }
+        scale
+    } else {
+        1.0
+    };
     if quirks && let Some(body) = body {
         build::discard_quirky_top_margins(body, &elements, &declared, &before, &mut computed);
     }
@@ -277,6 +307,7 @@ pub fn compile_with_images(
         families: &known,
         before: &before,
         after: &after,
+        clears_floats: &clears_floats,
         running: &running,
         initial_page_margins: page.margins,
         initial_page_content_height: page.height - page.margins[0] - page.margins[2],
@@ -286,6 +317,7 @@ pub fn compile_with_images(
     };
     let mut children = margin_boxes(&pages, &page, root_size, &computed, html_index, &mut context);
 
+    context.root_size *= body_scale;
     let content = body.and_then(|index| context.block(index));
     if computed.iter().enumerate().any(|(index, style)| {
         style.get("float").is_some_and(|value| value != "none")
@@ -982,6 +1014,71 @@ mod tests {
     }
 
     #[test]
+    fn inherited_variables_resolve_nested_fallbacks_with_author_importance() {
+        let (body, _) = compiled(
+            "<style>
+                @media print { table th { background-color: #fff !important; } }
+                .sheet table thead th {
+                    background-color: var(--header, var(--fallback, #ddd)) !important;
+                    border-bottom: 1px solid var(--missing);
+                }
+                .sheet table td { color: var(--cycle, #123456); }
+             </style>
+             <div class='sheet' style='--cycle:var(--cycle,#000);--fallback:#def'>
+               <table style='--header:#f3f3f3'>
+                 <thead><tr><th>Item</th></tr></thead>
+                 <tbody><tr><td>Paid</td></tr></tbody>
+               </table>
+             </div>",
+        );
+        let header = all(&body, &|node| node["properties"]["role"] == "headerCell");
+        assert_eq!(header[0]["properties"]["style"]["backgroundColor"], "#f3f3f3");
+        assert!(header[0]["properties"]["style"].get("borderBottom").is_none());
+        let colored = all(&body, &|node| node["properties"]["style"]["color"] == "#123456");
+        assert_eq!(colored.len(), 1);
+    }
+
+    #[test]
+    fn corner_overrides_use_negated_classes_and_the_cascade() {
+        let (body, _) = compiled(
+            "<style>
+                .panel { --round: 10px; border-radius: 4px 8px; background: #ddd; }
+                .panel:not(.plain) { border-top-left-radius: var(--round); }
+             </style><div class='panel'>Styled</div><div class='panel plain'>Plain</div>",
+        );
+        let panels = all(&body, &|node| node["properties"]["style"]["backgroundColor"] == "#ddd");
+        let rounded = &panels[0]["properties"]["style"];
+        assert_eq!(rounded["borderTopLeftRadius"], 7.5);
+        assert_eq!(rounded["borderTopRightRadius"], 6.0);
+        assert_eq!(rounded["borderBottomRightRadius"], 3.0);
+        assert_eq!(rounded["borderBottomLeftRadius"], 6.0);
+        assert_eq!(panels[1]["properties"]["style"]["borderTopLeftRadius"], 3.0);
+    }
+
+    #[test]
+    fn cleared_opposing_floats_share_a_row_after_empty_block_spacing() {
+        let (body, codes) = compiled(
+            "<style>
+                header::after { content: ''; display: table; clear: both; }
+                .logo { margin-bottom: 30px; }
+                .left { float: left; width: 55%; margin-right: 5%; }
+                .right { float: right; width: 40%; text-align: right; }
+             </style>
+             <header><div class='logo'></div>
+             <div class='left'>Customer</div> <div class='right'>Seller</div></header>",
+        );
+        let row =
+            all(&body, &|node| node["properties"]["style"]["justifyContent"] == "space-between");
+        assert_eq!(row.len(), 1);
+        assert_eq!(row[0]["children"][0]["properties"]["style"]["width"], "55%");
+        assert_eq!(row[0]["children"][1]["properties"]["style"]["width"], "40%");
+        assert_eq!(row[0]["children"][1]["properties"]["style"]["flex"], "0 0 auto");
+        let gap = all(&body, &|node| node["properties"]["style"]["marginBottom"] == 22.5);
+        assert_eq!(gap.len(), 1);
+        assert!(!codes.iter().any(|warning| warning.contains("property float")));
+    }
+
+    #[test]
     fn page_sized_visible_bodies_fragment_while_nested_and_clipped_sizes_stay() {
         let html = |overflow| {
             format!(
@@ -998,8 +1095,14 @@ mod tests {
             assert_eq!(style.get("width").is_some(), has_body_size);
             assert_eq!(style.get("height").is_some(), has_body_size);
             let section = &print_body["children"][0];
-            assert_eq!(section["properties"]["style"]["width"], 100.0);
-            assert_eq!(section["properties"]["style"]["height"], 60.0);
+            assert_eq!(
+                section["properties"]["style"]["width"],
+                if has_body_size { 100.0 } else { 80.0 }
+            );
+            assert_eq!(
+                section["properties"]["style"]["height"],
+                if has_body_size { 60.0 } else { 48.0 }
+            );
         }
     }
 
@@ -1145,7 +1248,7 @@ mod tests {
                .pages::after { content: 'Page ' counter(page) ' of ' counter(pages) }
                .foot { position: running(foot) }
                @page { @bottom-left { content: element(foot) } }
-               a:hover { color: red } p:not(.x) { color: blue }
+               a:hover { color: red } p:not(.x,.y) { color: blue }
              </style>
              <div class='foot'>Footer text</div>
              <table><tr><td>a</td><td>b</td></tr></table>
@@ -1169,6 +1272,6 @@ mod tests {
         assert_eq!(counters.len(), 1);
         assert_eq!(footer.len(), 1);
         assert_eq!(inline.len(), 1);
-        assert!(codes.iter().any(|code| code.contains("p:not(.x)")));
+        assert!(codes.iter().any(|code| code.contains("p:not(.x,.y)")));
     }
 }

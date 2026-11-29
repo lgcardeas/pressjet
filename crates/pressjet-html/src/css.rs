@@ -1,10 +1,12 @@
 //! Style sheets: the at-rules print templates use (`@page` with margin boxes, `@media`,
 //! `@font-face`), the cascade, shorthand expansion and CSS values in points.
 
+use std::borrow::Cow;
 use std::cell::Cell;
 use std::collections::HashMap;
+use std::rc::Rc;
 
-use simplecss::{Element, StyleSheet};
+use simplecss::{Declaration, Element, Rule, Selector, StyleSheet};
 
 use crate::diagnostics::Diagnostics;
 
@@ -55,8 +57,201 @@ center { text-align: center }
 #[derive(Clone, Debug)]
 pub struct Declared {
     pub value: String,
+    pending: Option<Rc<Pending>>,
     /// Importance, origin, specificity and order: the later and higher wins.
     pub rank: (bool, u8, [u8; 3], usize),
+}
+
+type Rank = (bool, u8, [u8; 3], usize);
+
+#[derive(Debug)]
+struct Pending {
+    name: String,
+    value: String,
+}
+
+impl Declared {
+    pub fn new(value: String, rank: Rank) -> Self {
+        Self { value, pending: None, rank }
+    }
+
+    pub fn resolved(&self, name: &str, variables: &Variables<'_>) -> Option<Cow<'_, str>> {
+        if let Some(pending) = &self.pending {
+            let value = variables.resolve(&pending.value)?;
+            return expand(&pending.name, &value)
+                .into_iter()
+                .find_map(|(key, value)| (key == name).then_some(Cow::Owned(value)));
+        }
+
+        if self.value.contains("var(") {
+            variables.resolve(&self.value).map(Cow::Owned)
+        } else {
+            Some(Cow::Borrowed(&self.value))
+        }
+    }
+}
+
+/// Custom properties inherit the value they have where defined. Scopes without a local
+/// declaration share their parent's scope without copying the page's style tokens.
+#[derive(Clone, Default)]
+pub struct Variables<'a>(Option<Rc<VariableScope<'a>>>);
+
+struct VariableScope<'a> {
+    declarations: &'a HashMap<String, Declared>,
+    parent: Variables<'a>,
+}
+
+impl<'a> Variables<'a> {
+    pub fn with(&self, declarations: &'a HashMap<String, Declared>) -> Self {
+        if declarations.keys().any(|name| name.starts_with("--")) {
+            Self(Some(Rc::new(VariableScope { declarations, parent: self.clone() })))
+        } else {
+            self.clone()
+        }
+    }
+
+    pub fn resolve(&self, value: &str) -> Option<String> {
+        if !value.contains("var(") {
+            return Some(value.to_owned());
+        }
+        let mut budget = 128;
+        Self::substitute(self.0.as_deref(), value, &mut Vec::new(), &mut budget, &mut None)
+    }
+
+    fn substitute<'b>(
+        scope: Option<&'b VariableScope<'a>>,
+        mut value: &str,
+        active: &mut Vec<(&'b VariableScope<'a>, String)>,
+        budget: &mut usize,
+        cycle: &mut Option<usize>,
+    ) -> Option<String> {
+        let mut output = String::new();
+        while let Some(start) = variable_start(value) {
+            *budget = budget.checked_sub(1)?;
+            let (name, fallback, end) = variable_arguments(&value[start + 4..])?;
+            let mut owner = scope;
+            let mut replacement = None;
+            while let Some(current) = owner {
+                let declaration = current.declarations.get(name);
+                match declaration.map(|declaration| declaration.value.as_str()) {
+                    None | Some("inherit" | "unset" | "revert") => {
+                        owner = current.parent.0.as_deref();
+                    }
+                    Some("initial") => break,
+                    Some(value) => {
+                        if let Some(depth) = active
+                            .iter()
+                            .position(|(prior, key)| std::ptr::eq(*prior, current) && key == name)
+                        {
+                            *cycle = Some(depth);
+                            return None;
+                        }
+                        let depth = active.len();
+                        active.push((current, name.to_owned()));
+                        replacement = Self::substitute(owner, value, active, budget, cycle);
+                        active.pop();
+                        if let Some(start) = *cycle {
+                            if start != depth {
+                                return None;
+                            }
+                            *cycle = None;
+                        }
+                        break;
+                    }
+                }
+            }
+            let replacement = replacement
+                .or_else(|| Self::substitute(scope, fallback?, active, budget, cycle))?;
+            if output.len() + start + replacement.len() > 256 * 1024 {
+                return None;
+            }
+            output.push_str(&value[..start]);
+            output.push_str(&replacement);
+            value = &value[start + 4 + end..];
+        }
+        output.push_str(value);
+        Some(output)
+    }
+}
+
+fn variable_start(value: &str) -> Option<usize> {
+    let mut quote = None;
+    let mut escaped = false;
+    for (i, byte) in value.bytes().enumerate() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if byte == b'\\' {
+            escaped = true;
+        } else if quote == Some(byte) {
+            quote = None;
+        } else if quote.is_some() {
+            continue;
+        } else if matches!(byte, b'\'' | b'"') {
+            quote = Some(byte);
+        } else if byte == b'v'
+            && value[i..].starts_with("var(")
+            && !value.as_bytes().get(i.wrapping_sub(1)).is_some_and(|previous| {
+                previous.is_ascii_alphanumeric() || matches!(previous, b'-' | b'_')
+            })
+        {
+            return Some(i);
+        }
+    }
+    None
+}
+
+fn variable_arguments(value: &str) -> Option<(&str, Option<&str>, usize)> {
+    let mut depth = 0_usize;
+    let mut comma = None;
+    let mut quote = None;
+    let mut escaped = false;
+    for (i, byte) in value.bytes().enumerate() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if byte == b'\\' {
+            escaped = true;
+        } else if quote == Some(byte) {
+            quote = None;
+        } else if quote.is_some() {
+            continue;
+        } else {
+            match byte {
+                b'\'' | b'"' => quote = Some(byte),
+                b'(' => depth += 1,
+                b')' if depth == 0 => {
+                    let name = value[..comma.unwrap_or(i)].trim();
+                    return name
+                        .starts_with("--")
+                        .then(|| (name, comma.map(|start| value[start + 1..i].trim()), i + 1));
+                }
+                b')' => depth -= 1,
+                b',' if depth == 0 && comma.is_none() => comma = Some(i),
+                _ => {}
+            }
+        }
+    }
+    None
+}
+
+fn declare(declared: &mut HashMap<String, Declared>, name: &str, value: &str, rank: Rank) {
+    let name = if name.starts_with("--") { name.to_owned() } else { name.to_ascii_lowercase() };
+    let pending = (!name.starts_with("--") && value.contains("var("))
+        .then(|| Rc::new(Pending { name: name.clone(), value: value.to_owned() }));
+    // These shorthands need a representative value to enumerate every affected longhand.
+    let expansion = match (&pending, name.as_str()) {
+        (Some(_), "font") => "italic bold 1pt/1 serif",
+        (Some(_), "list-style") => "disc",
+        _ => value,
+    };
+    for (name, value) in expand(&name, expansion) {
+        if declared.get(&name).is_none_or(|existing| existing.rank <= rank) {
+            declared.insert(name, Declared { value, pending: pending.clone(), rank });
+        }
+    }
 }
 
 /// A `@page` rule: page size and margins, and the content of its margin boxes.
@@ -114,38 +309,90 @@ fn block(text: &str, open: usize) -> (&str, usize) {
     (&text[(open + 1).min(text.len())..], text.len())
 }
 
-/// `name: value; ...` pairs, with `!important` removed.
-pub fn declarations(text: &str) -> Vec<(String, String)> {
+/// CSS declaration pairs. A quoted or parenthesized semicolon stays in the value.
+fn declaration_pairs(text: &str) -> Vec<(&str, &str)> {
     let mut found = Vec::new();
-    let mut depth = 0;
+    let mut depth = 0_usize;
     let mut start = 0;
-    let bytes = text.as_bytes();
-
-    let mut push = |part: &str| {
+    let mut quote = None;
+    let mut escaped = false;
+    let mut push = |start, end| {
+        let part: &str = &text[start..end];
         if let Some((name, value)) = part.split_once(':') {
-            let name = name.trim().to_ascii_lowercase();
+            let name = name.trim();
             let value = value.trim();
-
-            if !name.is_empty() && !value.is_empty() {
-                found.push((name, value.to_owned()));
+            if !name.is_empty() && (!value.is_empty() || name.starts_with("--")) {
+                found.push((name, value));
             }
         }
     };
 
-    for index in 0..bytes.len() {
-        match bytes[index] {
-            b'(' => depth += 1,
-            b')' => depth -= 1,
-            b';' if depth == 0 => {
-                push(&text[start..index]);
-                start = index + 1;
+    for (index, byte) in text.bytes().enumerate() {
+        if escaped {
+            escaped = false;
+        } else if byte == b'\\' {
+            escaped = true;
+        } else if quote == Some(byte) {
+            quote = None;
+        } else if quote.is_none() {
+            match byte {
+                b'\'' | b'"' => quote = Some(byte),
+                b'(' => depth += 1,
+                b')' => depth = depth.saturating_sub(1),
+                b';' if depth == 0 => {
+                    push(start, index);
+                    start = index + 1;
+                }
+                _ => {}
             }
-            _ => {}
         }
     }
 
-    push(&text[start..]);
+    push(start, text.len());
     found
+}
+
+fn importance(value: &str) -> (&str, bool) {
+    match value.rsplit_once('!') {
+        Some((value, qualifier)) if qualifier.trim().eq_ignore_ascii_case("important") => {
+            (value.trim_end(), true)
+        }
+        _ => (value, false),
+    }
+}
+
+pub fn declarations(text: &str) -> Vec<(String, String)> {
+    declaration_pairs(text)
+        .into_iter()
+        .map(|(name, value)| {
+            let name =
+                if name.starts_with("--") { name.to_owned() } else { name.to_ascii_lowercase() };
+            (name, value.to_owned())
+        })
+        .collect()
+}
+
+/// Parse rewritten author rules with simplecss's selectors. Its value tokenizer stops
+/// at the first closing parenthesis, so keep balanced declarations in the print profile.
+pub fn author_stylesheet(mut text: &str) -> StyleSheet<'_> {
+    let mut rules = Vec::new();
+    while let Some(open) = text.find('{') {
+        let (body, end) = block(text, open);
+        let declarations: Vec<_> = declaration_pairs(body)
+            .into_iter()
+            .map(|(name, value)| {
+                let (value, important) = importance(value);
+                Declaration { name, value, important }
+            })
+            .collect();
+        for selector in
+            crate::selectors::selector_list(&text[..open]).into_iter().filter_map(Selector::parse)
+        {
+            rules.push(Rule { selector, declarations: declarations.clone() });
+        }
+        text = &text[end.min(text.len())..];
+    }
+    StyleSheet { rules }
 }
 
 /// Whether a media query list applies to print.
@@ -270,6 +517,15 @@ pub fn expand(name: &str, value: &str) -> Vec<(String, String)> {
 
     match name {
         "margin" | "padding" => four(name, ""),
+        "border-radius" if !value.contains('/') && parts.len() <= 4 => {
+            let corners = ["top-left", "top-right", "bottom-right", "bottom-left"];
+            four("border", "-radius")
+                .into_iter()
+                .zip(corners)
+                .map(|((_, value), corner)| (format!("border-{corner}-radius"), value))
+                .collect()
+        }
+
         "border-width" | "border-style" | "border-color" => {
             let kind = &name["border".len()..];
 
@@ -717,15 +973,8 @@ pub fn cascade(
             for declaration in &rule.declarations {
                 *order += 1;
 
-                for (name, value) in
-                    expand(&declaration.name.to_ascii_lowercase(), declaration.value.trim())
-                {
-                    let rank = (declaration.important, origin, specificity, *order);
-
-                    if declared[i].get(&name).is_none_or(|existing| existing.rank <= rank) {
-                        declared[i].insert(name, Declared { value, rank });
-                    }
-                }
+                let rank = (declaration.important, origin, specificity, *order);
+                declare(&mut declared[i], declaration.name, declaration.value.trim(), rank);
             }
         }
     }
@@ -734,20 +983,12 @@ pub fn cascade(
 /// Applies an element's `style` attribute, which outranks every rule but an important one.
 pub fn inline(text: &str, declared: &mut HashMap<String, Declared>, order: &mut usize) {
     for (name, value) in declarations(text) {
-        let (value, important) = match value.strip_suffix("!important") {
-            Some(value) => (value.trim().to_owned(), true),
-            None => (value, false),
-        };
+        let (value, important) = importance(&value);
 
         *order += 1;
 
-        for (name, value) in expand(&name, &value) {
-            let rank = (important, 2, [255, 255, 255], *order);
-
-            if declared.get(&name).is_none_or(|existing| existing.rank <= rank) {
-                declared.insert(name, Declared { value, rank });
-            }
-        }
+        let rank = (important, 2, [255, 255, 255], *order);
+        declare(declared, &name, value, rank);
     }
 }
 

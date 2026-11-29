@@ -356,6 +356,18 @@
         "borderRadius": {
           "$ref": "#/$defs/length"
         },
+        "borderBottomLeftRadius": {
+          "$ref": "#/$defs/length"
+        },
+        "borderBottomRightRadius": {
+          "$ref": "#/$defs/length"
+        },
+        "borderTopRightRadius": {
+          "$ref": "#/$defs/length"
+        },
+        "borderTopLeftRadius": {
+          "$ref": "#/$defs/length"
+        },
         "borderWidth": {
           "description": "A width, or the shorthand \"<width> <style> <color>\".",
           "oneOf": [

@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::{Map, Value, json};
 
-use crate::css::{self, Declared, Length, list_marker, tokens};
+use crate::css::{self, Declared, Length, Variables, list_marker, tokens};
 use crate::diagnostics::Diagnostics;
 use crate::dom::{Child, Element};
 
@@ -31,9 +31,10 @@ const INHERITED: [&str; 16] = [
 ];
 
 /// Properties the compiler reads; any other is reported once as ignored.
-const KNOWN: [&str; 76] = [
+const KNOWN: [&str; 81] = [
     "display",
     "float",
+    "clear",
     "position",
     "top",
     "right",
@@ -66,6 +67,10 @@ const KNOWN: [&str; 76] = [
     "border-bottom-color",
     "border-left-color",
     "border-radius",
+    "border-top-left-radius",
+    "border-top-right-radius",
+    "border-bottom-right-radius",
+    "border-bottom-left-radius",
     "background-color",
     "color",
     "opacity",
@@ -176,12 +181,18 @@ pub fn compute(
 ) -> Vec<Computed> {
     let mut computed: Vec<Computed> = Vec::with_capacity(elements.len());
     let mut ignored: Vec<String> = Vec::new();
+    let mut environments: Vec<Variables<'_>> = Vec::with_capacity(elements.len());
 
     for (index, element) in elements.iter().enumerate() {
         let parent = element.parent.map(|parent| computed[parent].clone());
         let parent_size = parent.as_ref().map_or(12.0, |parent| parent.font_size);
         let root_size = computed.get(1).map_or(12.0, |root| root.font_size);
         let mut values: HashMap<String, String> = HashMap::new();
+        let environment = element
+            .parent
+            .map(|parent| environments[parent].clone())
+            .unwrap_or_default()
+            .with(&declared[index]);
 
         if let Some(parent) = &parent {
             for name in INHERITED {
@@ -192,7 +203,14 @@ pub fn compute(
         }
 
         for (name, declaration) in &declared[index] {
-            let value = declaration.value.trim();
+            if name.starts_with("--") {
+                continue;
+            }
+            let value = declaration.resolved(name, &environment);
+            let value = value
+                .as_deref()
+                .unwrap_or(if INHERITED.contains(&name.as_str()) { "inherit" } else { "initial" })
+                .trim();
 
             if value == "inherit" {
                 if let Some(value) = parent.as_ref().and_then(|parent| parent.values.get(name)) {
@@ -207,10 +225,7 @@ pub fn compute(
                 continue;
             }
 
-            if !KNOWN.contains(&name.as_str())
-                && !HARMLESS.contains(&name.as_str())
-                && !name.starts_with("--")
-            {
+            if !KNOWN.contains(&name.as_str()) && !HARMLESS.contains(&name.as_str()) {
                 if !ignored.contains(name) {
                     ignored.push(name.clone());
                 }
@@ -221,8 +236,7 @@ pub fn compute(
             values.insert(name.clone(), value.to_owned());
         }
 
-        let font_size = match declared[index].get("font-size").map(|declared| declared.value.trim())
-        {
+        let font_size = match values.get("font-size").map(String::as_str) {
             Some("smaller") => parent_size / 1.2,
             Some("larger") => parent_size * 1.2,
             Some(size) => keyword_size(size).unwrap_or_else(|| {
@@ -237,6 +251,7 @@ pub fn compute(
 
         values.insert("font-size".to_owned(), format!("{font_size}pt"));
         computed.push(Computed { values, font_size });
+        environments.push(environment);
     }
 
     for name in ignored {
@@ -349,6 +364,10 @@ fn box_style(computed: &Computed, root: f32, parent: Option<&Computed>) -> Map<S
         ("bottom", "bottom"),
         ("left", "left"),
         ("border-radius", "borderRadius"),
+        ("border-top-left-radius", "borderTopLeftRadius"),
+        ("border-top-right-radius", "borderTopRightRadius"),
+        ("border-bottom-right-radius", "borderBottomRightRadius"),
+        ("border-bottom-left-radius", "borderBottomLeftRadius"),
     ] {
         native.set_length(css, key);
     }
@@ -527,6 +546,7 @@ pub struct Context<'a> {
     /// The text `::before` and `::after` generate for each element.
     pub before: &'a [Option<String>],
     pub after: &'a [Option<String>],
+    pub clears_floats: &'a [bool],
     /// Elements taken out of the flow with `position: running(name)`, by name.
     pub running: &'a HashMap<String, usize>,
     /// The first page's content area, in points.
@@ -640,11 +660,11 @@ pub fn fit_print_body(
     root_size: f32,
     page_width: f32,
     page_height: f32,
-) {
+) -> f32 {
     if style.display() != "block"
         || !matches!(style.get("position"), None | Some("static" | "relative"))
     {
-        return;
+        return 1.0;
     }
 
     let length = |name: &str, basis| match style
@@ -700,6 +720,12 @@ pub fn fit_print_body(
             matches!(css::length(value, style.font_size, root_size), Some(Length::Points(_)))
         });
     let height = length("height", page_height).unwrap_or_default();
+    let width = length("width", page_width).unwrap_or_default();
+    let scale = if clamp_width && flow_height && height >= page_height && width > page_width {
+        page_width / width
+    } else {
+        1.0
+    };
     let minimum = length("min-height", page_height).unwrap_or_default();
 
     if clamp_width {
@@ -709,6 +735,29 @@ pub fn fit_print_body(
         style.values.remove("height");
         if height < page_height && height > minimum {
             style.values.insert("min-height".into(), format!("{height}pt"));
+        }
+    }
+    scale
+}
+
+/// Shrinks absolute CSS lengths and resolved font sizes together. Percentages and the
+/// relative units resolved later already scale with their containing block or font.
+pub fn scale_print_body(elements: &[Element], styles: &mut [Computed], scale: f32) {
+    for (element, style) in elements.iter().zip(styles) {
+        // Browser print cells have more leading than the native text default. Keep the
+        // normal leading proportional before breaking a shrunk table into pages.
+        if matches!(element.name.as_str(), "td" | "th")
+            && matches!(style.get("line-height"), None | Some("normal"))
+        {
+            style.values.insert("line-height".into(), "1.2".into());
+        }
+        style.font_size *= scale;
+        for value in style.values.values_mut() {
+            if ["px", "pt", "pc", "in", "cm", "mm", "q"].iter().any(|unit| value.ends_with(unit))
+                && let Some(Length::Points(points)) = css::length(value, 0.0, 0.0)
+            {
+                *value = format!("{}pt", points * scale);
+            }
         }
     }
 }
@@ -811,6 +860,53 @@ impl Context<'_> {
         }
     }
 
+    /// Two opposing, sized block floats inside a float-clearing container form one row.
+    fn opposing_float_pair(&self, first: usize, second: usize) -> Option<[usize; 2]> {
+        let style = |index| self.style_of(index);
+        let pair = match (style(first).get("float"), style(second).get("float")) {
+            (Some("left"), Some("right")) => [first, second],
+            (Some("right"), Some("left")) => [second, first],
+            _ => return None,
+        };
+        let mut total = 0.0;
+        for index in pair {
+            let computed = style(index);
+            if computed.display() != "block"
+                || !is_in_flow(computed)
+                || computed.get("clear").is_some_and(|value| value != "none")
+                || ["break-before", "break-after"]
+                    .into_iter()
+                    .any(|key| is_forced_break(computed.get(key)))
+            {
+                return None;
+            }
+            let percent = |key| match computed
+                .get(key)
+                .and_then(|value| css::length(value, computed.font_size, self.root_size))
+            {
+                Some(Length::Percent(percent)) => Some(percent),
+                Some(Length::Points(0.0)) => Some(0.0),
+                None if computed.get(key).is_none() => Some(0.0),
+                _ => None,
+            };
+            let width = percent("width")?;
+            if width <= 0.0 {
+                return None;
+            }
+            total += width + percent("margin-left")? + percent("margin-right")?;
+            if computed.get("box-sizing") != Some("border-box") {
+                total += percent("padding-left")? + percent("padding-right")?;
+                if ["border-left-style", "border-right-style"]
+                    .into_iter()
+                    .any(|side| !matches!(computed.get(side), None | Some("none" | "hidden")))
+                {
+                    return None;
+                }
+            }
+        }
+        (total <= 100.0).then_some(pair)
+    }
+
     /// The native children and any forced break after the last in-flow child.
     fn block_children(&mut self, index: usize) -> (Vec<Value>, bool) {
         let mut output = Vec::new();
@@ -826,7 +922,10 @@ impl Context<'_> {
             children.push(Child::Text(text.clone()));
         }
 
-        for child in children {
+        let clears_floats =
+            self.clears_floats[index] || self.style_of(index).display() == "flow-root";
+        let mut children = children.into_iter().peekable();
+        while let Some(child) = children.next() {
             match child {
                 Child::Text(text) => run.push(Inline::Text(text)),
                 Child::Element(child) => {
@@ -838,6 +937,45 @@ impl Context<'_> {
                         || self.is_running(child)
                     {
                         continue;
+                    }
+
+                    if clears_floats
+                        && matches!(self.style_of(child).get("float"), Some("left" | "right"))
+                    {
+                        while matches!(children.peek(), Some(Child::Text(text)) if text.chars().all(is_collapsible_space))
+                        {
+                            children.next();
+                        }
+                        if let Some(Child::Element(second)) = children.peek()
+                            && let Some([left, right]) = self.opposing_float_pair(child, *second)
+                            && let (Some((mut left_block, _)), Some((mut right_block, _))) =
+                                (self.block(left), self.block(right))
+                        {
+                            children.next();
+                            self.flush_block_run(index, &mut run, &mut output, &mut pending_break);
+                            for block in [&mut left_block, &mut right_block] {
+                                set_style(
+                                    block,
+                                    Map::from_iter([("flex".into(), json!("0 0 auto"))]),
+                                );
+                            }
+                            let mut row = node(
+                                "view",
+                                with_style(Map::from_iter([
+                                    ("flexDirection".into(), json!("row")),
+                                    ("justifyContent".into(), json!("space-between")),
+                                    ("alignItems".into(), json!("flex-start")),
+                                ])),
+                                vec![left_block, right_block],
+                            );
+                            if pending_break {
+                                set_property(&mut row, "break", json!(true));
+                                pending_break = false;
+                            }
+                            self.placed_floats.extend([left, right]);
+                            output.push(row);
+                            continue;
+                        }
                     }
 
                     if self.elements[child].name == "br" {
@@ -1356,7 +1494,11 @@ impl Context<'_> {
             return Some((text, trailing_break));
         }
 
-        if children.is_empty() && !has_paint(&style) && !has_page_boundary {
+        let has_spacing = is_in_flow(computed)
+            && ["marginTop", "marginBottom", "paddingTop", "paddingBottom"].into_iter().any(
+                |key| style.get(key).and_then(Value::as_f64).is_some_and(|points| points != 0.0),
+            );
+        if children.is_empty() && !has_paint(&style) && !has_page_boundary && !has_spacing {
             return None;
         }
 

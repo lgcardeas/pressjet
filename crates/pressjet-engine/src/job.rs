@@ -14,7 +14,7 @@ use crate::operation::Operation;
 use crate::raster::rasterize;
 use crate::sign::{Signer, read_signature_details, sign_document};
 
-const REQUEST_KEYS: [&str; 10] = [
+const REQUEST_KEYS: [&str; 12] = [
     "version",
     "layout",
     "fonts",
@@ -25,6 +25,8 @@ const REQUEST_KEYS: [&str; 10] = [
     "pdfs",
     "pdf",
     "signature",
+    "code",
+    "publicKey",
 ];
 
 const PROTOCOL_VERSION: f64 = 1.0;
@@ -81,6 +83,17 @@ fn render(
         Operation::Html => Err("HTML requires a configured layout service".into()),
         Operation::Generate => generate(fields.get("layout"), fields.get("fonts"), limits),
         Operation::Check => Ok(check(fields.get("layout"), fields.get("fonts"), limits)),
+        Operation::Verify => {
+            let code = fields
+                .get("code")
+                .and_then(Value::as_str)
+                .ok_or("Send the scanned code as \"code\"")?;
+            let key = fields.get("publicKey").and_then(Value::as_str);
+
+            Ok(crate::verification::verify(code, key, fields.get("layout"))
+                .to_string()
+                .into_bytes())
+        }
         Operation::Preview => {
             let pdf = generate(fields.get("layout"), fields.get("fonts"), limits)?;
             let preview = rasterize(&pdf, fields.get("options"), limits)?;

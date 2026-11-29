@@ -6,7 +6,7 @@ declare(strict_types=1);
  * Builders for Pressjet document trees.
  *
  * ```php
- * use function Pressjet\{document, page, view, text, image, pageNumber};
+ * use function Pressjet\{document, page, view, text, image, barcode, pageNumber};
  * ```
  *
  * Children may be strings, numbers (inside text), nodes, or arrays of them, which are flattened;
@@ -25,9 +25,23 @@ namespace Pressjet;
  *     lang?: string|null,
  *     created?: string|\DateTimeInterface|null,
  *     conformance?: 'pdf-a-2b'|'pdf-ua-1'|list<'pdf-a-2b'|'pdf-ua-1'>|null,
+ *     verification?: array{
+ *         id: string,
+ *         url?: string,
+ *         format?: 'qr'|'pdf417'|'datamatrix',
+ *         position?: 'bottom-right'|'bottom-left'|'bottom-center'|'top-right'|'top-left'|'left-edge'|'right-edge',
+ *         size?: int|float,
+ *         inset?: int|float,
+ *         caption?: bool,
+ *     }|null,
  * } $properties `lang` is a language tag such as `en` or `es-MX` (needed for PDF/UA-1);
  *              `created` is ISO 8601, or a date-time sent as RFC 3339 in UTC (needed for
  *              PDF/A-2b); `conformance` names the standards the PDF is written to.
+ *              `verification` prints a code in the margin of every page that
+ *              {@see Client::verify()} reads back: `id` (`^[A-Za-z0-9_.:/-]{1,64}$`) is the
+ *              document's reference, `url` an https address a phone camera opens, `size` the
+ *              code's short side in points (18 to 144, 72 by default), `inset` its distance from
+ *              the page edge, and `caption` (true by default) prints the id and page beside it.
  * @param Page|iterable<mixed>|null|false ...$pages
  */
 function document(array $properties, mixed ...$pages): Document
@@ -117,7 +131,7 @@ function document(array $properties, mixed ...$pages): Document
  * } $properties `size` is LETTER (the default), A4, LEGAL or A5, optionally followed by
  *              `landscape` or `portrait` (`'A4 landscape'`), or a width and a height with
  *              units (`'210mm 297mm'`).
- * @param View|Text|Image|iterable<mixed>|null|false ...$children
+ * @param View|Text|Image|Barcode|iterable<mixed>|null|false ...$children
  */
 function page(array $properties, mixed ...$children): Page
 {
@@ -216,7 +230,7 @@ function page(array $properties, mixed ...$children): Page
  *              tagged (PDF/UA) document (`artifact` leaves decoration out), with `level` (1 to
  *              6) for a heading and `alt` for a figure. `id` (`^[A-Za-z0-9_.:-]{1,64}$`) is a
  *              unique name the layout report lists in its anchors.
- * @param View|Text|Image|iterable<mixed>|null|false ...$children
+ * @param View|Text|Image|Barcode|iterable<mixed>|null|false ...$children
  */
 function view(array $properties, mixed ...$children): View
 {
@@ -420,6 +434,127 @@ function image(
     return new Image(
         src: $src,
         bytes: $bytes,
+        style: $style,
+        fixed: $fixed,
+        wrap: $wrap,
+        break: $break,
+        keepWithNext: $keepWithNext,
+        role: $role,
+        alt: $alt,
+        id: $id,
+    );
+}
+
+/**
+ * A barcode drawn as vectors, never split across pages. Without a width or height it takes one
+ * point per module; a two-dimensional code keeps square modules and is centred in its box, a
+ * linear code fills it. `color` in the style sets the dark modules.
+ *
+ * @param 'qr'|'pdf417'|'datamatrix'|'code128' $format `code128` holds printable ASCII only.
+ * @param string $value What the code holds, 1 to 4000 characters; `{pageNumber}` and
+ *                      `{totalPages}` are replaced on each page.
+ * @param 'L'|'M'|'Q'|'H'|int|null $errorCorrection QR: `L`, `M` (the default), `Q` or `H`.
+ *                                                PDF417: 0 to 8. Other formats refuse it.
+ * @param int|null $columns PDF417 data columns, 1 to 30.
+ * @param array{
+ *     display?: 'flex'|'block',
+ *     boxSizing?: 'border-box'|'content-box',
+ *     flex?: int|float|string,
+ *     flexDirection?: 'column'|'row'|'column-reverse'|'row-reverse',
+ *     flexWrap?: 'nowrap'|'wrap'|'wrap-reverse',
+ *     alignSelf?: 'auto'|'flex-start'|'flex-end'|'center'|'stretch'|'baseline',
+ *     alignItems?: 'flex-start'|'flex-end'|'center'|'stretch'|'baseline',
+ *     justifyContent?: 'flex-start'|'flex-end'|'center'|'space-between'|'space-around'|'space-evenly',
+ *     gap?: int|float|string,
+ *     width?: int|float|string,
+ *     height?: int|float|string,
+ *     maxWidth?: int|float|string,
+ *     maxHeight?: int|float|string,
+ *     minWidth?: int|float|string,
+ *     minHeight?: int|float|string,
+ *     top?: int|float|string,
+ *     bottom?: int|float|string,
+ *     left?: int|float|string,
+ *     right?: int|float|string,
+ *     padding?: int|float|string,
+ *     paddingVertical?: int|float|string,
+ *     paddingHorizontal?: int|float|string,
+ *     paddingTop?: int|float|string,
+ *     paddingBottom?: int|float|string,
+ *     paddingLeft?: int|float|string,
+ *     paddingRight?: int|float|string,
+ *     margin?: int|float|string,
+ *     marginTop?: int|float|string,
+ *     marginBottom?: int|float|string,
+ *     marginLeft?: int|float|string,
+ *     marginRight?: int|float|string,
+ *     marginVertical?: int|float|string,
+ *     marginHorizontal?: int|float|string,
+ *     fontFamily?: 'Helvetica'|'Times-Roman'|'Courier'|'Archivo'|string,
+ *     fontSize?: int|float|string,
+ *     fontWeight?: int|float|'thin'|'hairline'|'ultralight'|'extralight'|'light'|'normal'|'medium'|'semibold'|'demibold'|'bold'|'ultrabold'|'extrabold'|'heavy'|'black',
+ *     fontStyle?: 'normal'|'italic'|'oblique',
+ *     letterSpacing?: int|float|string,
+ *     lineHeight?: int|float|string,
+ *     textAlign?: 'left'|'right'|'center'|'justify',
+ *     textDecoration?: string,
+ *     orphans?: int,
+ *     widows?: int,
+ *     color?: string,
+ *     backgroundColor?: string,
+ *     position?: 'relative'|'absolute',
+ *     borderRadius?: int|float|string,
+ *     borderWidth?: int|float|string,
+ *     borderColor?: string,
+ *     borderStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *     borderTop?: int|float|string,
+ *     borderRight?: int|float|string,
+ *     borderBottom?: int|float|string,
+ *     borderLeft?: int|float|string,
+ *     borderTopWidth?: int|float|string,
+ *     borderBottomWidth?: int|float|string,
+ *     borderTopColor?: string,
+ *     borderBottomColor?: string,
+ *     objectFit?: 'fill'|'contain'|'cover'|'none'|'scale-down',
+ *     objectPosition?: string,
+ *     opacity?: int|float,
+ *     transform?: string,
+ *     transformOrigin?: string,
+ *     borderTopStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *     borderRightWidth?: int|float|string,
+ *     borderRightColor?: string,
+ *     borderRightStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *     borderBottomStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ *     borderLeftWidth?: int|float|string,
+ *     borderLeftColor?: string,
+ *     borderLeftStyle?: 'solid'|'dashed'|'dotted'|'none'|'hidden',
+ * }|null $style
+ * @param bool|null $keepWithNext No page break between this barcode and the next node.
+ * @param 'heading'|'paragraph'|'list'|'listItem'|'label'|'listBody'|'table'|'tableHead'|'tableBody'|'row'|'headerCell'|'cell'|'figure'|'caption'|'section'|'quote'|'artifact'|null $role Its place in a tagged (PDF/UA) document; `artifact` leaves
+ *                          decoration out.
+ * @param string|null $alt Alternative text; `Barcode` when absent.
+ * @param string|null $id A unique name (`^[A-Za-z0-9_.:-]{1,64}$`) the layout report lists in
+ *                        its anchors.
+ */
+function barcode(
+    string $format,
+    string $value,
+    string|int|null $errorCorrection = null,
+    ?int $columns = null,
+    ?array $style = null,
+    ?bool $fixed = null,
+    ?bool $wrap = null,
+    ?bool $break = null,
+    ?bool $keepWithNext = null,
+    ?string $role = null,
+    ?string $alt = null,
+    ?string $id = null,
+): Barcode {
+    return new Barcode(
+        format: $format,
+        value: $value,
+        errorCorrection: $errorCorrection,
+        columns: $columns,
         style: $style,
         fixed: $fixed,
         wrap: $wrap,

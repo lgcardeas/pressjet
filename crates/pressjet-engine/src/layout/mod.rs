@@ -6,7 +6,7 @@ mod paginate;
 mod paint;
 pub mod style;
 pub mod text;
-mod tree;
+pub(crate) mod tree;
 
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -103,6 +103,8 @@ pub fn generate(
 }
 
 fn generate_with_fonts(layout: Option<&Value>, limits: &Limits) -> Result<Vec<u8>, String> {
+    let stamped = crate::verification::stamp(layout);
+    let layout = stamped.as_ref().or(layout);
     let tree::Document { title, author, lang, created, conformance, pages, structure } =
         tree::build(layout, limits)?;
     let pages = lay_out(pages, limits)?.pages;
@@ -378,6 +380,81 @@ mod tests {
 
         assert!(catalog.get(b"Outlines").is_ok());
         assert!(catalog.get(b"StructTreeRoot").is_err());
+    }
+
+    #[test]
+    fn barcodes_draw_as_vectors_and_refuse_what_they_cannot_hold() {
+        let code = |format: &str, value: &str| {
+            node(
+                "barcode",
+                json!({ "format": format, "value": value, "style": { "width": 90 } }),
+                vec![],
+            )
+        };
+        let codes = ["qr", "pdf417", "datamatrix", "code128"]
+            .map(|format| code(format, "KY-2026-0001"))
+            .to_vec();
+        let pdf = generate(Some(&document(codes)), None, &LIMITS).expect("a PDF");
+        let doc = lopdf::Document::load_mem(&pdf).expect("a readable PDF");
+
+        assert!(
+            doc.get_and_decode_page_content(doc.get_pages()[&1])
+                .expect("content")
+                .operations
+                .iter()
+                .any(|op| op.operator == "f")
+        );
+        assert!(generate(Some(&document(vec![code("ean", "1")])), None, &LIMITS).is_err());
+        assert!(generate(Some(&document(vec![code("code128", "café")])), None, &LIMITS).is_err());
+        assert!(
+            generate(
+                Some(&document(vec![node("barcode", json!({ "format": "qr" }), vec![])])),
+                None,
+                &LIMITS
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn a_verification_code_on_every_page_signs_and_matches_its_source() {
+        let _ = crate::verification::install_verification_key(&[7; 32]);
+        let filler = node("view", json!({ "style": { "height": 500 } }), vec![]);
+        let mut layout = document(vec![filler.clone(), filler]);
+
+        layout["properties"] = json!({ "verification": { "id": "KY-2026-0001", "url": "https://verify.example/v/{id}" } });
+
+        let stamped = crate::verification::stamp(Some(&layout)).expect("a stamped document");
+        let built = super::tree::build(Some(&stamped), &LIMITS).expect("a valid layout");
+        let pages = super::lay_out(built.pages, &LIMITS).expect("pages").pages;
+        let value = |page: &super::paginate::LaidPage| {
+            fn find(node: &crate::layout::tree::Node) -> Option<String> {
+                node.barcode
+                    .as_ref()
+                    .map(|barcode| barcode.value.clone())
+                    .or_else(|| node.children.iter().find_map(find))
+            }
+
+            find(&page.node).expect("a verification code")
+        };
+
+        assert_eq!(pages.len(), 2);
+        assert!(value(&pages[1]).contains("p=2/2"));
+
+        let answer = crate::verification::verify(&value(&pages[1]), None, Some(&layout));
+
+        assert_eq!(
+            (answer["valid"].clone(), answer["signature"].clone()),
+            (json!(true), json!("valid"))
+        );
+
+        let forged = value(&pages[1]).replace("p=2/2", "p=2/3");
+
+        assert_eq!(crate::verification::verify(&forged, None, None)["signature"], json!("invalid"));
+        assert!(generate(Some(&layout), None, &LIMITS).is_ok());
+
+        layout["properties"]["verification"]["position"] = json!("middle");
+        assert!(generate(Some(&layout), None, &LIMITS).is_err());
     }
 
     #[test]

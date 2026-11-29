@@ -68,6 +68,10 @@ Usage:
   pressjet compile <file.html>      Print the native document an HTML file compiles to
   pressjet guide                    Print the document format guide for people and AI agents
   pressjet keys new [options]       Make an API key and the line for the key file
+  pressjet keys verification        Make a key that signs verification codes
+  pressjet verify <code> [options]  Read a scanned verification code; exit 1 when it does not hold
+      --document <file>             The source document, to check it is the one the code names
+      --key <public key>            The public key to check the signature with
       --id <name>                   The key's name in logs and limits (default: key)
       --publishable                 A browser key limited to allowed origins
   pressjet healthcheck              Exit 0 when the local server answers its health check
@@ -90,7 +94,10 @@ fn main() {
             | ["keys", ..]
     );
 
-    if renders && let Err(reason) = fonts::install_from_environment() {
+    let installed = fonts::install_from_environment()
+        .and_then(|_| fonts::install_verification_key_from_environment());
+
+    if renders && let Err(reason) = installed {
         eprintln!("pressjet: {reason}");
         std::process::exit(1);
     }
@@ -117,6 +124,14 @@ fn main() {
             0
         }
         ["keys", "new", rest @ ..] => report(new_key(rest)),
+        ["keys", "verification"] => report(new_verification_key()),
+        ["verify", rest @ ..] => match verify(rest) {
+            Ok(valid) => i32::from(!valid),
+            Err(reason) => {
+                eprintln!("pressjet: {reason}");
+                2
+            }
+        },
         ["--version" | "-V" | "version"] => {
             println!("pressjet {VERSION}");
             0
@@ -577,6 +592,42 @@ fn check(arguments: &[&str]) -> Result<bool, String> {
     }
 
     Ok(report["ok"] == true)
+}
+
+/// Makes a verification key: the seed for PRESSJET_VERIFICATION_KEY and its public half.
+fn new_verification_key() -> Result<(), String> {
+    let mut seed = [0u8; 32];
+
+    getrandom::fill(&mut seed).map_err(|_| "The system random source failed".to_string())?;
+
+    let encoded = STANDARD.encode(seed);
+    let public = pressjet_engine::install_verification_key(&seed)?;
+
+    println!(
+        "Verification key (keep it secret; set it as PRESSJET_VERIFICATION_KEY):\n  {encoded}\n"
+    );
+    println!("Public key (publish it; verifiers check codes with it):\n  {public}");
+
+    Ok(())
+}
+
+/// Reads a scanned verification code, with the source document to compare when given.
+fn verify(arguments: &[&str]) -> Result<bool, String> {
+    known_flags(arguments, &["--document", "--key"], &[])?;
+
+    let inputs = positional(arguments, &["--document", "--key"]);
+    let [code] = inputs.as_slice() else {
+        return Err("verify needs the code's text; see pressjet --help".into());
+    };
+    let document = option(arguments, &["--document"])?
+        .map(|path| read_request(path, false))
+        .transpose()?
+        .and_then(|body| body.get("layout").cloned());
+    let answer = pressjet_engine::verify(code, option(arguments, &["--key"])?, document.as_ref());
+
+    println!("{answer}");
+
+    Ok(answer["valid"] == true)
 }
 
 fn new_key(arguments: &[&str]) -> Result<(), String> {

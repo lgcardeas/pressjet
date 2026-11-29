@@ -30,7 +30,7 @@ use crate::layout::anchors;
 use crate::layout::paginate::LaidPage;
 use crate::layout::style::{
     BOTTOM, BOTTOM_LEFT, BOTTOM_RIGHT, BorderStyle, Color, LEFT, Length, ObjectFit, RIGHT, Style,
-    TOP, TOP_LEFT, TOP_RIGHT, TransformStep,
+    TOP, TOP_LEFT, TOP_RIGHT,
 };
 use crate::layout::tree::{Conformance, Kind, Node, Role, Structure};
 
@@ -663,6 +663,52 @@ fn object_fit(node: &Node, container: (f32, f32), image: (f32, f32)) -> (f32, f3
     }
 }
 
+/// A barcode as filled rectangles, one per run of dark modules, in the node's color.
+fn paint_barcode(surface: &mut Surface, node: &Node, bounds: Bounds) {
+    let Some(barcode) = node.barcode.as_ref() else { return };
+    let frame = &node.frame;
+    let x = bounds.x + frame.padding[LEFT] + frame.border[LEFT];
+    let y = bounds.y + frame.padding[TOP] + frame.border[TOP];
+    let width = bounds.width
+        - frame.padding[LEFT]
+        - frame.padding[RIGHT]
+        - frame.border[LEFT]
+        - frame.border[RIGHT];
+    let height = bounds.height
+        - frame.padding[TOP]
+        - frame.padding[BOTTOM]
+        - frame.border[TOP]
+        - frame.border[BOTTOM];
+
+    if width <= 0.0 || height <= 0.0 {
+        return;
+    }
+
+    let symbol = &barcode.symbol;
+    let (module_width, module_height, left, top) = symbol.fit(width, height);
+    let mut builder = PathBuilder::new();
+
+    for (row, column, length) in symbol.runs() {
+        let x0 = x + left + column as f32 * module_width;
+        let y0 = y + top + row as f32 * module_height;
+        let x1 = x0 + length as f32 * module_width;
+        let y1 = y0 + module_height;
+
+        builder.move_to(x0, y0);
+        builder.line_to(x1, y0);
+        builder.line_to(x1, y1);
+        builder.line_to(x0, y1);
+        builder.close();
+    }
+
+    let Some(path) = builder.finish() else { return };
+    let color = node.style.color.unwrap_or(Color::BLACK);
+
+    surface.set_stroke(None);
+    surface.set_fill(Some(fill(color, paint_opacity(color, node))));
+    surface.draw_path(&path);
+}
+
 fn paint_image(surface: &mut Surface, node: &Node, bounds: Bounds) {
     let Some(picture) = node.picture.as_ref() else { return };
     let frame = &node.frame;
@@ -707,50 +753,10 @@ fn paint_image(surface: &mut Surface, node: &Node, bounds: Bounds) {
     surface.pop();
 }
 
-/// The node's `transform` as one matrix `[a, b, c, d, e, f]` on the page, about its origin.
+/// The node's `transform` as a PDF transform, about its origin.
 fn transform_matrix(style: &Style, bounds: Bounds) -> Option<Transform> {
-    if style.transform.is_empty() {
-        return None;
-    }
-
-    let resolve = |length: Length, size: f32| match length {
-        Length::Points(points) => points,
-        Length::Fraction(fraction) => fraction * size,
-        Length::Auto => size / 2.0,
-    };
-    let multiply = |m: [f32; 6], n: [f32; 6]| {
-        [
-            m[0] * n[0] + m[2] * n[1],
-            m[1] * n[0] + m[3] * n[1],
-            m[0] * n[2] + m[2] * n[3],
-            m[1] * n[2] + m[3] * n[3],
-            m[0] * n[4] + m[2] * n[5] + m[4],
-            m[1] * n[4] + m[3] * n[5] + m[5],
-        ]
-    };
-    let origin_x = bounds.x + resolve(style.transform_origin[0], bounds.width);
-    let origin_y = bounds.y + resolve(style.transform_origin[1], bounds.height);
-    let mut matrix = [1.0, 0.0, 0.0, 1.0, origin_x, origin_y];
-
-    for step in &style.transform {
-        let next = match *step {
-            TransformStep::Rotate(angle) => {
-                let (sin, cos) = angle.sin_cos();
-                [cos, sin, -sin, cos, 0.0, 0.0]
-            }
-            TransformStep::Scale(x, y) => [x, 0.0, 0.0, y, 0.0, 0.0],
-            TransformStep::Translate(x, y) => {
-                [1.0, 0.0, 0.0, 1.0, resolve(x, bounds.width), resolve(y, bounds.height)]
-            }
-            TransformStep::Skew(x, y) => [1.0, y.tan(), x.tan(), 1.0, 0.0, 0.0],
-        };
-
-        matrix = multiply(matrix, next);
-    }
-
-    matrix = multiply(matrix, [1.0, 0.0, 0.0, 1.0, -origin_x, -origin_y]);
-
-    let [a, b, c, d, e, f] = matrix;
+    let [a, b, c, d, e, f] =
+        style.transform_matrix(bounds.x, bounds.y, bounds.width, bounds.height)?;
 
     Some(Transform::from_row(a, b, c, d, e, f))
 }
@@ -874,10 +880,14 @@ fn paint_node(
 
     match node.kind {
         Kind::Text => paint_text(surface, node, bounds, marking.then_some(tags)),
-        Kind::Image => {
+        Kind::Image | Kind::Barcode => {
             let marked = marking.then(|| surface.start_tagged(ContentTag::Other));
 
-            paint_image(surface, node, bounds);
+            if node.kind == Kind::Image {
+                paint_image(surface, node, bounds);
+            } else {
+                paint_barcode(surface, node, bounds);
+            }
 
             if let Some(identifier) = marked {
                 surface.end_tagged();
@@ -921,7 +931,13 @@ fn tag_nodes(id: u32, structure: &[Option<Structure>], tags: &mut Tags) -> Vec<T
         return Vec::new();
     }
 
-    let alt = || entry.alt.clone().or_else(|| (entry.kind == Kind::Image).then(String::new));
+    let alt = || {
+        entry.alt.clone().or_else(|| match entry.kind {
+            Kind::Image => Some(String::new()),
+            Kind::Barcode => Some("Barcode".to_owned()),
+            _ => None,
+        })
+    };
     let kind: TagKind = match (entry.role, entry.kind) {
         (Some(Role::Heading(level)), _) => {
             let title = tags.headings.get(&id).map(|heading| heading.1.clone());
@@ -929,7 +945,7 @@ fn tag_nodes(id: u32, structure: &[Option<Structure>], tags: &mut Tags) -> Vec<T
             Tag::Hn(NonZeroU16::new(u16::from(level.max(1))).unwrap_or(NonZeroU16::MIN), title)
                 .into()
         }
-        (Some(Role::Figure), _) | (None, Kind::Image) => Tag::Figure(alt()).into(),
+        (Some(Role::Figure), _) | (None, Kind::Image | Kind::Barcode) => Tag::Figure(alt()).into(),
         (Some(Role::Paragraph), _) | (None, Kind::Text) => Tag::P.into(),
         (Some(Role::List), _) => Tag::L(ListNumbering::None).into(),
         (Some(Role::ListItem), _) => Tag::LI.into(),

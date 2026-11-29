@@ -521,3 +521,87 @@ def test_async_check_html_and_fonts(server: FakeServer) -> None:
     check, generate = (request.json() for request in server.received)
     assert check == {"version": 1, "html": "<p>Hi</p>"}
     assert generate["fonts"] == [{"src": "dHRm"}]
+
+
+def test_verify_posts_the_code_key_and_layout(server: FakeServer) -> None:
+    answer = {
+        "valid": True,
+        "id": "KY-2026-0001",
+        "digest": "QY7VmyuA4Q_ang5sqG8xaA",
+        "page": 3,
+        "totalPages": 12,
+        "signature": "valid",
+        "documentMatches": True,
+    }
+    server.reply(Reply(200, json.dumps(answer).encode(), {"Content-Type": "application/json"}))
+    code = "PJV1:KY-2026-0001:QY7VmyuA4Q_ang5sqG8xaA:3/12:c2ln"
+    result = client_for(server).verify(code, public_key="cHVibGlj", layout=HELLO)
+    [request] = server.received
+    assert request.method == "POST"
+    assert request.path == "/v1/verify"
+    assert request.json() == {"version": 1, "code": code, "publicKey": "cHVibGlj", "layout": HELLO}
+    assert result == pressjet.Verification(
+        valid=True,
+        id="KY-2026-0001",
+        digest="QY7VmyuA4Q_ang5sqG8xaA",
+        page=3,
+        total_pages=12,
+        signature="valid",
+        document_matches=True,
+    )
+
+
+def test_verify_sends_only_the_code_and_reads_a_refusal(server: FakeServer) -> None:
+    server.reply(Reply(200, json.dumps({"valid": False, "reason": "not a Pressjet code"}).encode()))
+    result = client_for(server).verify("hello")
+    assert server.received[0].json() == {"version": 1, "code": "hello"}
+    assert result == pressjet.Verification(valid=False, reason="not a Pressjet code")
+    assert result.signature is None and result.document_matches is None
+
+
+def test_verify_refuses_an_answer_that_is_not_a_verification(server: FakeServer) -> None:
+    server.reply(
+        Reply(200, json.dumps({"ok": True}).encode()),
+        Reply(200, json.dumps({"valid": True, "signature": "forged"}).encode()),
+    )
+    client = client_for(server)
+    with pytest.raises(PressjetError, match="not a verification"):
+        client.verify("PJV1:a:b:1/1")
+    with pytest.raises(PressjetError, match="unknown signature 'forged'"):
+        client.verify("PJV1:a:b:1/1")
+
+
+def test_html_sends_verification(server: FakeServer) -> None:
+    server.reply(Reply(200, PDF))
+    stamp: pressjet.VerificationSettings = {"id": "INV-42", "position": "left-edge"}
+    client_for(server).html("<p>Hi</p>", {"verification": stamp})
+    assert server.received[0].json() == {"version": 1, "html": "<p>Hi</p>", "verification": stamp}
+
+
+def test_check_reads_barcode_diagnostics(server: FakeServer) -> None:
+    small = {
+        "code": "barcode_too_small",
+        "severity": "warning",
+        "pointer": "/children/0/children/0",
+        "message": "The modules are 0.18 mm wide.",
+        "fix": "Make the barcode larger.",
+        "page": 1,
+        "module": 0.18,
+    }
+    covered = {**small, "code": "barcode_covered", "message": "Text covers it."}
+    del covered["module"]
+    server.reply(Reply(200, report(diagnostics=[small, covered])))
+    first, second = client_for(server).check(HELLO).diagnostics
+    assert first.code == DiagnosticCode.BARCODE_TOO_SMALL and first.module == 0.18
+    assert second.code == DiagnosticCode.BARCODE_COVERED and second.module is None
+
+
+def test_async_verify(server: FakeServer) -> None:
+    server.reply(Reply(200, json.dumps({"valid": True, "signature": "absent"}).encode()))
+
+    async def run() -> pressjet.Verification:
+        async with AsyncClient(api_key="k", base_url=server.url) as client:
+            return await client.verify("PJV1:a:b:1/1", layout=HELLO)
+
+    assert asyncio.run(run()) == pressjet.Verification(valid=True, signature="absent")
+    assert server.received[0].json() == {"version": 1, "code": "PJV1:a:b:1/1", "layout": HELLO}

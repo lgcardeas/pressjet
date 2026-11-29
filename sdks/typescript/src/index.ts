@@ -7,12 +7,14 @@
 
 export {
   DEFAULT_PAGE_NUMBER_TEMPLATE,
+  barcode,
   document,
   image,
   page,
   pageNumber,
   text,
   view,
+  type BarcodeOptions,
   type BoxOptions,
   type Children,
   type DocumentOptions,
@@ -34,14 +36,17 @@ export {
   type DocumentInput,
   type PressjetOptions,
   type RenderOptions,
+  type VerifyOptions,
 } from "./client.js";
 export {
+  Barcode,
   Document,
   Image,
   Page,
   PageNumber,
   Text,
   View,
+  type BarcodeProps,
   type ChildrenProps,
   type DocumentProps,
   type ImageProps,

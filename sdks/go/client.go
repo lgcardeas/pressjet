@@ -208,6 +208,10 @@ const (
 	DiagnosticStrandedHeading = "stranded_heading"
 	// DiagnosticLowResolutionImage is an image drawn larger than its pixels allow.
 	DiagnosticLowResolutionImage = "low_resolution_image"
+	// DiagnosticBarcodeTooSmall is a barcode whose modules are drawn too narrow to scan reliably.
+	DiagnosticBarcodeTooSmall = "barcode_too_small"
+	// DiagnosticBarcodeCovered is a barcode that other content paints over.
+	DiagnosticBarcodeCovered = "barcode_covered"
 	// DiagnosticFontSubstituted is a font family that lacks the weight or style asked for, or a
 	// family that is not available.
 	DiagnosticFontSubstituted = "font_substituted"
@@ -257,6 +261,8 @@ type Diagnostic struct {
 	// LineHeight and FontSize are, for cramped_lines, the line distance and text size in points.
 	LineHeight float64 `json:"lineHeight,omitempty"`
 	FontSize   float64 `json:"fontSize,omitempty"`
+	// Module is, for barcode_too_small, the module width as drawn, in millimetres.
+	Module float64 `json:"module,omitempty"`
 }
 
 // CheckedPage is one page of a checked document.
@@ -315,11 +321,14 @@ type SignatureDetails struct {
 
 // ServerInfo is what a server offers and its limits.
 type ServerInfo struct {
-	Name            string     `json:"name"`
-	Version         string     `json:"version"`
-	ProtocolVersion int        `json:"protocolVersion"`
-	Operations      []string   `json:"operations"`
-	Fonts           []string   `json:"fonts"`
+	Name            string   `json:"name"`
+	Version         string   `json:"version"`
+	ProtocolVersion int      `json:"protocolVersion"`
+	Operations      []string `json:"operations"`
+	Fonts           []string `json:"fonts"`
+	// VerificationKey is the public half of the key that signs verification codes, an Ed25519
+	// key in base64url; empty when the server signs none. [VerifyOptions].PublicKey takes it.
+	VerificationKey string     `json:"verificationKey"`
 	PageSizes       []string   `json:"pageSizes"`
 	Limits          InfoLimits `json:"limits"`
 }
@@ -427,6 +436,9 @@ type HTMLOptions struct {
 	// Engine is [EngineNative] (the server default) or [EngineReference]. [Client.CheckHTML]
 	// does not send it: the report always describes the native engine.
 	Engine string `json:"engine,omitempty"`
+	// Verification prints a verification code on every page, as the document property of the
+	// same name. The native engine only.
+	Verification *Verification `json:"verification,omitempty"`
 }
 
 // htmlBody is the body of a request that sends HTML.
@@ -506,6 +518,75 @@ func (c *Client) check(ctx context.Context, body any) (*CheckResult, error) {
 	}
 	result := answer.CheckResult
 	result.OK, result.Pages, result.Diagnostics = *answer.OK, answer.Pages, answer.Diagnostics
+	return &result, nil
+}
+
+// SignatureStatus is what [Client.Verify] found about a code's signature. A state added by a
+// newer server still reads.
+type SignatureStatus string
+
+// Signature states of a [VerifyResult].
+const (
+	SignatureValid   SignatureStatus = "valid"
+	SignatureInvalid SignatureStatus = "invalid"
+	// SignatureUnchecked is a signed code checked against no key: the call sent no
+	// [VerifyOptions].PublicKey and the server holds none.
+	SignatureUnchecked SignatureStatus = "unchecked"
+	// SignatureAbsent is a code printed by a server without a verification key.
+	SignatureAbsent SignatureStatus = "absent"
+)
+
+// VerifyOptions configures [Client.Verify]. Zero fields are omitted.
+type VerifyOptions struct {
+	// PublicKey is the Ed25519 public key to check the signature with, base64url without
+	// padding, as [ServerInfo].VerificationKey lists it. Empty means the server's own key.
+	PublicKey string `json:"publicKey,omitempty"`
+	// Layout is the source document to compare the code's digest with: a [*Node], a map or a
+	// [json.RawMessage].
+	Layout any `json:"layout,omitempty"`
+}
+
+// VerifyResult is the answer of [Client.Verify]: what a scanned verification code says.
+type VerifyResult struct {
+	// Valid is false when the code is not a Pressjet code, names an impossible page, or the
+	// signature or the document contradicts it.
+	Valid bool `json:"valid"`
+	// Reason says why the text is not a verification code.
+	Reason string `json:"reason,omitempty"`
+	ID     string `json:"id,omitempty"`
+	// Digest is the first 16 bytes of the SHA-256 of the canonical source, base64url.
+	Digest string `json:"digest,omitempty"`
+	// Page and TotalPages count from 1.
+	Page       int             `json:"page,omitempty"`
+	TotalPages int             `json:"totalPages,omitempty"`
+	Signature  SignatureStatus `json:"signature,omitempty"`
+	// DocumentMatches is set when [VerifyOptions].Layout was sent: whether the code's digest is
+	// that source's.
+	DocumentMatches *bool `json:"documentMatches,omitempty"`
+}
+
+// Verify reads the decoded text of a code that [Verification] printed, in either form (the url
+// with its query parameters, or PJV1:...). The signature covers the id, the source digest and the
+// page count. A code whose signature is [SignatureAbsent] or [SignatureUnchecked] proves only what
+// DocumentMatches says. Codes are public, so a publishable key may call this. opts may be nil.
+func (c *Client) Verify(ctx context.Context, code string, opts *VerifyOptions) (*VerifyResult, error) {
+	body := struct {
+		*VerifyOptions
+		Version int    `json:"version"`
+		Code    string `json:"code"`
+	}{opts, protocolVersion, code}
+	var answer struct {
+		VerifyResult
+		Valid *bool `json:"valid"`
+	}
+	if err := c.sendJSON(ctx, http.MethodPost, "/v1/verify", body, &answer); err != nil {
+		return nil, err
+	}
+	if answer.Valid == nil {
+		return nil, fmt.Errorf("pressjet: the answer of /v1/verify is not a verification")
+	}
+	result := answer.VerifyResult
+	result.Valid = *answer.Valid
 	return &result, nil
 }
 

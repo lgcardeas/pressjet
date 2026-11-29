@@ -11,9 +11,10 @@ use std::sync::Arc;
 
 use serde_json::{Map, Value};
 
+use crate::barcode::{Format, Spec, Symbol, encode};
 use crate::fonts::{Family, fonts};
 use crate::images::{Picture, PixelBudget, decode_base64};
-use crate::layout::style::{Color, Container, DEFAULT_FONT_SIZE, Style, TextAlign};
+use crate::layout::style::{Color, Container, DEFAULT_FONT_SIZE, Length, Style, TextAlign};
 use crate::layout::text::{Line, Shaped, Span};
 use crate::limits::Limits;
 
@@ -129,6 +130,46 @@ pub enum Kind {
     View,
     Text,
     Image,
+    Barcode,
+}
+
+/// A barcode node's symbol, and how to encode it again when its value names the page or carries
+/// a verification signature.
+#[derive(Clone, Debug)]
+pub struct Barcode {
+    pub spec: Spec,
+    pub symbol: Symbol,
+    /// The value the symbol encodes, page numbers and signature filled in.
+    pub value: String,
+    /// The value with `{pageNumber}`, `{totalPages}` or `{signature}` still to fill in.
+    pub template: Option<Rc<str>>,
+    /// What `{signature}` signs, with the total number of pages appended.
+    pub signed: Option<Rc<str>>,
+}
+
+impl Barcode {
+    /// The symbol of the value with the page numbers and signature filled in.
+    fn resolve(&mut self, page_number: usize, total_pages: usize) -> bool {
+        let Some(template) = &self.template else { return false };
+        let signature = self
+            .signed
+            .as_ref()
+            .and_then(|signed| crate::verification::sign(&format!("{signed}|{total_pages}")))
+            .unwrap_or_default();
+        let value = template
+            .replace("{pageNumber}", &page_number.to_string())
+            .replace("{totalPages}", &total_pages.to_string())
+            .replace("{signature}", &signature);
+
+        match encode(&self.spec, &value) {
+            Ok(symbol) => {
+                self.symbol = symbol;
+                self.value = value;
+                true
+            }
+            Err(_) => false,
+        }
+    }
 }
 
 /// Where layout placed a node, relative to its parent's border box.
@@ -201,7 +242,7 @@ impl TextBlock {
 /// The properties a node of `kind` may carry, or `None` for a kind the format does not have.
 pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
     Some(match kind {
-        "document" => &["title", "author", "lang", "created", "conformance"],
+        "document" => &["title", "author", "lang", "created", "conformance", "verification"],
         "page" => &["size", "style"],
         "view" => &[
             "fixed",
@@ -229,6 +270,20 @@ pub(crate) fn properties_of(kind: &str) -> Option<&'static [&'static str]> {
             "id",
         ],
         "image" => &["fixed", "wrap", "break", "style", "src", "keepWithNext", "role", "alt", "id"],
+        "barcode" => &[
+            "fixed",
+            "wrap",
+            "break",
+            "style",
+            "format",
+            "value",
+            "errorCorrection",
+            "columns",
+            "keepWithNext",
+            "role",
+            "alt",
+            "id",
+        ],
         _ => return None,
     })
 }
@@ -356,6 +411,7 @@ pub struct Node {
     /// Text that names the page: `{pageNumber}` and `{totalPages}` are filled in per page.
     pub page_number_text: Option<Rc<str>>,
     pub picture: Option<Arc<Picture>>,
+    pub barcode: Option<Box<Barcode>>,
     pub frame: Frame,
     pub lines: Vec<Line>,
     /// Set on the two halves of a text split across pages: their lines are not laid out again.
@@ -389,7 +445,9 @@ impl Node {
 
         let mut changed = false;
 
-        if let Some(template) = self.page_number_text.clone() {
+        if let Some(barcode) = self.barcode.as_mut() {
+            changed |= barcode.resolve(page_number, total_pages);
+        } else if let Some(template) = self.page_number_text.clone() {
             let text = template
                 .replace("{pageNumber}", &page_number.to_string())
                 .replace("{totalPages}", &total_pages.to_string());
@@ -534,6 +592,8 @@ struct Builder<'a> {
     pointers: Option<Vec<String>>,
     /// The logical structure by node id, collected only for a tagged document.
     structure: Option<Vec<Option<Structure>>>,
+    /// What a verification code's `{signature}` signs: version, id and digest.
+    pub(crate) signed: Option<Rc<str>>,
     /// The ids named so far, which must be unique.
     anchors: std::collections::HashSet<String>,
 }
@@ -700,6 +760,12 @@ impl Builder<'_> {
             return Err(self.at("created is an ISO 8601 date and time", "/properties/created"));
         }
 
+        if let Some(value) = properties.get("verification")
+            && let Some((suffix, reason)) = crate::verification::problem(value)
+        {
+            return Err(self.at(&reason, &format!("/properties/verification{suffix}")));
+        }
+
         if let Some(value) = properties.get("conformance")
             && conformance(value).is_none()
         {
@@ -744,6 +810,14 @@ impl Builder<'_> {
             return Err(self.at("an image needs a src and no children", ""));
         }
 
+        if kind == "barcode"
+            && !(children.is_empty()
+                && properties.get("value").is_some_and(Value::is_string)
+                && properties.get("format").is_some_and(Value::is_string))
+        {
+            return Err(self.at("a barcode needs a format and a value, and no children", ""));
+        }
+
         Ok((kind, properties, children))
     }
 
@@ -776,11 +850,13 @@ impl Builder<'_> {
                 "page" => Kind::Page,
                 "text" => Kind::Text,
                 "image" => Kind::Image,
+                "barcode" => Kind::Barcode,
                 _ => Kind::View,
             },
             fixed: flag("fixed"),
             // An image never splits across pages.
-            wrap: kind != "image" && flag("wrap").unwrap_or(true),
+            // Images and barcodes never split across pages.
+            wrap: !matches!(kind, "image" | "barcode") && flag("wrap").unwrap_or(true),
             keep_together: flag("keepTogether").unwrap_or(false),
             keep_with_next: flag("keepWithNext").unwrap_or(false),
             role,
@@ -795,6 +871,7 @@ impl Builder<'_> {
             text: None,
             page_number_text: None,
             picture: None,
+            barcode: None,
             frame: Frame::default(),
             lines: Vec::new(),
             lines_kept: false,
@@ -803,6 +880,12 @@ impl Builder<'_> {
         };
 
         match node.kind {
+            Kind::Barcode => {
+                let barcode = self.barcode(properties, &node.style)?;
+
+                node.numbered = barcode.template.is_some();
+                node.barcode = Some(Box::new(barcode));
+            }
             Kind::Image => {
                 let picture = decode_base64(properties.get("src"))
                     .and_then(|picture| self.budget.admit(picture))
@@ -865,7 +948,7 @@ impl Builder<'_> {
         }
 
         if let Some(structure) = self.structure.as_mut()
-            && matches!(node.kind, Kind::Text | Kind::Image)
+            && matches!(node.kind, Kind::Text | Kind::Image | Kind::Barcode)
         {
             let entry = Structure {
                 kind: node.kind,
@@ -878,6 +961,83 @@ impl Builder<'_> {
         }
 
         Ok(node)
+    }
+
+    /// Reads and encodes a barcode node's properties.
+    fn barcode(&self, properties: &Map<String, Value>, style: &Style) -> Result<Barcode, String> {
+        let format = properties
+            .get("format")
+            .and_then(Value::as_str)
+            .and_then(Format::from_name)
+            .ok_or_else(|| {
+            self.at("format is qr, pdf417, datamatrix or code128", "/properties/format")
+        })?;
+        let value = properties.get("value").and_then(Value::as_str).unwrap_or_default();
+
+        if value.is_empty() || utf16_length(value) > 4000 {
+            return Err(self.at("a barcode value is 1 to 4000 characters", "/properties/value"));
+        }
+
+        let level = match (format, properties.get("errorCorrection")) {
+            (_, None) => None,
+            (Format::Qr, Some(level)) => Some(match level.as_str() {
+                Some("L") => 0,
+                Some("M") => 1,
+                Some("Q") => 2,
+                Some("H") => 3,
+                _ => None.ok_or_else(|| {
+                    self.at("QR error correction is L, M, Q or H", "/properties/errorCorrection")
+                })?,
+            }),
+            (Format::Pdf417, Some(level)) => {
+                Some(level.as_u64().filter(|level| *level <= 8).ok_or_else(|| {
+                    self.at("PDF417 error correction is 0 to 8", "/properties/errorCorrection")
+                })? as u8)
+            }
+            (_, Some(_)) => {
+                return Err(self.at(
+                    "only QR and PDF417 take an error correction level",
+                    "/properties/errorCorrection",
+                ));
+            }
+        };
+        let columns = properties
+            .get("columns")
+            .map(|columns| {
+                columns
+                    .as_u64()
+                    .filter(|columns| (1..=30).contains(columns))
+                    .map(|columns| columns as u8)
+                    .ok_or_else(|| self.at("PDF417 columns are 1 to 30", "/properties/columns"))
+            })
+            .transpose()?;
+        // A PDF417 symbol takes the shape of its box when both sides are given in points.
+        let aspect = match (style.width, style.height) {
+            (Some(Length::Points(width)), Some(Length::Points(height))) if height > 0.0 => {
+                width / height
+            }
+            _ => 3.0,
+        };
+        let spec = Spec { format, level, columns, aspect };
+        let numbered =
+            ["{pageNumber}", "{totalPages}", "{signature}"].iter().any(|key| value.contains(key));
+        // Until the page is known, the widest plausible page numbers stand in.
+        let sample = value
+            .replace("{pageNumber}", "9999")
+            .replace("{totalPages}", "9999")
+            .replace("{signature}", &"A".repeat(86));
+        let symbol = encode(&spec, if numbered { &sample } else { value })
+            .map_err(|reason| self.at(reason, "/properties/value"))?;
+        // A `{signature}` signs the document's verification identity, set by the stamp.
+        let signed = value.contains("{signature}").then(|| self.signed.clone()).flatten();
+
+        Ok(Barcode {
+            spec,
+            symbol,
+            value: value.to_owned(),
+            template: numbered.then(|| Rc::from(value)),
+            signed,
+        })
     }
 
     /// Flattens the children of a text node: strings become spans, nested text keeps its own
@@ -989,6 +1149,7 @@ fn build_with(
         pointers: with_pointers.then(Vec::new),
         structure: None,
         anchors: std::collections::HashSet::new(),
+        signed: crate::verification::current_identity(),
     };
     let root = layout.ok_or_else(|| format!("{INVALID}: the request has no layout"))?;
     let (_, properties, children) = builder.inspect(root, None, 0)?;

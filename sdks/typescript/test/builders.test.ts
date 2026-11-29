@@ -1,4 +1,4 @@
-import { document, image, page, pageNumber, text, view } from "pressjet";
+import { barcode, document, image, page, pageNumber, text, view } from "pressjet";
 import { describe, expect, it } from "vitest";
 
 describe("builders", () => {
@@ -88,6 +88,50 @@ describe("builders", () => {
     for (const size of ["A4 landscape", "LETTER portrait", "210mm 297mm"]) {
       expect(page({ size, style }).properties).toEqual({ size, style });
     }
+  });
+
+  it("builds barcodes as leaves with their symbology first and unset options left out", () => {
+    expect(barcode({ format: "code128", value: "KY-2026-0001" })).toEqual({
+      type: "barcode",
+      properties: { format: "code128", value: "KY-2026-0001" },
+      children: [],
+    });
+    const qr = barcode({
+      format: "qr",
+      value: "https://verify.example/lease/KY-2026-0001",
+      errorCorrection: "H",
+      style: { width: 90, color: "#1F2937" },
+      fixed: true,
+      keepWithNext: true,
+      role: "figure",
+      alt: "Link to the lease",
+      id: "lease.link",
+    });
+    expect(JSON.stringify(qr.properties)).toBe(
+      '{"format":"qr","value":"https://verify.example/lease/KY-2026-0001","errorCorrection":"H",' +
+        '"fixed":true,"style":{"width":90,"color":"#1F2937"},"keepWithNext":true,"role":"figure",' +
+        '"alt":"Link to the lease","id":"lease.link"}',
+    );
+    expect(
+      barcode({ format: "pdf417", value: "{pageNumber}/{totalPages}", errorCorrection: 3, columns: 6 })
+        .properties,
+    ).toEqual({ format: "pdf417", value: "{pageNumber}/{totalPages}", errorCorrection: 3, columns: 6 });
+    expect(
+      barcode({
+        format: "datamatrix",
+        value: "x",
+        errorCorrection: undefined,
+        columns: undefined,
+        id: undefined,
+      }).properties,
+    ).toEqual({ format: "datamatrix", value: "x" });
+    expect(view({}, barcode({ format: "qr", value: "x" })).children[0]?.type).toBe("barcode");
+  });
+
+  it("sets the document's verification code", () => {
+    const verification = { id: "KY-2026-0001", position: "left-edge", size: 48, caption: false } as const;
+    expect(document({ title: "Lease", verification }).properties).toEqual({ title: "Lease", verification });
+    expect(document({ verification: undefined }).properties).toEqual({});
   });
 
   it("makes page numbers fixed by default with the default template", () => {

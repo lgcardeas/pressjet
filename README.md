@@ -116,6 +116,10 @@ curl -s http://localhost:8080/v1/generate \
 
 Call `await pressjet.html(populatedHtml)`: the HTML and its print CSS compile into the native format and render with the same engine, so leases and invoices print page for page as Chrome prints them ([lease benchmark](bench/leases/README.md)), with `@page` margin boxes, running headers, tables with repeated headers, `@font-face` and PDF/A-2b or PDF/UA-1 output. A WeasyPrint reference service can be added with `engine: "reference"`. [What the compiler reads](docs/html.md) · [Deployment](docs/self-hosting.md#print-existing-html)
 
+### Show where a document came from
+
+Add `"verification": { "id": "KY-2026-0001", "url": "https://verify.example.com/check" }` to a document and every page carries a QR, PDF417 or Data Matrix code in its margin with the document id, a digest of the source, the page number and an Ed25519 signature. `/v1/verify` reads a scanned code back and says whether it matches the source. Barcodes are also a node of their own. [Barcodes and verification codes](docs/verification.md)
+
 ## SDKs
 
 | Language | Beta installation | Source |

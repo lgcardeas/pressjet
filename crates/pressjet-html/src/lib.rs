@@ -25,7 +25,7 @@ use crate::css::{Declared, Length};
 pub use crate::diagnostics::{Diagnostic, Diagnostics, Severity};
 
 /// The keys an HTML request may carry.
-pub const REQUEST_KEYS: [&str; 12] = [
+pub const REQUEST_KEYS: [&str; 13] = [
     "version",
     "html",
     "stylesheets",
@@ -38,6 +38,7 @@ pub const REQUEST_KEYS: [&str; 12] = [
     "created",
     "lang",
     "engine",
+    "verification",
 ];
 
 /// A compiled document: the native request body, and what the compiler noticed.
@@ -310,6 +311,10 @@ pub fn compile(request: &Map<String, Value>, families: &[String]) -> Result<Comp
 
     if !conformance.is_empty() {
         document.insert("conformance".into(), Value::Array(conformance));
+    }
+
+    if let Some(verification) = request.get("verification") {
+        document.insert("verification".into(), verification.clone());
     }
 
     if let Some(created) = request.get("created") {

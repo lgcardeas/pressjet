@@ -1,7 +1,8 @@
-import { Document, Image, Page, Text, View, type JsxChildren, type PressjetElement } from "pressjet";
+import { Barcode, Document, Image, Page, Text, View, type JsxChildren, type PressjetElement } from "pressjet";
 import { describe, expect, it } from "vitest";
 import { readFixtureJson } from "./fixtures.js";
 import { InvoiceJsx } from "./invoice-jsx.js";
+import { VerifiedJsx } from "./verified-jsx.js";
 
 function Row(props: { label: string; amount: number }): PressjetElement {
   return (
@@ -27,6 +28,16 @@ export function propsAreTypeChecked(): PressjetElement[] {
     <Image src="AQID" level={1} />,
     // @ts-expect-error role is a structure role.
     <View role="banner" />,
+    // @ts-expect-error ean13 is not a barcode format.
+    <Barcode format="ean13" value="4006381333931" />,
+    // @ts-expect-error a barcode needs a value.
+    <Barcode format="qr" />,
+    // @ts-expect-error QR error correction is L, M, Q or H.
+    <Barcode format="qr" value="x" errorCorrection="X" />,
+    // @ts-expect-error a verification code needs an id.
+    <Document verification={{ format: "qr" }} />,
+    // @ts-expect-error code128 cannot be a verification format.
+    <Document verification={{ id: "KY-1", format: "code128" }} />,
     // @ts-expect-error fontWeight takes known names or numbers.
     <Text style={{ fontWeight: "fat" }} />,
     // @ts-expect-error unknown style keys are refused.
@@ -43,6 +54,12 @@ describe("jsx", () => {
     const fixture = readFixtureJson("invoice.document.json");
     expect(InvoiceJsx()).toStrictEqual(fixture);
     expect(JSON.stringify(InvoiceJsx())).toBe(JSON.stringify(fixture));
+  });
+
+  it("builds the verified fixture, with barcodes and a verification code", () => {
+    const fixture = readFixtureJson("verified.document.json");
+    expect(VerifiedJsx()).toStrictEqual(fixture);
+    expect(JSON.stringify(VerifiedJsx())).toBe(JSON.stringify(fixture));
   });
 
   it("supports function components, fragments, arrays and conditional children", () => {
@@ -120,5 +137,10 @@ describe("jsx", () => {
         <View />
       </Text>
     )).toThrow(/<Text> children must be text/);
+    expect(() => (
+      <Text>
+        <Barcode format="qr" value="x" />
+      </Text>
+    )).toThrow(/<Text> children must be text, <Text> or <Image>, found <barcode>/);
   });
 });

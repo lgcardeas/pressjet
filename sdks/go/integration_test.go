@@ -3,11 +3,14 @@ package pressjet_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -34,6 +37,34 @@ func assertPDF(t *testing.T, pdf []byte) {
 	if !bytes.HasPrefix(pdf, []byte("%PDF-")) {
 		t.Fatalf("not a PDF: %q", pdf[:min(len(pdf), 16)])
 	}
+}
+
+// verificationDigest is the digest a verification code carries for doc: the first 16 bytes of
+// the SHA-256 of its JSON without the verification property, keys sorted and no whitespace,
+// base64url without padding.
+func verificationDigest(t *testing.T, doc *pressjet.Node) string {
+	t.Helper()
+	data, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tree map[string]any
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	if err := decoder.Decode(&tree); err != nil {
+		t.Fatal(err)
+	}
+	if properties, ok := tree["properties"].(map[string]any); ok {
+		delete(properties, "verification")
+	}
+	var canonical bytes.Buffer
+	encoder := json.NewEncoder(&canonical)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(tree); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(bytes.TrimSuffix(canonical.Bytes(), []byte("\n")))
+	return base64.RawURLEncoding.EncodeToString(sum[:16])
 }
 
 func TestIntegration(t *testing.T) {
@@ -114,6 +145,47 @@ func TestIntegration(t *testing.T) {
 		if report.OK || !codes[pressjet.DiagnosticIgnoredHTML] ||
 			!codes[pressjet.DiagnosticMissingResource] {
 			t.Fatalf("unexpected report %+v", report)
+		}
+	})
+
+	t.Run("barcodes and verification", func(t *testing.T) {
+		if !slices.Contains(info.Operations, "verify") {
+			t.Fatalf("operations %v lack verify", info.Operations)
+		}
+		doc := verifiedDocument()
+		pdf, err := client.Generate(ctx, doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertPDF(t, pdf)
+		report, err := client.Check(ctx, doc)
+		if err != nil || !report.OK || report.PageCount != 1 {
+			t.Fatalf("report %+v, %v", report, err)
+		}
+		printed, err := client.HTML(ctx, "<p>Lease</p>", &pressjet.HTMLOptions{
+			Verification: &pressjet.Verification{ID: "KY-2026-0001", Position: pressjet.VerificationLeftEdge},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertPDF(t, printed)
+
+		notACode, err := client.Verify(ctx, "hello", nil)
+		if err != nil || notACode.Valid || notACode.Reason == "" {
+			t.Fatalf("verify %+v, %v", notACode, err)
+		}
+		code := "PJV1:KY-2026-0001:" + verificationDigest(t, doc) + ":1/1"
+		result, err := client.Verify(ctx, code, &pressjet.VerifyOptions{Layout: doc})
+		if err != nil || !result.Valid || result.ID != "KY-2026-0001" || result.Page != 1 ||
+			result.TotalPages != 1 || result.Signature != pressjet.SignatureAbsent ||
+			result.DocumentMatches == nil || !*result.DocumentMatches {
+			t.Fatalf("verify %+v, %v", result, err)
+		}
+		edited := verifiedDocument()
+		edited.Properties.Title = "Edited lease"
+		result, err = client.Verify(ctx, code, &pressjet.VerifyOptions{Layout: edited})
+		if err != nil || result.Valid || result.DocumentMatches == nil || *result.DocumentMatches {
+			t.Fatalf("verify an edited source %+v, %v", result, err)
 		}
 	})
 

@@ -21,6 +21,7 @@ SPEC = pathlib.Path(__file__).resolve().parent.parent / "spec"
 FIXTURES = {
     "invoice.document.json": "document.schema.json",
     "lease.document.json": "document.schema.json",
+    "verified.document.json": "document.schema.json",
     "terms.flow.json": "flow.schema.json",
     "defects.report.json": "check.schema.json",
 }

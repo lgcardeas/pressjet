@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { document, image, page as nativePage, text, view, type PressjetNode } from "pressjet";
+import { barcode, document, image, page as nativePage, text, view, type PressjetNode } from "pressjet";
 import { renderLocal } from "pressjet/local";
 import { expandTemplate } from "pressjet/template";
 import { describe, expect, it } from "vitest";
@@ -49,6 +49,8 @@ describe("document templates", () => {
     }
     const lease = readFixtureJson("lease.document.json");
     expect(expandTemplate({ v: 1, root: compact(lease) })).toStrictEqual(lease);
+    const verified = readFixtureJson("verified.document.json");
+    expect(expandTemplate({ v: 1, root: compact(verified) })).toStrictEqual(verified);
   });
 
   it("accepts every native property of every node kind", () => {
@@ -62,9 +64,21 @@ describe("document templates", () => {
       conformance: ["pdf-a-2b", "pdf-ua-1"],
       id: "terms.title",
       level: 2,
+      verification: {
+        id: "KY-2026-0001",
+        url: "https://verify.example/check",
+        format: "pdf417",
+        position: "left-edge",
+        size: 48,
+        inset: 12,
+        caption: false,
+      },
+      value: "KY-2026-0001",
+      errorCorrection: 3,
+      columns: 6,
     };
     const nodes = Object.fromEntries(
-      ["document", "page", "view", "text", "image"].map((kind) => {
+      ["document", "page", "view", "text", "image", "barcode"].map((kind) => {
         const rules: Record<string, { type?: string; enum?: unknown[] }> =
           schema.$defs[kind].properties.properties.properties;
         const properties = Object.fromEntries(
@@ -81,7 +95,14 @@ describe("document templates", () => {
       root: [
         "document",
         nodes.document,
-        ["page", nodes.page, ["view", nodes.view], ["text", nodes.text, "x"], ["image", nodes.image]],
+        [
+          "page",
+          nodes.page,
+          ["view", nodes.view],
+          ["text", nodes.text, "x"],
+          ["image", nodes.image],
+          ["barcode", nodes.barcode],
+        ],
       ],
     };
     const expanded = expandTemplate(t);
@@ -91,7 +112,60 @@ describe("document templates", () => {
       nodes.view,
       nodes.text,
       nodes.image,
+      nodes.barcode,
     ]);
+  });
+
+  it("binds barcode values from the current row and checks barcode and verification shapes", () => {
+    const t = repeated(["barcode", { format: "code128", value: field("code"), style: { width: 180 } }]);
+    expect(expandTemplate(t, { rows: [{ code: "KY-1" }, { code: 42 }] })).toStrictEqual(
+      document(
+        {},
+        nativePage(
+          {},
+          barcode({ format: "code128", value: "KY-1", style: { width: 180 } }),
+          barcode({ format: "code128", value: "42", style: { width: 180 } }),
+        ),
+      ),
+    );
+    for (const code of [null, true, {}, [], Infinity, "", "x".repeat(4001)]) {
+      expect(() => expandTemplate(t, { rows: [{ code }] })).toThrow("/1/value");
+    }
+    for (const properties of [
+      { value: "x" },
+      { format: "qr" },
+      { format: "qr", value: "" },
+      { format: "qr", value: "x", errorCorrection: 9 },
+      { format: "qr", value: "x", errorCorrection: 1.5 },
+      { format: "pdf417", value: "x", columns: 0 },
+      { format: "pdf417", value: "x", columns: "6" },
+      { format: "qr", value: ["field", "code", "extra"] },
+    ]) {
+      expect(() => expandTemplate(page(["barcode", properties]), { code: "x" })).toThrow(/Pressjet template/);
+    }
+    expect(() => expandTemplate(page(["barcode", { format: "qr", value: "x" }, ["text"]]))).toThrow(
+      "unexpected text node",
+    );
+    expect(() =>
+      expandTemplate(page(["barcode", { format: "qr", value: "x" }, ["each", "rows", ["text"]]]), {
+        rows: [],
+      }),
+    ).toThrow("each belongs inside a container or text");
+    expect(() => expandTemplate(page(["text", ["barcode", { format: "qr", value: "x" }]]))).toThrow(
+      "unexpected barcode node",
+    );
+    for (const verification of [
+      "KY-1",
+      { id: 1 },
+      { id: "KY-1", size: "72" },
+      { id: "KY-1", size: Infinity },
+      { id: "KY-1", caption: "yes" },
+      { id: "KY-1", colour: "red" },
+    ]) {
+      expect(() => expandTemplate({ v: 1, root: ["document", { verification }, ["page"]] })).toThrow(
+        "verification",
+      );
+    }
   });
 
   it("checks the shape of page sizes, heading levels and conformance", () => {

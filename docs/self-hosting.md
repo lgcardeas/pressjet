@@ -111,6 +111,7 @@ nothing untrusted can reach; the server warns at start.
 | `PRESSJET_SIGNING_P12_PASSPHRASE` | | Its passphrase. |
 | `PRESSJET_SIGNING_LOCATION` | | Location shown by PDF readers. |
 | `PRESSJET_SIGNING_CONTACT` | | Contact shown by PDF readers. |
+| `PRESSJET_VERIFICATION_KEY` | | Seed of the Ed25519 key that signs [verification codes](verification.md), base64 (`pressjet keys verification` makes one). The server, its workers and the CLI sign with it; `/v1/info` lists the public half. |
 
 A value out of range stops the start with a message naming the variable.
 
@@ -174,6 +175,21 @@ export PRESSJET_SIGNING_P12_BASE64="$(base64 < signer.p12 | tr -d '\n')"
 
 A certificate that cannot be read stops the start. Without one, `/v1/sign` answers
 `501 signing_not_configured` and `/v1/info` leaves `sign` out of its operations.
+
+## Verification codes
+
+Documents with the `verification` property carry a code on every page; see
+[Barcodes and verification codes](verification.md). To sign those codes, make a key once and
+keep its seed with the server's other secrets:
+
+```bash
+pressjet keys verification
+export PRESSJET_VERIFICATION_KEY='<the seed it printed>'
+```
+
+A seed that cannot be read stops the start. Without one, codes carry no signature. Publish the
+public key where verifiers can find it; `/v1/info` also answers it as `verificationKey`.
+`/v1/verify` and `pressjet verify` read scanned codes back.
 
 ## Without Docker
 

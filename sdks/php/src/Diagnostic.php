@@ -29,6 +29,7 @@ final class Diagnostic
      * @param float|null $dpi `low_resolution_image`: pixels per inch as drawn.
      * @param float|null $lineHeight `cramped_lines`: the distance between lines, in points.
      * @param float|null $fontSize `cramped_lines`: the size of the text, in points.
+     * @param float|null $module `barcode_too_small`: the module width as drawn, in millimetres.
      */
     public function __construct(
         public readonly string $code,
@@ -46,6 +47,7 @@ final class Diagnostic
         public readonly ?float $dpi = null,
         public readonly ?float $lineHeight = null,
         public readonly ?float $fontSize = null,
+        public readonly ?float $module = null,
     ) {
     }
 

@@ -40,16 +40,17 @@ A complete example is in [`examples/invoice.php`](examples/invoice.php).
 ## Builders
 
 ```php
-use function Pressjet\{document, page, view, text, image, pageNumber};
+use function Pressjet\{document, page, view, text, image, barcode, pageNumber};
 ```
 
 | Builder | Properties | Children |
 | --- | --- | --- |
-| `document(array $properties, ...$pages)` | `title`, `author`, `lang`, `created`, `conformance` | pages |
-| `page(array $properties, ...$children)` | `size`, `style` | views, text, images |
-| `view(array $properties, ...$children)` | `style`, `fixed`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `role`, `level`, `alt`, `id` | views, text, images |
+| `document(array $properties, ...$pages)` | `title`, `author`, `lang`, `created`, `conformance`, `verification` | pages |
+| `page(array $properties, ...$children)` | `size`, `style` | views, text, images, barcodes |
+| `view(array $properties, ...$children)` | `style`, `fixed`, `wrap`, `break`, `keepTogether`, `keepWithNext`, `role`, `level`, `alt`, `id` | views, text, images, barcodes |
 | `text(array $properties, ...$children)` | `style`, `fixed`, `wrap`, `break`, `pageNumberText`, `keepWithNext`, `keepTogether`, `role`, `level`, `alt`, `id` | strings, numbers, text, images |
 | `image(src: ..., bytes: ..., style: ..., fixed: ..., wrap: ..., break: ..., keepWithNext: ..., role: ..., alt: ..., id: ...)` | named arguments | none |
+| `barcode(string $format, string $value, errorCorrection: ..., columns: ..., style: ..., fixed: ..., wrap: ..., break: ..., keepWithNext: ..., role: ..., alt: ..., id: ...)` | named arguments | none |
 | `pageNumber(string $template = '{pageNumber} / {totalPages}', style: ..., fixed: true)` | named arguments | none |
 
 - `fixed` repeats a node on every page its parent spans (headers, footers), `wrap: false` keeps it
@@ -139,6 +140,38 @@ use Pressjet\Base64;
 $pressjet->merge([$pdfBytes, new Base64($pdfAsBase64)]);
 ```
 
+### Barcodes and verification codes
+
+`barcode()` draws a QR, PDF417, Data Matrix or Code 128 symbol as vectors, anywhere an image goes.
+Without a width or height it takes one point per module; `color` in its style sets the dark
+modules, and `{pageNumber}` and `{totalPages}` in its value are filled in on each page.
+`errorCorrection` is `'L'`, `'M'`, `'Q'` or `'H'` for QR and 0 to 8 for PDF417, which also takes
+`columns` (1 to 30). A module narrower than 0.25 mm is reported as `barcode_too_small` (with
+`$diagnostic->module` in millimetres), and one with something drawn over it as `barcode_covered`.
+
+```php
+barcode('qr', 'https://example.com/lease/KY-2026-0001', errorCorrection: 'Q', style: ['width' => 72]);
+barcode('code128', 'KY-2026-0001', style: ['width' => 180, 'height' => 40]);
+```
+
+The document property `verification` prints a code in the margin of every page with the document's
+id, a digest of its source, the page number and total, and, when the server holds a verification
+key, a signature. `id` is required; `url` (https) makes it a link a phone camera opens; `format` is
+`qr` (the default), `pdf417` or `datamatrix`; `position` is `bottom-right` (the default),
+`bottom-left`, `bottom-center`, `top-right`, `top-left`, `left-edge` or `right-edge`; `size` (18 to
+144 points, 72 by default), `inset` (points from the page edge) and `caption` (true by default: the
+id and page beside the code) complete it. `html()` takes the same `verification` setting.
+
+```php
+document(
+    ['title' => 'Lease', 'verification' => ['id' => 'KY-2026-0001', 'url' => 'https://verify.example.com/check']],
+    page([], text([], 'The tenant pays on the first day of each month.')),
+);
+```
+
+`verify()` reads back the text a scanner returns (see [Client](#client)). Codes and their format
+are described in [`docs/verification.md`](../../docs/verification.md).
+
 ## Client
 
 ```php
@@ -160,13 +193,19 @@ foreach ($report->anchors as $anchor) {                      // Pressjet\Anchor,
 }
 $report = $pressjet->checkHtml($html, ['stylesheets' => [$css]]); // the same report for HTML
 
+$answer = $pressjet->verify($scannedText);                    // Pressjet\Verification
+$answer->valid;                                              // false when the code does not hold
+$answer->id; $answer->page; $answer->totalPages;             // what the code says
+$answer->signature;                                          // 'valid', 'invalid', 'unchecked' or 'absent'
+$answer = $pressjet->verify($scannedText, publicKey: $key, layout: $lease); // adds documentMatches
+
 $pdf = $pressjet->draw($flow, appendPdfs: [$otherPdf]);       // Pressjet\Flow or an array
 $pdf = $pressjet->merge([$first, $second]);
 $raster = $pressjet->rasterize($pdf, ['maximumPages' => 1]); // Pressjet\Raster
 $raster = $pressjet->rasterize($png, ['mimeType' => 'image/png']);
 $signed = $pressjet->sign($pdf, name: 'Ada Lovelace', reason: 'Approved', signingTime: new DateTimeImmutable());
 
-$pressjet->info();    // ['name' => 'pressjet', 'version' => ..., 'operations' => [...], 'limits' => [...]]
+$pressjet->info();    // ['name' => 'pressjet', 'version' => ..., 'operations' => [...], 'verificationKey' => ..., 'limits' => [...]]
 $pressjet->health();  // ['status' => 'ok', 'version' => ...]
 ```
 
@@ -175,10 +214,19 @@ Raster options are `scale`, `maximumPages`, `maximumInputPixels`, `mimeType` and
 as RFC 3339 in UTC. Servers without a signing certificate refuse `sign()` with
 `signing_not_configured`.
 
+`verify()` takes the decoded text of a code printed by the document property `verification`.
+`publicKey` (base64url, as `info()` lists it in `verificationKey`) checks the signature, by
+default with the server's own key; `signature` is `unchecked` when the code is signed and no key
+is known, and `absent` when the server that printed it had none. `layout`, the source document
+the issuer kept (a `Document`, or JSON decoded to objects), adds `documentMatches`. Text that is
+not a verification code answers with `valid` false and a `reason`, not an exception. A
+publishable key may call `verify()`.
+
 A layout report's `anchors` list, for every node with an `id`, the page it first appears on and
 its box there (`x`, `y`, `width`, `height` in points from the page's top left corner).
 `Pressjet\DiagnosticCode` lists every diagnostic code, including `font_substituted`,
-`invalid_request`, `ignored_css`, `ignored_html` and `missing_resource`.
+`invalid_request`, `ignored_css`, `ignored_html`, `missing_resource`, `barcode_too_small` and
+`barcode_covered`.
 
 ### Fonts
 
@@ -347,6 +395,7 @@ Apache-2.0. See [LICENSE](LICENSE).
 | `fontFamily` | The default family when the CSS names none. |
 | `fonts` | Font files, as in [Fonts](#fonts). |
 | `engine` | `native` (the default) or `reference`, the optional reference service. |
+| `verification` | A verification code on every page, as the document property of that name; the native engine only. |
 
 `$client->checkHtml($html, $settings)` takes the same settings except `engine` and returns the
 layout report: what the HTML and CSS compiler leaves out or cannot find (`ignored_css`,

@@ -763,3 +763,62 @@ fn html_translation_shares_the_deadline_and_recovers_from_a_lost_worker() {
     worker.join().unwrap();
     std::fs::remove_file(path).unwrap();
 }
+
+#[test]
+fn signs_verification_codes_and_reads_them_back() {
+    let output = Command::new(BINARY).args(["keys", "verification"]).output().expect("keys runs");
+    let text = String::from_utf8(output.stdout).expect("text");
+    let lines: Vec<&str> =
+        text.lines().filter(|line| line.starts_with("  ")).map(str::trim).collect();
+    let [seed, public] = lines.as_slice() else { panic!("a seed and a public key: {text}") };
+    let server = Server::start(&[("PRESSJET_VERIFICATION_KEY", seed)]);
+
+    assert_eq!(server.request("GET", "/v1/info", None, &[]).json()["verificationKey"], *public);
+
+    // Stamped documents render in the workers, which hold the same key.
+    let mut stamped = layout("Lease");
+
+    stamped["properties"]["verification"] = json!({ "id": "KY-2026-0001" });
+
+    let pdf = server.post("/v1/generate", &json!({ "version": 1, "layout": stamped }));
+
+    assert_eq!(pdf.status, 200);
+    assert!(pdf.body.starts_with(b"%PDF-"));
+
+    let refused = server.post(
+        "/v1/generate",
+        &json!({ "version": 1, "layout": { "type": "document", "properties": { "verification": { "id": "" } }, "children": [] } }),
+    );
+
+    assert_eq!(refused.json()["code"], "invalid_document");
+
+    // A code names its document by digest; the server compares it with the source it is sent.
+    let digest = pressjet_engine::digest(&stamped);
+    let code = format!("PJV1:KY-2026-0001:{digest}:2/3");
+    let verify = |code: &str, layout: &Value| {
+        server.post("/v1/verify", &json!({ "version": 1, "code": code, "layout": layout }))
+    };
+    let unsigned = verify(&code, &stamped);
+    let answer = unsigned.json();
+
+    assert_eq!((unsigned.status, unsigned.header("content-type")), (200, "application/json"));
+    assert_eq!(
+        (answer["valid"].clone(), answer["page"].clone(), answer["totalPages"].clone()),
+        (json!(true), json!(2), json!(3))
+    );
+    assert_eq!(
+        (answer["signature"].clone(), answer["documentMatches"].clone()),
+        (json!("absent"), json!(true))
+    );
+    assert_eq!(verify(&code, &layout("Changed")).json()["documentMatches"], false);
+
+    // A forged signature fails against the server's key.
+    let forged = verify(&format!("{code}:{}", "A".repeat(86)), &stamped).json();
+
+    assert_eq!(
+        (forged["valid"].clone(), forged["signature"].clone()),
+        (json!(false), json!("invalid"))
+    );
+    assert_eq!(verify("hello", &stamped).json()["valid"], false);
+    assert_eq!(server.post("/v1/verify", &json!({ "version": 1 })).status, 422);
+}

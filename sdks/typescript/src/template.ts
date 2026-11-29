@@ -11,21 +11,34 @@ const MAX_DEPTH = 32;
 const MAX_STEPS = 500_000;
 const MAX_UNITS = 16 * 1024 * 1024;
 const MAX_TEXT = 100_000;
-const BLOCKS: Kind[] = ["view", "text", "image"];
+const MAX_BARCODE_VALUE = 4000;
+const BLOCKS: Kind[] = ["view", "text", "image", "barcode"];
 const CHILDREN: Record<Kind, readonly Kind[]> = {
   document: ["page"],
   page: BLOCKS,
   view: BLOCKS,
   text: ["text", "image"],
   image: [],
+  barcode: [],
 };
 const BOX_KEYS = ["style", "wrap", "break", "fixed", "keepWithNext", "role", "alt", "id"];
 const PROPERTIES: Record<Kind, readonly string[]> = {
-  document: ["title", "author", "lang", "created", "conformance"],
+  document: ["title", "author", "lang", "created", "conformance", "verification"],
   page: ["size", "style"],
   view: [...BOX_KEYS, "keepTogether", "level"],
   text: [...BOX_KEYS, "keepTogether", "level", "pageNumberText"],
   image: [...BOX_KEYS, "src"],
+  barcode: [...BOX_KEYS, "format", "value", "errorCorrection", "columns"],
+};
+// The keys of the document's `verification` object and the JSON type of each.
+const VERIFICATION_KEYS: Readonly<Record<string, "string" | "number" | "boolean">> = {
+  id: "string",
+  url: "string",
+  format: "string",
+  position: "string",
+  size: "number",
+  inset: "number",
+  caption: "boolean",
 };
 const BOOLEAN_KEYS: ReadonlySet<string> = new Set(["fixed", "wrap", "break", "keepTogether", "keepWithNext"]);
 // The page size pattern of `spec/document.schema.json`.
@@ -174,10 +187,12 @@ function readProperties(
   props: RecordValue;
   units: number;
   imageField: string | undefined;
+  valueField: string | undefined;
 } {
   const props: RecordValue = {};
   let units = 0;
   let imageField: string | undefined;
+  let valueField: string | undefined;
   for (const key of Object.keys(input)) {
     if (!PROPERTIES[kind].includes(key)) fail(path, `unknown ${kind} property ${key.slice(0, 80)}`);
     const value = own(input, key, path);
@@ -218,6 +233,42 @@ function readProperties(
         units += standard.length;
       }
       props[key] = standards;
+    } else if (key === "verification") {
+      if (!record(value)) fail(path, "verification must be an object");
+      const verification: RecordValue = {};
+      for (const name of Object.keys(value)) {
+        const type = Object.hasOwn(VERIFICATION_KEYS, name) ? VERIFICATION_KEYS[name] : undefined;
+        if (type === undefined) fail(path, `unknown verification property ${name.slice(0, 80)}`);
+        const scalar = own(value, name, path);
+        if (
+          typeof scalar !== type ||
+          (typeof scalar === "number" && !Number.isFinite(scalar)) ||
+          (typeof scalar === "string" && scalar.length > 200)
+        ) {
+          fail(path, `verification ${name} must be a ${type}`);
+        }
+        verification[name] = scalar;
+        units += name.length + String(scalar).length;
+      }
+      props[key] = verification;
+    } else if (key === "errorCorrection" && typeof value === "number") {
+      if (!Number.isInteger(value) || value < 0 || value > 8) {
+        fail(path, "errorCorrection must be L, M, Q, H or an integer from 0 to 8");
+      }
+      units += 1;
+      props[key] = value;
+    } else if (key === "columns") {
+      if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 30) {
+        fail(path, "columns must be an integer from 1 to 30");
+      }
+      units += 2;
+      props[key] = value;
+    } else if (key === "value" && Array.isArray(value)) {
+      const at = `${path}/1/value`;
+      if (value.length !== 2 || own(value, 0, at) !== "field") fail(at, 'expected ["field","key"]');
+      valueField = fieldName(own(value, 1, at), at);
+      source.take(at, valueField.length);
+      props.value = "";
     } else if (key === "src" && Array.isArray(value)) {
       const at = `${path}/1/src`;
       if (value.length !== 2 || own(value, 0, at) !== "field") fail(at, 'expected ["field","key"]');
@@ -229,13 +280,23 @@ function readProperties(
         fail(path, `${key} must be a bounded string`);
       if (key === "size" && (value.length > 64 || !PAGE_SIZE.test(value))) fail(path, "unknown page size");
       if (key === "src" && !embeddedImage(value)) fail(path, "image src must be embedded base64");
+      if (key === "value") barcodeValue(value, path);
       units += value.length;
       props[key] = value;
     }
     units += key.length;
   }
   if (kind === "image" && !Object.hasOwn(props, "src")) fail(path, "image needs a src");
-  return { props, units, imageField };
+  if (kind === "barcode" && !(Object.hasOwn(props, "format") && Object.hasOwn(props, "value"))) {
+    fail(path, "barcode needs a format and a value");
+  }
+  return { props, units, imageField, valueField };
+}
+
+function barcodeValue(value: string, path: string): void {
+  if (value.length === 0 || value.length > MAX_BARCODE_VALUE) {
+    fail(path, "a barcode value is 1 to 4000 UTF-16 units");
+  }
 }
 
 function textValue(value: string, output: Child[], budget: Budget, path: string): void {
@@ -273,7 +334,9 @@ function compile(
         textValue(String(scalar), output, budget, path);
       };
     }
-    if (!parent || parent === "image") fail(path, "each belongs inside a container or text");
+    if (!parent || parent === "image" || parent === "barcode") {
+      fail(path, "each belongs inside a container or text");
+    }
     const item = compile(own(value, 2, path), parent, `${path}/2`, depth + 1, source);
     return (row, output, budget) => {
       budget.take(path);
@@ -292,7 +355,7 @@ function compile(
   if (parent ? !CHILDREN[parent].includes(kind) : kind !== "document") fail(path, `unexpected ${kind} node`);
   const first = value.length > 1 ? own(value, 1, path) : undefined;
   const hasProps = record(first);
-  const { props, units, imageField } = readProperties(kind, hasProps ? first : {}, path, source);
+  const { props, units, imageField, valueField } = readProperties(kind, hasProps ? first : {}, path, source);
   source.charge(units, path);
   const children: Emit[] = [];
   for (let i = hasProps ? 2 : 1; i < value.length; i++) {
@@ -308,6 +371,17 @@ function compile(
       budget.take(at, image.length);
       if (!embeddedImage(image)) fail(at, "image field must contain embedded PNG or JPEG base64");
       properties.src = image;
+    }
+    if (valueField !== undefined) {
+      const at = `${path}/1/value`;
+      const scalar = own(row, valueField, at);
+      if (typeof scalar !== "string" && !(typeof scalar === "number" && Number.isFinite(scalar))) {
+        fail(at, `field ${JSON.stringify(valueField)} must be a string or finite number`);
+      }
+      const value = String(scalar);
+      budget.take(at, value.length);
+      barcodeValue(value, at);
+      properties.value = value;
     }
     if (record(props.style)) properties.style = { ...props.style };
     const node: ExpandedNode = { type: kind, properties, children: [] };

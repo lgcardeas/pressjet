@@ -228,6 +228,7 @@ impl App {
             "protocolVersion": PROTOCOL_VERSION,
             "operations": self.operations(),
             "fonts": font_families(),
+            "verificationKey": pressjet_engine::verification_public_key(),
             "pageSizes": PAGE_SIZES,
             "limits": {
                 "maxPages": config.limits.maximum_pages,

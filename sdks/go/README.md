@@ -49,15 +49,16 @@ Every method takes a `context.Context` first.
 | `Preview(ctx, doc, *RasterOptions, ...CallOption)` | `*PreviewResult{PDF, TotalPages, Pages}` with decoded PNG bytes per page |
 | `Check(ctx, doc, ...CallOption)` | `*CheckResult{OK, PageCount, Pages, Diagnostics, Anchors, Dropped}`, the layout report; `doc` may be a `*Node` or any JSON value such as a `json.RawMessage` |
 | `CheckHTML(ctx, html, *HTMLOptions)` | `*CheckResult` for HTML, as `HTML` would print it with the native engine; the HTML compiler's findings come first |
+| `Verify(ctx, code, *VerifyOptions{PublicKey, Layout})` | `*VerifyResult{Valid, Reason, ID, Digest, Page, TotalPages, Signature, DocumentMatches}` for the decoded text of a scanned verification code |
 | `Draw(ctx, flow, appendPDFs...)` | PDF bytes |
 | `Merge(ctx, pdfs...)` | PDF bytes |
 | `Rasterize(ctx, data, *RasterOptions)` | `*RasterResult{TotalPages, Pages}` |
 | `Sign(ctx, pdf, SignatureDetails{Name, Reason, SigningTime})` | signed PDF bytes |
-| `Info(ctx)` | `*ServerInfo` (operations, fonts, page sizes, limits) |
+| `Info(ctx)` | `*ServerInfo` (operations, fonts, verification key, page sizes, limits) |
 | `Health(ctx)` | `*HealthStatus{Status, Version}` |
 
-Byte inputs are base64-encoded for you. `RasterOptions` and `HTMLOptions` may be `nil` to use the
-server defaults. `SigningTime` is sent as RFC 3339 in UTC; a zero time means now.
+Byte inputs are base64-encoded for you. `RasterOptions`, `HTMLOptions` and `VerifyOptions` may be
+`nil` to use the server defaults. `SigningTime` is sent as RFC 3339 in UTC; a zero time means now.
 
 `pressjet.WithFonts(fonts...)` sends TrueType or OpenType faces with `Generate`, `Preview` or
 `Check` (at most 32 per request), so `FontFamily` can name them:
@@ -69,8 +70,30 @@ pdf, err := client.Generate(ctx, doc, pressjet.WithFonts(brand))
 
 `Family`, `Weight` and `Style` default to what the file says. `CheckResult.Anchors` lists where
 each node with an `ID` was placed: `{ID, Page, X, Y, Width, Height}` in points from the page's top
-left corner. Diagnostic codes are constants such as `pressjet.DiagnosticMissingGlyph` and
-`pressjet.DiagnosticFontSubstituted`; `Diagnostic.Code` stays a plain string.
+left corner. Diagnostic codes are constants such as `pressjet.DiagnosticMissingGlyph`,
+`pressjet.DiagnosticFontSubstituted` and `pressjet.DiagnosticBarcodeTooSmall` (with
+`Diagnostic.Module`, the module width in millimetres); `Diagnostic.Code` stays a plain string.
+
+### Verification codes
+
+`DocumentProps.Verification` prints a code in the margin of every page: the document id, a digest
+of the source, the page number and total, and an Ed25519 signature when the server holds a
+verification key. `Verify` reads a scanned code back:
+
+```go
+doc := pressjet.Document(pressjet.DocumentProps{Title: "Lease", Verification: &pressjet.Verification{
+	ID: "KY-2026-0001", URL: "https://verify.example/check", Position: pressjet.VerificationBottomRight,
+}}, pages...)
+
+result, err := client.Verify(ctx, scannedText, &pressjet.VerifyOptions{Layout: doc})
+// result.Valid, result.Signature (pressjet.SignatureValid, ...), *result.DocumentMatches
+```
+
+`Verification` also takes `Format` (`pressjet.BarcodeQR`, the default, `BarcodePDF417` or
+`BarcodeDataMatrix`), `Size` (18 to 144 points), `Inset` (`pressjet.Float`) and `Caption`
+(`*bool`, true by default). `VerifyOptions.PublicKey` checks the signature with another server's
+key, as its `ServerInfo.VerificationKey` lists it; empty means the called server's own key.
+`Layout`, when set, is compared with the code's digest. A publishable key may call `Verify`.
 
 ## Builders
 
@@ -82,6 +105,9 @@ Text(TextProps{Style, Fixed, Wrap, Break, KeepTogether, KeepWithNext, Role, Leve
                                                   strings, numbers, text and image nodes
 Image(ImageProps{Src, Style, Fixed, Wrap, Break, KeepWithNext, Role, Alt, ID})
                                                   Src: []byte, base64 string or data: URL
+Barcode(BarcodeProps{Format, Value, ErrorCorrection, Columns, Style, Fixed, Wrap, Break,
+                     KeepWithNext, Role, Alt, ID})
+                                                  QR, PDF417, Data Matrix or Code 128, as vectors
 PageNumber(template, PageNumberProps{Style, Fixed})  "" means "{pageNumber} / {totalPages}"; fixed by default
 ```
 
@@ -98,6 +124,12 @@ PageNumber(template, PageNumberProps{Style, Fixed})  "" means "{pageNumber} / {t
 - `DocumentProps.Lang` is a language tag such as `es-MX`; PDF/UA-1 needs it. `Created` is an
   ISO 8601 date-time; PDF/A-2b needs it. `Conformance` lists the standards the PDF is written to:
   `pressjet.Conformance{pressjet.StandardPDFA2B, pressjet.StandardPDFUA1}`.
+- `Barcode` is a block, so it stands wherever a view may but not inside text. `Format` is
+  `pressjet.BarcodeQR`, `BarcodePDF417`, `BarcodeDataMatrix` or `BarcodeCode128`; `Value` may hold
+  `{pageNumber}` and `{totalPages}`. `ErrorCorrection` is a QR level (`pressjet.ErrorCorrectionM`,
+  ...) or a PDF417 level from `pressjet.PDF417Level(0)` to `PDF417Level(8)`; `Columns` (1 to 30)
+  is for PDF417. Style `Color` sets the dark modules; without a width or height the code takes one
+  point per module.
 - `PageProps.Size` is a `PageSize` string: `pressjet.A4`, `pressjet.Letter`, `pressjet.Legal`,
   `pressjet.A5`, optionally followed by `landscape` or `portrait` (`"A4 landscape"`), or a width
   and height with units (`"210mm 297mm"`).
@@ -197,8 +229,8 @@ Apache-2.0. See [LICENSE](LICENSE).
 
 `client.HTML(ctx, "<p>Invoice 42</p>", nil)` returns PDF bytes. `HTMLOptions` carries print
 `Stylesheets`, `Images` (raw PNG or JPEG bytes; no URL is fetched), `OmitImages`, `FontFamily`,
-`Fonts`, `Lang`, `Created`, `Conformance`, `Profile` (`pressjet.ProfileStandard`,
-`ProfilePDFUA1` or `ProfilePDFA2B`) and `Engine`: `pressjet.EngineNative` (the default) renders
+`Fonts`, `Lang`, `Created`, `Conformance`, `Verification` (native engine only), `Profile`
+(`pressjet.ProfileStandard`, `ProfilePDFUA1` or `ProfilePDFA2B`) and `Engine`: `pressjet.EngineNative` (the default) renders
 with the same engine as `Generate`, and `pressjet.EngineReference` uses the server's optional
 reference service, refused with `CodeHtmlNotConfigured` without one.
 

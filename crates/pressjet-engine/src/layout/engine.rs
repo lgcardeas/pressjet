@@ -167,7 +167,10 @@ fn width_is_settled(child: &Node, parent: &Node) -> bool {
 
     is_set(child.style.width)
         || stretched
-        || (block && child.style.width.is_none() && !auto_margins && child.kind != Kind::Image)
+        || (block
+            && child.style.width.is_none()
+            && !auto_margins
+            && !matches!(child.kind, Kind::Image | Kind::Barcode))
 }
 
 /// Whether an out-of-flow child sits where it does whatever the column's height. A repeated
@@ -316,7 +319,7 @@ impl<'a> Pass<'a> {
 
         self.order.push(NodeId::new(0));
 
-        let id = if matches!(node.kind, Kind::Text | Kind::Image) {
+        let id = if matches!(node.kind, Kind::Text | Kind::Image | Kind::Barcode) {
             self.leaves.push(node);
             self.tree.new_leaf_with_context(style, self.leaves.len() - 1)
         } else {
@@ -378,8 +381,26 @@ fn measure_image(
     page_height: Option<f32>,
     page_padding: f32,
 ) -> Size<f32> {
-    let Some(picture) = node.picture.as_ref() else { return Size::ZERO };
-    let ratio = picture.width / picture.height;
+    // A barcode's natural size is one point per module, quiet zone included.
+    let (natural_width, natural_height) = match (&node.picture, &node.barcode) {
+        (Some(picture), _) => (picture.width, picture.height),
+        (None, Some(barcode)) => {
+            let symbol = &barcode.symbol;
+            let width = (symbol.columns + 2 * symbol.quiet) as f32;
+
+            match symbol.ratio() {
+                Some(ratio) => (width, width / ratio),
+                // A linear code's height is free: a fifth of its width, 18 points at least.
+                None => {
+                    let width = known.width.unwrap_or(width);
+
+                    return Size { width, height: known.height.unwrap_or((width * 0.2).max(18.0)) };
+                }
+            }
+        }
+        _ => return Size::ZERO,
+    };
+    let ratio = natural_width / natural_height;
 
     let page_area = page_height.map_or(f32::INFINITY, |height| {
         let margin = |side: usize| match node.style.margin[side] {
@@ -415,7 +436,7 @@ fn measure_image(
             (Some(width), Some(height)) => Size { width: (height * ratio).min(width), height },
             (Some(width), None) => Size { width, height: (width / ratio).min(page_area) },
             (None, Some(height)) => Size { width: height * ratio, height },
-            (None, None) => Size { width: picture.width, height: picture.height },
+            (None, None) => Size { width: natural_width, height: natural_height },
         },
     }
 }
@@ -567,7 +588,7 @@ fn run_pass(
                         let node = leaves[leaf];
 
                         match node.kind {
-                            Kind::Image => measure_image(
+                            Kind::Image | Kind::Barcode => measure_image(
                                 node,
                                 known,
                                 available,

@@ -17,6 +17,7 @@ import type {
   RasterResult,
   ServerInfo,
   ServerLimits,
+  VerificationResult,
 } from "./types.js";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -125,7 +126,16 @@ function readDiagnostic(value: unknown, requestId: string): Diagnostic {
   if (page !== undefined) diagnostic.page = page;
   if (characters !== undefined) diagnostic.characters = characters;
   if (overflow !== undefined) diagnostic.overflow = overflow;
-  for (const key of ["count", "lines", "width", "filled", "dpi", "lineHeight", "fontSize"] as const) {
+  for (const key of [
+    "count",
+    "lines",
+    "width",
+    "filled",
+    "dpi",
+    "lineHeight",
+    "fontSize",
+    "module",
+  ] as const) {
     const number = optionalNumber(value[key]);
     if (number !== undefined) diagnostic[key] = number;
   }
@@ -215,9 +225,45 @@ export function readInfo(value: unknown, requestId: string): ServerInfo {
   if (protocolVersion !== undefined) info.protocolVersion = protocolVersion;
   if (operations !== undefined) info.operations = operations;
   if (fonts !== undefined) info.fonts = fonts;
+  if (typeof value.verificationKey === "string" || value.verificationKey === null) {
+    info.verificationKey = value.verificationKey;
+  }
   if (pageSizes !== undefined) info.pageSizes = pageSizes;
   if (limits !== undefined) info.limits = limits;
   return info;
+}
+
+/** Reads a verify answer. */
+export function readVerification(value: unknown, requestId: string): VerificationResult {
+  if (!isRecord(value)) {
+    throw unexpected("a verification is not an object", requestId);
+  }
+  if (typeof value.valid !== "boolean") {
+    throw unexpected(`"valid" is not a boolean`, requestId);
+  }
+  const verification: VerificationResult = { valid: value.valid };
+  for (const key of ["reason", "id", "digest"] as const) {
+    const text = optionalString(value[key]);
+    if (text !== undefined) verification[key] = text;
+  }
+  for (const key of ["page", "totalPages"] as const) {
+    const number = optionalNumber(value[key]);
+    if (number !== undefined) verification[key] = number;
+  }
+  const signature = optionalString(value.signature);
+  if (signature !== undefined) {
+    if (
+      signature !== "valid" &&
+      signature !== "invalid" &&
+      signature !== "unchecked" &&
+      signature !== "absent"
+    ) {
+      throw unexpected(`unknown signature "${signature}"`, requestId);
+    }
+    verification.signature = signature;
+  }
+  if (typeof value.documentMatches === "boolean") verification.documentMatches = value.documentMatches;
+  return verification;
 }
 
 /** Reads the health answer. */

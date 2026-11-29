@@ -1,7 +1,9 @@
-import { ErrorCode, Pressjet, PressjetError, type Flow } from "pressjet";
+import { createHash } from "node:crypto";
+import { ErrorCode, Pressjet, PressjetError, type DocumentNode, type Flow } from "pressjet";
 import { describe, expect, it } from "vitest";
 import { readFixtureJson } from "./fixtures.js";
 import { buildInvoice } from "./invoice.js";
+import { buildVerified } from "./verified.js";
 
 const url = process.env.PRESSJET_TEST_URL;
 const apiKey = process.env.PRESSJET_TEST_API_KEY;
@@ -19,6 +21,24 @@ function isFlow(value: unknown): value is Flow {
     "defaults" in value &&
     "commands" in value
   );
+}
+
+// JSON with object keys sorted and no whitespace, as the engine digests a source.
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+  if (typeof value === "object" && value !== null) {
+    const entries = Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${canonical(item)}`).join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
+// The digest a verification code carries: SHA-256 of the canonical source without its
+// `verification` property, first 16 bytes, base64url.
+function sourceDigest(document: DocumentNode): string {
+  const { verification: _verification, ...properties } = document.properties;
+  const text = canonical({ ...document, properties });
+  return createHash("sha256").update(text).digest().subarray(0, 16).toString("base64url");
 }
 
 describe.skipIf(!url || !apiKey)("integration", () => {
@@ -46,6 +66,40 @@ describe.skipIf(!url || !apiKey)("integration", () => {
     const { dropped, ...report } = await pressjet.check(readFixtureJson("defects.document.json"));
     expect(dropped).toBe(0);
     expect(report).toEqual(readFixtureJson("defects.report.json"));
+  });
+
+  it("renders and checks barcodes and a verification code", async () => {
+    expect(startsWithPdf(await pressjet.generate(buildVerified()))).toBe(true);
+    const report = await pressjet.check(buildVerified());
+    expect(report.ok).toBe(true);
+    expect(report.pageCount).toBe(1);
+  });
+
+  it("verifies an unsigned code against its source document", async () => {
+    const source = buildVerified();
+    const code = `PJV1:KY-2026-0001:${sourceDigest(source)}:1/1`;
+    expect(await pressjet.verify(code, { layout: source })).toEqual({
+      valid: true,
+      id: "KY-2026-0001",
+      digest: sourceDigest(source),
+      page: 1,
+      totalPages: 1,
+      signature: "absent",
+      documentMatches: true,
+    });
+    const changed = { ...source, properties: { ...source.properties, title: "Changed" } };
+    expect(await pressjet.verify(code, { layout: changed })).toMatchObject({
+      valid: false,
+      documentMatches: false,
+    });
+    expect(await pressjet.verify(`PJV1:KY-2026-0001:${sourceDigest(source)}:2/1`)).toMatchObject({
+      valid: false,
+      page: 2,
+      totalPages: 1,
+    });
+    const stranger = await pressjet.verify("hello");
+    expect(stranger.valid).toBe(false);
+    expect(stranger.reason).toEqual(expect.any(String));
   });
 
   it("draws the terms flow, merges and rasterizes", async () => {
@@ -77,6 +131,8 @@ describe.skipIf(!url || !apiKey)("integration", () => {
     const info = await pressjet.info();
     expect(info.name).toBe("pressjet");
     expect(info.operations).toContain("generate");
+    expect(info.operations).toContain("verify");
+    expect(info.verificationKey === null || typeof info.verificationKey === "string").toBe(true);
     const health = await pressjet.health();
     expect(health.status).toBe("ok");
   });

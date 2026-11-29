@@ -18,6 +18,7 @@
 //! assert!(pdf.starts_with(b"%PDF-"));
 //! ```
 
+mod barcode;
 mod dates;
 mod der;
 mod error;
@@ -31,6 +32,7 @@ mod merge;
 mod operation;
 mod raster;
 mod sign;
+mod verification;
 
 pub use error::{Error, ErrorKind};
 pub use job::run;
@@ -44,6 +46,8 @@ pub const PROTOCOL_VERSION: u32 = 1;
 /// The font families every document may name in `fontFamily`: the embedded ones, then those
 /// installed with [`install_fonts`]. A request may add its own with `fonts`.
 pub use fonts::{font_families, install_fonts};
+/// Verification codes: the installed key and reading a scanned code.
+pub use verification::{digest, install_verification_key, verification_public_key, verify};
 
 /// The page sizes a page may name in `size`. Without one a page is `LETTER`.
 pub const PAGE_SIZES: [&str; 4] = ["LETTER", "A4", "LEGAL", "A5"];

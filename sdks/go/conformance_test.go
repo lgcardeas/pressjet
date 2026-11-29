@@ -159,3 +159,55 @@ func TestConformanceLeaseDocument(t *testing.T) {
 	fixture := readFixture(t, "lease.document.json")
 	assertSameJSON(t, decodeNode(t, fixture), fixture)
 }
+
+// verifiedDocument builds spec/fixtures/verified.document.json with the builders.
+func verifiedDocument() *pressjet.Node {
+	return pressjet.Document(pressjet.DocumentProps{
+		Title: "Residential lease KY-2026-0001", Lang: "en-US",
+		Verification: &pressjet.Verification{
+			ID: "KY-2026-0001", URL: "https://verify.example/check", Format: pressjet.BarcodeQR,
+			Position: pressjet.VerificationBottomRight, Size: 60, Caption: new(true),
+		},
+	},
+		pressjet.Page(pressjet.PageProps{Size: pressjet.Letter, Style: &pressjet.Style{
+			Padding: pressjet.Pt(72), FontSize: pressjet.Pt(10),
+		}},
+			pressjet.View(pressjet.ViewProps{Style: &pressjet.Style{
+				FlexDirection: pressjet.FlexDirectionRow, Gap: pressjet.Pt(24),
+				AlignItems: pressjet.AlignFlexEnd, MarginBottom: pressjet.Pt(20),
+			}},
+				pressjet.Barcode(pressjet.BarcodeProps{
+					Format: pressjet.BarcodeQR, Value: "https://verify.example/lease/KY-2026-0001",
+					Style:           &pressjet.Style{Width: pressjet.Pt(90)},
+					ErrorCorrection: pressjet.ErrorCorrectionQ, Alt: "Link to the lease",
+				}),
+				pressjet.Barcode(pressjet.BarcodeProps{
+					Format: pressjet.BarcodePDF417, Columns: 6,
+					Value:           "KY-2026-0001|2210 Fenwyn Trl|{pageNumber}/{totalPages}",
+					ErrorCorrection: pressjet.PDF417Level(3),
+					Style:           &pressjet.Style{Width: pressjet.Pt(200), Height: pressjet.Pt(60)},
+				}),
+				pressjet.Barcode(pressjet.BarcodeProps{
+					Format: pressjet.BarcodeDataMatrix, Value: "KY-2026-0001",
+					Style: &pressjet.Style{Width: pressjet.Pt(60)},
+				}),
+				pressjet.Barcode(pressjet.BarcodeProps{
+					Format: pressjet.BarcodeCode128, Value: "KY-2026-0001",
+					Style: &pressjet.Style{
+						Width: pressjet.Pt(180), Height: pressjet.Pt(40), Color: "#1F2937",
+					},
+				}),
+			),
+			pressjet.Text(pressjet.TextProps{Role: pressjet.RoleParagraph},
+				"The Tenant shall pay the Rent in full on or before the first day of each month."),
+		),
+	)
+}
+
+// TestConformanceVerifiedDocument builds spec/fixtures/verified.document.json, which uses every
+// barcode format and the verification property, and reads it into typed nodes and back.
+func TestConformanceVerifiedDocument(t *testing.T) {
+	fixture := readFixture(t, "verified.document.json")
+	assertSameJSON(t, verifiedDocument(), fixture)
+	assertSameJSON(t, decodeNode(t, fixture), fixture)
+}

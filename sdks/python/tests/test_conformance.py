@@ -1,4 +1,4 @@
-"""Builds spec/fixtures/invoice.document.json with the builders (docs/sdk-design.md)."""
+"""Builds the spec/fixtures documents with the builders (docs/sdk-design.md)."""
 
 import base64
 import json
@@ -6,7 +6,19 @@ from typing import Any
 
 from conftest import SPEC, load_fixture
 
-from pressjet import DiagnosticCode, DocumentNode, document, image, page, page_number, text, view
+from pressjet import (
+    BarcodeProperties,
+    DiagnosticCode,
+    DocumentNode,
+    VerificationSettings,
+    barcode,
+    document,
+    image,
+    page,
+    page_number,
+    text,
+    view,
+)
 
 
 def build_invoice(logo: bytes) -> DocumentNode:
@@ -77,3 +89,72 @@ def test_diagnostic_codes_match_the_check_schema() -> None:
     schema = json.loads((SPEC / "check.schema.json").read_text(encoding="utf-8"))
     codes = schema["$defs"]["diagnostic"]["properties"]["code"]["enum"]
     assert sorted(DiagnosticCode) == sorted(codes)
+
+
+def build_verified_lease() -> DocumentNode:
+    return document(
+        page(
+            view(
+                barcode(
+                    "qr",
+                    "https://verify.example/lease/KY-2026-0001",
+                    error_correction="Q",
+                    style={"width": 90},
+                    alt="Link to the lease",
+                ),
+                barcode(
+                    "pdf417",
+                    "KY-2026-0001|2210 Fenwyn Trl|{pageNumber}/{totalPages}",
+                    error_correction=3,
+                    columns=6,
+                    style={"width": 200, "height": 60},
+                ),
+                barcode("datamatrix", "KY-2026-0001", style={"width": 60}),
+                barcode(
+                    "code128",
+                    "KY-2026-0001",
+                    style={"width": 180, "height": 40, "color": "#1F2937"},
+                ),
+                style={
+                    "flexDirection": "row",
+                    "gap": 24,
+                    "alignItems": "flex-end",
+                    "marginBottom": 20,
+                },
+            ),
+            text(
+                "The Tenant shall pay the Rent in full on or before the first day of each month.",
+                role="paragraph",
+            ),
+            size="LETTER",
+            style={"padding": 72, "fontSize": 10},
+        ),
+        title="Residential lease KY-2026-0001",
+        lang="en-US",
+        verification={
+            "id": "KY-2026-0001",
+            "url": "https://verify.example/check",
+            "format": "qr",
+            "position": "bottom-right",
+            "size": 60,
+            "caption": True,
+        },
+    )
+
+
+def test_verified_lease_matches_the_fixture_as_json() -> None:
+    assert json.loads(json.dumps(build_verified_lease())) == load_fixture("verified.document.json")
+
+
+def test_barcode_and_verification_keys_match_the_document_schema() -> None:
+    schema = json.loads((SPEC / "document.schema.json").read_text(encoding="utf-8"))
+    barcode_schema = schema["$defs"]["barcode"]["properties"]["properties"]
+    verification_schema = schema["$defs"]["document"]["properties"]["properties"]["properties"][
+        "verification"
+    ]
+    for typed, keys in (
+        (BarcodeProperties, barcode_schema),
+        (VerificationSettings, verification_schema),
+    ):
+        assert typed.__required_keys__ == frozenset(keys["required"])
+        assert typed.__required_keys__ | typed.__optional_keys__ == frozenset(keys["properties"])

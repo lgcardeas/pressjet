@@ -6,6 +6,8 @@
  */
 
 import {
+  type BarcodeOptions,
+  barcode,
   type BoxOptions,
   type TextOptions,
   type ViewOptions,
@@ -21,6 +23,7 @@ import {
   view,
 } from "./builders.js";
 import type {
+  BarcodeNode,
   BinaryInput,
   BlockNode,
   DocumentNode,
@@ -69,6 +72,9 @@ export interface ImageProps extends BoxOptions {
   src: BinaryInput;
 }
 
+/** Props of {@link Barcode}. */
+export interface BarcodeProps extends BarcodeOptions {}
+
 /** Props of {@link PageNumber}. */
 export interface PageNumberProps {
   /** The template; `{pageNumber}` and `{totalPages}` are filled in. Defaults to `"{pageNumber} / {totalPages}"`. */
@@ -92,7 +98,8 @@ function describe(child: PressjetNode | string): string {
 
 function isBlock(child: PressjetNode | string): child is BlockNode {
   return (
-    typeof child !== "string" && (child.type === "view" || child.type === "text" || child.type === "image")
+    typeof child !== "string" &&
+    (child.type === "view" || child.type === "text" || child.type === "image" || child.type === "barcode")
   );
 }
 
@@ -114,7 +121,9 @@ function blocksOf(parent: string, children: JsxChildren): BlockNode[] {
     if (isBlock(child)) {
       return child;
     }
-    throw new TypeError(`<${parent}> children must be <View>, <Text> or <Image>, found ${describe(child)}`);
+    throw new TypeError(
+      `<${parent}> children must be <View>, <Text>, <Image> or <Barcode>, found ${describe(child)}`,
+    );
   });
 }
 
@@ -132,12 +141,12 @@ export function Document({ children, ...options }: DocumentProps): DocumentNode 
   return document(options, pagesOf(children));
 }
 
-/** A page template; its children are views, text and images. */
+/** A page template; its children are views, text, images and barcodes. */
 export function Page({ children, ...options }: PageProps): PageNode {
   return page(options, blocksOf("Page", children));
 }
 
-/** A flexbox container; its children are views, text and images. */
+/** A flexbox container; its children are views, text, images and barcodes. */
 export function View({ children, ...options }: ViewProps): ViewNode {
   return view(options, blocksOf("View", children));
 }
@@ -150,6 +159,11 @@ export function Text({ children, ...options }: TextProps): TextNode {
 /** A raster image (PNG or JPEG). */
 export function Image(props: ImageProps): ImageNode {
   return image(props);
+}
+
+/** A barcode drawn as vectors: QR, PDF417, Data Matrix or Code 128. */
+export function Barcode(props: BarcodeProps): BarcodeNode {
+  return barcode(props);
 }
 
 /** The page number, as text that repeats on every page. */

@@ -13,14 +13,15 @@ final class Page extends Node
 
     /**
      * @param array<mixed> $properties
-     * @param iterable<mixed> $children {@see View}, {@see Text} and {@see Image} nodes.
+     * @param iterable<mixed> $children {@see View}, {@see Text}, {@see Image} and
+     *                                  {@see Barcode} nodes.
      */
     public function __construct(array $properties = [], iterable $children = [])
     {
         parent::__construct(
             'page',
             self::properties('page', $properties, self::PROPERTIES),
-            self::children('page', $children, [View::class, Text::class, Image::class], false),
+            self::children('page', $children, [View::class, Text::class, Image::class, Barcode::class], false),
         );
     }
 }

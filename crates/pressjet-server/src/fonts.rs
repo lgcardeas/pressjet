@@ -1,4 +1,4 @@
-//! The deployment's own fonts: every TrueType or OpenType file in `PRESSJET_FONTS_DIR`, installed
+//! The deployment's own fonts and verification key. Fonts: every TrueType or OpenType file in `PRESSJET_FONTS_DIR`, installed
 //! once per process before anything renders. The server reads them at startup so a bad file
 //! stops it there, and each worker and local command installs the same files.
 
@@ -41,4 +41,24 @@ fn install_from(directory: &Path) -> Result<Vec<String>, String> {
         .collect::<Result<Vec<_>, _>>()?;
 
     pressjet_engine::install_fonts(files).map_err(|reason| format!("{VARIABLE}: {reason}"))
+}
+
+/// The variable that holds the deployment's verification key: a 32-byte Ed25519 seed in base64.
+pub const VERIFICATION_KEY: &str = "PRESSJET_VERIFICATION_KEY";
+
+/// Installs the verification key `PRESSJET_VERIFICATION_KEY` holds, if any, and returns its
+/// public half.
+pub fn install_verification_key_from_environment() -> Result<Option<String>, String> {
+    use base64::Engine;
+
+    let Some(seed) = std::env::var_os(VERIFICATION_KEY) else { return Ok(None) };
+    let seed = seed.to_str().unwrap_or_default().trim().to_owned();
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(&seed)
+        .or_else(|_| base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(&seed))
+        .map_err(|_| format!("{VERIFICATION_KEY} is not base64"))?;
+
+    pressjet_engine::install_verification_key(&bytes)
+        .map(Some)
+        .map_err(|reason| format!("{VERIFICATION_KEY}: {reason}"))
 }

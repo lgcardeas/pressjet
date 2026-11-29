@@ -27,6 +27,13 @@ original HTML. Measured on PitaRent's synthetic lease set in [bench/leases](benc
 - **Styles:** each border side (`borderLeft`, `borderRightColor`, `borderTopStyle` …),
   `transform` and `transformOrigin`, `boxSizing`, `marginVertical`, `marginHorizontal`; page sizes
   with `landscape` or two lengths.
+- **Barcodes:** a `barcode` node draws QR, PDF417, Data Matrix and Code 128 symbols as vectors,
+  with `{pageNumber}` and `{totalPages}` in the value.
+- **Verification codes:** the document property `verification` stamps every page's margin with a
+  code naming the document, a digest of its source and the page, signed with
+  `PRESSJET_VERIFICATION_KEY` (`pressjet keys verification`). `/v1/verify` and `pressjet verify`
+  read scanned codes back; `/v1/info` lists the public key. The report adds `barcode_too_small`
+  and `barcode_covered`, and measures boxes where `transform` paints them.
 - `x-pressjet-served` (`rendered`, `shared`, `cache`) on every response, and `x-pressjet-engine` on
   HTML responses.
 - The reference HTML service lists every refusal at once, takes `pdf-a-2b`, refuses fonts it does

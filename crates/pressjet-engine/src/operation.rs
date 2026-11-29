@@ -11,10 +11,11 @@ pub enum Operation {
     Sign = 6,
     Html = 7,
     Check = 8,
+    Verify = 9,
 }
 
 impl Operation {
-    pub const ALL: [Operation; 8] = [
+    pub const ALL: [Operation; 9] = [
         Operation::Generate,
         Operation::Draw,
         Operation::Merge,
@@ -23,6 +24,7 @@ impl Operation {
         Operation::Sign,
         Operation::Html,
         Operation::Check,
+        Operation::Verify,
     ];
 
     pub fn path(self) -> &'static str {
@@ -35,6 +37,7 @@ impl Operation {
             Operation::Html => "/v1/html",
             Operation::Sign => "/v1/sign",
             Operation::Check => "/v1/check",
+            Operation::Verify => "/v1/verify",
         }
     }
 
@@ -49,7 +52,9 @@ impl Operation {
     /// Previews, rasterized pages and layout reports travel as JSON; everything else is a PDF.
     pub fn content_type(self) -> &'static str {
         match self {
-            Operation::Preview | Operation::Rasterize | Operation::Check => "application/json",
+            Operation::Preview | Operation::Rasterize | Operation::Check | Operation::Verify => {
+                "application/json"
+            }
             _ => "application/pdf",
         }
     }

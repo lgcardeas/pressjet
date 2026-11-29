@@ -11,10 +11,11 @@ or dispatch-list (labels in a flowing list). Both read {"pages":[{"label":"..."}
 section-report reads {title,sections:[{heading,paragraphs:[{body}]}]}.
 DATA is an application-owned JSON file. Use its field names in the model prompt.
 Return only {"v":1,"root":["document", ...]}. Nodes are [kind, optional native
-properties, ...children]; kinds: document, page, view, text, image.
+properties, ...children]; kinds: document, page, view, text, image, barcode.
 ["each","rows",child] repeats a child for records; ["field","key"] inserts the
 current record's string or number inside text. Strings inside text are literal.
-An image may use {"src":["field","logo"]} for application-supplied embedded PNG/JPEG.
+An image may use {"src":["field","logo"]} for application-supplied embedded PNG/JPEG,
+and a barcode {"value":["field","code"]} for the current record's string or number.
 Example: {"v":1,"root":["document",["page",["each","rows",["text",["field","name"]]]]]}`;
 
 async function readJson(path) {

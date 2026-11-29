@@ -7,6 +7,10 @@
 
 import { toBase64Input } from "./base64.js";
 import type {
+  BarcodeErrorCorrection,
+  BarcodeFormat,
+  BarcodeNode,
+  BarcodeProperties,
   BinaryInput,
   BlockNode,
   BoxProperties,
@@ -44,7 +48,7 @@ export interface DocumentOptions extends Options<Omit<DocumentProperties, "creat
 /** Options of {@link page}. */
 export type PageOptions = Options<PageProperties>;
 
-/** Options shared by {@link view}, {@link text} and {@link image}. */
+/** Options shared by {@link view}, {@link text}, {@link image} and {@link barcode}. */
 export type BoxOptions = Options<BoxProperties>;
 
 /** Options of {@link view}. */
@@ -57,6 +61,18 @@ export type TextOptions = Options<Omit<TextProperties, "pageNumberText">>;
 export interface ImageOptions extends BoxOptions {
   /** Bytes, base64 or a `data:` URL. Bytes are sent as standard padded base64. */
   src: BinaryInput;
+}
+
+/** Options of {@link barcode}. */
+export interface BarcodeOptions extends BoxOptions {
+  /** The symbology: `qr`, `pdf417`, `datamatrix` or `code128` (printable ASCII only). */
+  format: BarcodeFormat;
+  /** What the code holds, 1 to 4000 characters. `{pageNumber}` and `{totalPages}` are replaced on each page. */
+  value: string;
+  /** QR: `L`, `M` (the default), `Q` or `H`. PDF417: 0 to 8. Other formats refuse it. */
+  errorCorrection?: BarcodeErrorCorrection | undefined;
+  /** PDF417 data columns, from 1 to 30. */
+  columns?: number | undefined;
 }
 
 /** Options of {@link pageNumber}. */
@@ -121,6 +137,7 @@ export function document(
     properties.created = options.created instanceof Date ? options.created.toISOString() : options.created;
   }
   if (options.conformance !== undefined) properties.conformance = options.conformance;
+  if (options.verification !== undefined) properties.verification = options.verification;
   return { type: "document", properties, children: flattenChildren(pages) };
 }
 
@@ -158,6 +175,18 @@ export function image(options: ImageOptions): ImageNode {
     properties: { src: toBase64Input(options.src), ...boxProperties(options) },
     children: [],
   };
+}
+
+/**
+ * Builds a barcode drawn as vectors: QR, PDF417, Data Matrix or Code 128. Never split across
+ * pages. Without a width or height it takes one point per module; the style's `color` sets the
+ * dark modules.
+ */
+export function barcode(options: BarcodeOptions): BarcodeNode {
+  const properties: BarcodeProperties = { format: options.format, value: options.value };
+  if (options.errorCorrection !== undefined) properties.errorCorrection = options.errorCorrection;
+  if (options.columns !== undefined) properties.columns = options.columns;
+  return { type: "barcode", properties: { ...properties, ...boxProperties(options) }, children: [] };
 }
 
 /**

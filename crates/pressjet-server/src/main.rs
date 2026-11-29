@@ -22,6 +22,7 @@ mod pool;
 mod protocol;
 mod report;
 mod server;
+mod template;
 mod worker;
 
 use std::io::{Read, Write};
@@ -72,6 +73,8 @@ Usage:
       --text                        Also print every page's text on standard output (needs -o)
       --embedded-images-only        Read image data from the document only
   pressjet check <file> [--json]    Report layout problems without writing a PDF
+  pressjet template check <template> <data>          Check a v1 template against JSON data
+  pressjet template render <template> <data> <pdf>   Write a PDF from a v1 template
   pressjet compile <file.html>      Print the native document an HTML file compiles to
   pressjet guide [topic]            Print the document format guide, or one section of it
   pressjet keys new [options]       Make an API key and the line for the key file
@@ -126,6 +129,7 @@ fn main() {
                 2
             }
         },
+        ["template", args @ ..] => template::command(args),
         ["compile", input] => report(read_request(input, false).map(|body| println!("{body}"))),
         ["guide"] => {
             println!("{}", GUIDE.trim_end());
@@ -277,8 +281,9 @@ fn attach_images(node: &mut Value, base: &Path) -> Result<(), String> {
 
 /// Gives a PDF/A document made on this machine today's date when it states none, since an
 /// archival PDF must record when it was made and the engine reads no clock.
-fn date_archival_document(body: &mut Value) {
-    let Some(properties) = body.pointer_mut("/layout/properties").and_then(Value::as_object_mut)
+fn date_archival_layout(layout: Option<&mut Value>) {
+    let Some(properties) =
+        layout.and_then(|doc| doc.get_mut("properties")).and_then(Value::as_object_mut)
     else {
         return;
     };
@@ -330,7 +335,7 @@ fn compile_html(request: Value) -> Result<Value, String> {
             let mut body = compiled.body;
 
             COMPILED.with(|found| *found.borrow_mut() = compiled.diagnostics.to_json());
-            date_archival_document(&mut body);
+            date_archival_layout(body.get_mut("layout"));
 
             Ok(body)
         }
@@ -437,7 +442,7 @@ fn read_request(input: &str, embedded_images_only: bool) -> Result<Value, String
         attach_fonts(&mut body, base)?;
     }
 
-    date_archival_document(&mut body);
+    date_archival_layout(body.get_mut("layout"));
 
     Ok(body)
 }

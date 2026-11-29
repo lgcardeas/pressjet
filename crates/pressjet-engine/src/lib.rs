@@ -32,15 +32,17 @@ mod merge;
 mod operation;
 mod raster;
 mod sign;
+mod template;
 mod verification;
 
 pub use error::{Error, ErrorKind};
 pub use images::ImageAssets;
 pub use job::run;
-pub use layout::generate_with_images;
+pub use layout::{check_layout, generate, generate_with_images};
 pub use limits::Limits;
 pub use operation::Operation;
 pub use sign::{Identity, Signer};
+pub use template::expand_template;
 
 /// The version of the request body format this engine reads (the `version` field).
 pub const PROTOCOL_VERSION: u32 = 1;

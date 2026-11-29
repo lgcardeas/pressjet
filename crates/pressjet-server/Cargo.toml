@@ -26,7 +26,8 @@ getrandom = { version = "0.4", features = ["sys_rng"] }
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["http1", "server", "server-graceful", "service", "tokio"] }
 libc = "0.2"
-serde_json.workspace = true
+# Template numeric bindings must round decimal input like JSON.parse.
+serde_json = { workspace = true, features = ["float_roundtrip"] }
 sha2.workspace = true
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "signal", "process", "io-util", "time"] }
 

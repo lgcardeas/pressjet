@@ -114,7 +114,8 @@ not, keep the tree and publish provider-safe schema profiles for structured outp
 ### Phase 3: reuse
 
 - Local templates with data and bounded expansion are available through the TypeScript SDK and
-  `pressjet-template`. Support in the native CLI is planned.
+  `pressjet-template`. Source builds after Beta 2 also provide `pressjet template check` and
+  `pressjet template render` for the same v1 files.
   [Authoring contract and examples](templates.md)
 - Hosted templates stored by content digest and rendered with data (`template` + `data`), so a repeated
   document spends no layout tokens. The agent designs the template once and proves it with the

@@ -381,6 +381,9 @@ Apache-2.0. See [LICENSE](LICENSE).
 
 ## HTML invoices
 
+Use `$client->htmlMultipart($html, $images, $settings)` to attach raw JPEG or PNG
+bytes keyed by the image's `src`. See [binary HTML images](../../docs/html.md#binary-images).
+
 `$client->html('<p>Invoice 42</p>')` returns PDF bytes. The settings are:
 
 | Setting | Meaning |

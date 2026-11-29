@@ -21,6 +21,7 @@ final class Text extends Node
         'level',
         'alt',
         'id',
+        'href',
     ];
 
     /**

@@ -20,6 +20,7 @@ path = "src/main.rs"
 pressjet-engine.workspace = true
 pressjet-html.workspace = true
 axum = "0.8"
+multer = "3"
 base64.workspace = true
 getrandom = { version = "0.4", features = ["sys_rng"] }
 hyper = { version = "1", features = ["http1", "server"] }

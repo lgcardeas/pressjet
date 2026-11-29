@@ -4,6 +4,8 @@ import asyncio
 import base64
 import binascii
 import os
+import re
+import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -21,6 +23,7 @@ from ._transport import (
     Response,
     Settings,
     Transport,
+    _encode_json,
 )
 from ._types import (
     Conformance,
@@ -295,8 +298,9 @@ class Verification:
 class _Call(Generic[T]):
     method: str
     path: str
-    body: Mapping[str, Any] | None
+    body: Mapping[str, Any] | bytes | None
     parse: Callable[[Response], T]
+    content_type: str | None = None
 
 
 class _Operations:
@@ -337,6 +341,40 @@ class _Operations:
     @staticmethod
     def html(html: str, settings: HtmlOptions | None) -> _Call[bytes]:
         return _Call("POST", "/v1/html", _html_body(html, settings), _bytes)
+
+    @staticmethod
+    def html_multipart(
+        html: str, images: Mapping[str, BinaryData], settings: HtmlOptions | None
+    ) -> _Call[bytes]:
+        boundary = uuid.uuid4().hex
+        form = [
+            f'--{boundary}\r\nContent-Disposition: form-data; name="request"\r\n\r\n'.encode(),
+            _encode_json(_html_body(html, settings)),
+            b"\r\n",
+        ]
+        for name, data in images.items():
+            if (
+                name == "request"
+                or len(name) > 256
+                or any(
+                    part in (".", "..") or re.fullmatch(r"[a-zA-Z0-9._-]+", part) is None
+                    for part in name.split("/")
+                )
+            ):
+                raise ValueError("Invalid image attachment name")
+            form.extend(
+                [
+                    (
+                        f"--{boundary}\r\n"
+                        f'Content-Disposition: form-data; name="{name}"; filename="image"\r\n\r\n'
+                    ).encode(),
+                    bytes(data),
+                    b"\r\n",
+                ]
+            )
+        form.append(f"--{boundary}--\r\n".encode())
+        content_type = f"multipart/form-data; boundary={boundary}"
+        return _Call("POST", "/v1/html", b"".join(form), _bytes, content_type)
 
     @staticmethod
     def preview(
@@ -433,7 +471,12 @@ class Client:
 
     def _run(self, call: _Call[T], timeout: float | None, headers: Mapping[str, str] | None) -> T:
         response = self._operations.transport.send(
-            call.method, call.path, call.body, timeout=timeout, headers=headers
+            call.method,
+            call.path,
+            call.body,
+            timeout=timeout,
+            headers=headers,
+            content_type=call.content_type,
         )
         return call.parse(response)
 
@@ -465,6 +508,18 @@ class Client:
         ``engine="reference"`` uses the server's optional WeasyPrint service instead.
         """
         return self._run(_Operations.html(html, settings), timeout, headers)
+
+    def html_multipart(
+        self,
+        html: str,
+        images: Mapping[str, BinaryData],
+        settings: HtmlOptions | None = None,
+        *,
+        timeout: float | None = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> bytes:
+        """Prints HTML with binary PNG or JPEG attachments named by their image src."""
+        return self._run(_Operations.html_multipart(html, images, settings), timeout, headers)
 
     def preview(
         self,
@@ -649,6 +704,7 @@ class AsyncClient:
             call.body,
             timeout=timeout,
             headers=headers,
+            content_type=call.content_type,
         )
         return call.parse(response)
 
@@ -676,6 +732,18 @@ class AsyncClient:
         ``engine="reference"`` uses the server's optional WeasyPrint service instead.
         """
         return await self._run(_Operations.html(html, settings), timeout, headers)
+
+    async def html_multipart(
+        self,
+        html: str,
+        images: Mapping[str, BinaryData],
+        settings: HtmlOptions | None = None,
+        *,
+        timeout: float | None = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> bytes:
+        """Prints HTML with binary PNG or JPEG attachments named by their image src."""
+        return await self._run(_Operations.html_multipart(html, images, settings), timeout, headers)
 
     async def preview(
         self,

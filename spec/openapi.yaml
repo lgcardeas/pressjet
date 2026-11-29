@@ -89,6 +89,18 @@ paths:
                 verification:
                   description: Adds a verification code to every page, as the document property of the same name in document.schema.json. The native engine only.
                   type: object
+          multipart/form-data:
+            schema:
+              type: object
+              required: [request]
+              properties:
+                request:
+                  type: string
+                  description: The JSON HTML request as a text form field. Use engine native.
+              additionalProperties:
+                type: string
+                format: binary
+              description: Up to 64 PNG or JPEG file parts. The part name matches the image src in the HTML.
       responses:
         "200":
           description: The PDF.

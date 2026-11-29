@@ -239,6 +239,10 @@ export interface Style {
   position?: "relative" | "absolute";
   /** Corner radius. */
   borderRadius?: Length;
+  borderBottomLeftRadius?: Length;
+  borderBottomRightRadius?: Length;
+  borderTopRightRadius?: Length;
+  borderTopLeftRadius?: Length;
   /** A width, or the shorthand `"<width> <style> <color>"`. */
   borderWidth?: NumberOrShorthand;
   /** The border color. */
@@ -349,6 +353,8 @@ export interface ViewProperties extends BoxProperties {
 
 /** Properties of a {@link TextNode}. */
 export interface TextProperties extends BoxProperties {
+  /** An HTTP(S) URL or a named destination starting with #. */
+  href?: string;
   /** Keep the text on one page when it fits; taller text still breaks. */
   keepTogether?: boolean;
   /** A heading's level. */
@@ -359,6 +365,8 @@ export interface TextProperties extends BoxProperties {
 
 /** Properties of an {@link ImageNode}. */
 export interface ImageProperties extends BoxProperties {
+  /** Reserve the parent font's descent after this inline image. */
+  inlineBaseline?: boolean;
   /** PNG or JPEG bytes as base64, or a `data:` URL. Never fetched from a network. */
   src: string;
 }

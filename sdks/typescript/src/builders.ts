@@ -17,6 +17,7 @@ import type {
   DocumentNode,
   DocumentProperties,
   ImageNode,
+  ImageProperties,
   InlineNode,
   PageNode,
   PageProperties,
@@ -59,6 +60,8 @@ export type TextOptions = Options<Omit<TextProperties, "pageNumberText">>;
 
 /** Options of {@link image}. */
 export interface ImageOptions extends BoxOptions {
+  /** Reserve the parent font's descent after this inline image. */
+  inlineBaseline?: boolean | undefined;
   /** Bytes, base64 or a `data:` URL. Bytes are sent as standard padded base64. */
   src: BinaryInput;
 }
@@ -165,14 +168,17 @@ export function text(options: TextOptions = {}, ...children: readonly Children<T
   const properties: TextProperties = boxProperties(options);
   if (options.keepTogether !== undefined) properties.keepTogether = options.keepTogether;
   if (options.level !== undefined) properties.level = options.level;
+  if (options.href !== undefined) properties.href = options.href;
   return { type: "text", properties, children: inline };
 }
 
 /** Builds a raster image (PNG or JPEG). Never split across pages. */
 export function image(options: ImageOptions): ImageNode {
+  const properties: ImageProperties = { src: toBase64Input(options.src), ...boxProperties(options) };
+  if (options.inlineBaseline !== undefined) properties.inlineBaseline = options.inlineBaseline;
   return {
     type: "image",
-    properties: { src: toBase64Input(options.src), ...boxProperties(options) },
+    properties,
     children: [],
   };
 }

@@ -92,6 +92,27 @@ impl Face {
         self.shaper.borrow_dependent()
     }
 
+    /// The part of a CSS line box below its baseline, in points. Use the face's
+    /// own metrics rather than the standard-PDF metrics used to shape native text.
+    pub fn inline_descent(&self, size: f32, line_height: Option<f32>) -> f32 {
+        const CSS_PIXEL: f32 = 0.75;
+        let metrics = self.shaper().tables().hhea;
+        let scale = size / (self.units_per_em * CSS_PIXEL);
+        let ascent = (f32::from(metrics.ascender) * scale).ceil();
+        let descent = (-f32::from(metrics.descender) * scale).ceil();
+
+        let below = match line_height {
+            Some(height) => {
+                let pixels = height / CSS_PIXEL;
+                let baseline = ((pixels + ascent - descent) / 2.0).floor();
+                pixels - baseline
+            }
+            None => descent,
+        };
+
+        below.max(0.0) * CSS_PIXEL
+    }
+
     /// Whether the face has a glyph for the character.
     pub fn covers(&self, character: char) -> bool {
         match self.ascii.get(character as usize) {
@@ -610,5 +631,16 @@ mod tests {
         assert_eq!(Family::from_name("Unknown, sans-serif"), Some(Family::HELVETICA));
         assert_eq!(Family::from_name("Comic Sans"), None);
         assert_eq!(Family::from_name("symbols"), None);
+    }
+
+    #[test]
+    fn inline_descent_follows_the_face_size_and_line_height() {
+        let catalog = fonts();
+        let (face, _) = catalog.resolve(Family::HELVETICA, 400.0, false);
+        let face = catalog.face(face);
+        assert_eq!(face.inline_descent(9.6, None), 2.25);
+        assert_eq!(face.inline_descent(15.0, None), 3.75);
+        assert_eq!(face.inline_descent(9.6, Some(18.0)), 6.0);
+        assert_eq!(face.inline_descent(9.6, Some(6.0)), 0.0);
     }
 }

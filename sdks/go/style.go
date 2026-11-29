@@ -322,7 +322,11 @@ type Style struct {
 
 	Position Position `json:"position,omitempty"`
 
-	BorderRadius *Length `json:"borderRadius,omitempty"`
+	BorderRadius            *Length `json:"borderRadius,omitempty"`
+	BorderBottomLeftRadius  *Length `json:"borderBottomLeftRadius,omitempty"`
+	BorderBottomRightRadius *Length `json:"borderBottomRightRadius,omitempty"`
+	BorderTopRightRadius    *Length `json:"borderTopRightRadius,omitempty"`
+	BorderTopLeftRadius     *Length `json:"borderTopLeftRadius,omitempty"`
 	// BorderWidth is a width or the shorthand "<width> <style> <color>".
 	BorderWidth       *Length     `json:"borderWidth,omitempty"`
 	BorderColor       string      `json:"borderColor,omitempty"`

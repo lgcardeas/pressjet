@@ -26,8 +26,8 @@ const PROPERTIES: Record<Kind, readonly string[]> = {
   document: ["title", "author", "lang", "created", "conformance", "verification"],
   page: ["size", "style"],
   view: [...BOX_KEYS, "keepTogether", "level"],
-  text: [...BOX_KEYS, "keepTogether", "level", "pageNumberText"],
-  image: [...BOX_KEYS, "src"],
+  text: [...BOX_KEYS, "keepTogether", "level", "pageNumberText", "href"],
+  image: [...BOX_KEYS, "src", "inlineBaseline"],
   barcode: [...BOX_KEYS, "format", "value", "errorCorrection", "columns"],
 };
 // The keys of the document's `verification` object and the JSON type of each.
@@ -40,7 +40,14 @@ const VERIFICATION_KEYS: Readonly<Record<string, "string" | "number" | "boolean"
   inset: "number",
   caption: "boolean",
 };
-const BOOLEAN_KEYS: ReadonlySet<string> = new Set(["fixed", "wrap", "break", "keepTogether", "keepWithNext"]);
+const BOOLEAN_KEYS: ReadonlySet<string> = new Set([
+  "fixed",
+  "wrap",
+  "break",
+  "keepTogether",
+  "keepWithNext",
+  "inlineBaseline",
+]);
 // The page size pattern of `spec/document.schema.json`.
 const PAGE_SIZE =
   /^\s*((LETTER|A4|LEGAL|A5)(\s+(landscape|portrait))?|[0-9.]+(pt|px|in|cm|mm)?\s+[0-9.]+(pt|px|in|cm|mm)?)\s*$/;
@@ -92,6 +99,10 @@ const STYLE_KEYS: ReadonlySet<string> = new Set<keyof Style>([
   "left",
   "right",
   "borderRadius",
+  "borderBottomLeftRadius",
+  "borderBottomRightRadius",
+  "borderTopRightRadius",
+  "borderTopLeftRadius",
   "borderWidth",
   "borderColor",
   "borderStyle",

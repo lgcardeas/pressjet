@@ -112,7 +112,8 @@ is a draft watermark on every page.
 **Borders and background.** `borderWidth`, `borderColor`, `borderStyle` (`solid`, `dashed`,
 `dotted`, `none`), or the shorthand `borderWidth: "1 solid #ddd"`; each side on its own with
 `borderTop`, `borderRight`, `borderBottom`, `borderLeft` (the same shorthand) or their `Width`,
-`Color` and `Style` longhands; `borderRadius`; `backgroundColor`; `opacity` (0–1). A side
+`Color` and `Style` longhands; `borderRadius` and the four corner properties such as
+`borderTopLeftRadius`; `backgroundColor`; `opacity` (0–1). A side
 without a border paints nothing.
 
 **Text.** `fontFamily`, `fontSize`, `fontWeight` (100–900 or `normal`, `bold`, `semibold` …),
@@ -123,7 +124,8 @@ shared above and below the glyphs), `textAlign` (`left`, `right`, `center`, `jus
 `orphans`, `widows`.
 
 **Images.** `objectFit` (`fill`, `contain`, `cover`, `none`, `scale-down`), `objectPosition`
-(`"left top"`, `"center"`, lengths).
+(`"left top"`, `"center"`, lengths). The image property `inlineBaseline` reserves
+the space below the parent font's baseline for an image in a bottom-aligned row.
 
 **Units.** Numbers are points (1/72 inch). Strings may use `pt`, `in`, `mm`, `cm`, `px`, `rem`
 (18 pt), `vw` and `vh` (of the page), `%` (of the parent) and `auto` where it makes sense.
@@ -176,6 +178,9 @@ technical symbols, check marks and box drawing. Characters no face has are repor
 - **`id`** names a node: the layout report's `anchors` say on which page and where it was placed,
   and the PDF carries it as a named destination. Name a signature line `sig:tenant` to place a
   signature box there without hidden text markers.
+- **`href`** on text makes its spans clickable in regular PDFs. It accepts an absolute
+  HTTP(S) URL or `#id` for a named destination. PDF/UA currently preserves the text without
+  link annotations.
 
 ## HTML
 

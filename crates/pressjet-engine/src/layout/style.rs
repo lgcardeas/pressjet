@@ -576,6 +576,22 @@ impl Style {
                     self.radius = [radius; 4];
                 }
             }
+            "borderTopLeftRadius"
+            | "borderTopRightRadius"
+            | "borderBottomRightRadius"
+            | "borderBottomLeftRadius" => {
+                if let Some(radius) =
+                    length(value, container).filter(|radius| *radius != Length::Auto)
+                {
+                    let corner = match key {
+                        "borderTopLeftRadius" => TOP_LEFT,
+                        "borderTopRightRadius" => TOP_RIGHT,
+                        "borderBottomRightRadius" => BOTTOM_RIGHT,
+                        _ => BOTTOM_LEFT,
+                    };
+                    self.radius[corner] = radius;
+                }
+            }
             "borderWidth" | "borderColor" | "borderStyle" => {
                 self.apply_border(key, value, container, &[TOP, RIGHT, BOTTOM, LEFT])
             }

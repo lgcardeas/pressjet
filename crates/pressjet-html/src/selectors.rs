@@ -56,7 +56,7 @@ fn parse_nth(text: &str) -> Option<(i32, i32)> {
 }
 
 /// Rewrites one selector; `None` when it uses something that cannot be matched.
-fn selector(text: &str, nths: &mut Vec<Nth>) -> Option<String> {
+fn selector(text: &str, nths: &mut Vec<Nth>, excluded_classes: &mut Vec<String>) -> Option<String> {
     let mut out = String::with_capacity(text.len());
     let mut rest = text.trim();
 
@@ -102,6 +102,22 @@ fn selector(text: &str, nths: &mut Vec<Nth>) -> Option<String> {
             "nth-last-child" => nth(Count::LastChild)?,
             "nth-of-type" => nth(Count::OfType)?,
             "nth-last-of-type" => nth(Count::LastOfType)?,
+            "not" => {
+                let class = argument.as_deref()?.trim().strip_prefix('.')?;
+                if class.is_empty()
+                    || !class
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+                {
+                    return None;
+                }
+                let index =
+                    excluded_classes.iter().position(|known| known == class).unwrap_or_else(|| {
+                        excluded_classes.push(class.to_owned());
+                        excluded_classes.len() - 1
+                    });
+                format!("[data-pj-not-class-{index}]")
+            }
             "link" | "visited" => String::new(),
             _ => return None,
         };
@@ -116,7 +132,7 @@ fn selector(text: &str, nths: &mut Vec<Nth>) -> Option<String> {
 }
 
 /// Splits a selector list at its top-level commas.
-fn selector_list(text: &str) -> Vec<&str> {
+pub(super) fn selector_list(text: &str) -> Vec<&str> {
     let mut parts = Vec::new();
     let mut depth = 0;
     let mut start = 0;
@@ -138,7 +154,12 @@ fn selector_list(text: &str) -> Vec<&str> {
 }
 
 /// Rewrites the ordinary rules of a style sheet (at-rules already removed).
-pub fn rewrite(rules: &str, nths: &mut Vec<Nth>, diagnostics: &mut Diagnostics) -> Rewritten {
+pub fn rewrite(
+    rules: &str,
+    nths: &mut Vec<Nth>,
+    excluded_classes: &mut Vec<String>,
+    diagnostics: &mut Diagnostics,
+) -> Rewritten {
     let mut rewritten = Rewritten::default();
     let mut rest = rules;
 
@@ -168,7 +189,7 @@ pub fn rewrite(rules: &str, nths: &mut Vec<Nth>, diagnostics: &mut Diagnostics) 
                 base.to_owned()
             };
 
-            match selector(&base, nths) {
+            match selector(&base, nths, excluded_classes) {
                 Some(selector) => groups[bucket].push(selector),
                 None => diagnostics.warn(
                     "ignored_css",
@@ -204,7 +225,18 @@ fn matches(a: i32, b: i32, index: i32) -> bool {
 }
 
 /// Gives every element the attributes its structural pseudo-classes stand for.
-pub fn mark(elements: &mut [Element], nths: &[Nth]) {
+pub fn mark(elements: &mut [Element], nths: &[Nth], excluded_classes: &[String]) {
+    for (index, class) in excluded_classes.iter().enumerate() {
+        for element in elements.iter_mut().filter(|element| !element.name.is_empty()) {
+            let has_class = element
+                .attribute("class")
+                .is_some_and(|classes| classes.split(' ').any(|known| known == class));
+            if !has_class {
+                element.attributes.push((format!("data-pj-not-class-{index}"), String::new()));
+            }
+        }
+    }
+
     for parent in 0..elements.len() {
         let children: Vec<usize> = elements[parent]
             .children

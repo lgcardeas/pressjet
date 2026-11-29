@@ -12,8 +12,11 @@ import (
 	"io"
 	"math"
 	mathrand "math/rand/v2"
+	"mime/multipart"
 	"net/http"
 	"os"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -455,6 +458,48 @@ func (c *Client) HTML(ctx context.Context, html string, opts *HTMLOptions) ([]by
 	return c.send(ctx, http.MethodPost, "/v1/html", htmlBody(html, opts))
 }
 
+var imageNameSegment = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+
+// HTMLMultipart prints using the native engine and attaches JPEG or PNG bytes under
+// each image's src. Images in opts, if set, must use distinct names.
+func (c *Client) HTMLMultipart(ctx context.Context, html string, images map[string][]byte, opts *HTMLOptions) ([]byte, error) {
+	var body bytes.Buffer
+	form := multipart.NewWriter(&body)
+	manifest, err := form.CreateFormField("request")
+	if err != nil {
+		return nil, err
+	}
+	if err := json.NewEncoder(manifest).Encode(htmlBody(html, opts)); err != nil {
+		return nil, fmt.Errorf("pressjet: cannot encode request: %w", err)
+	}
+	names := make([]string, 0, len(images))
+	for name := range images {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		if name == "request" || len(name) > 256 {
+			return nil, errors.New("pressjet: invalid image attachment name")
+		}
+		for _, part := range strings.Split(name, "/") {
+			if part == "." || part == ".." || !imageNameSegment.MatchString(part) {
+				return nil, errors.New("pressjet: invalid image attachment name")
+			}
+		}
+		file, err := form.CreateFormFile(name, "image")
+		if err != nil {
+			return nil, err
+		}
+		if _, err := file.Write(images[name]); err != nil {
+			return nil, err
+		}
+	}
+	if err := form.Close(); err != nil {
+		return nil, err
+	}
+	return c.sendBytes(ctx, http.MethodPost, "/v1/html", body.Bytes(), form.FormDataContentType())
+}
+
 // Preview renders a document and returns the PDF with one PNG per page. raster may be nil.
 func (c *Client) Preview(ctx context.Context, doc *Node, raster *RasterOptions,
 	opts ...CallOption,
@@ -731,13 +776,17 @@ func (c *Client) send(ctx context.Context, method, path string, body any) ([]byt
 			return nil, fmt.Errorf("pressjet: cannot encode request: %w", err)
 		}
 	}
+	return c.sendBytes(ctx, method, path, payload, "")
+}
+
+func (c *Client) sendBytes(ctx context.Context, method, path string, payload []byte, contentType string) ([]byte, error) {
 	if c.timeout > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, c.timeout)
 		defer cancel()
 	}
 	for attempt := 0; ; attempt++ {
-		data, retryAfter, err := c.attempt(ctx, method, path, payload)
+		data, retryAfter, err := c.attempt(ctx, method, path, payload, contentType)
 		if err == nil {
 			return data, nil
 		}
@@ -769,7 +818,7 @@ func (c *Client) backoff(attempt int) time.Duration {
 }
 
 // attempt sends one request. It returns the answer body, or an error and the Retry-After wait.
-func (c *Client) attempt(ctx context.Context, method, path string, payload []byte) ([]byte, time.Duration, error) {
+func (c *Client) attempt(ctx context.Context, method, path string, payload []byte, contentType string) ([]byte, time.Duration, error) {
 	var reader io.Reader
 	if payload != nil {
 		reader = bytes.NewReader(payload)
@@ -794,6 +843,9 @@ func (c *Client) attempt(ctx context.Context, method, path string, payload []byt
 		for key, values := range extra {
 			request.Header[key] = append([]string(nil), values...)
 		}
+	}
+	if contentType != "" {
+		request.Header.Set("Content-Type", contentType)
 	}
 
 	response, err := c.httpClient.Do(request)

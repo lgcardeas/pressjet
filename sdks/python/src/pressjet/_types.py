@@ -268,6 +268,7 @@ class ViewProperties(BlockProperties, total=False):
 
 
 class TextProperties(BlockProperties, total=False):
+    href: str
     pageNumberText: str
     keepTogether: bool
     """Keep the paragraph on one page when it fits; taller ones still break."""
@@ -280,7 +281,7 @@ class _ImageSource(TypedDict):
 
 
 class ImageProperties(_ImageSource, BlockProperties, total=False):
-    pass
+    inlineBaseline: bool
 
 
 class ImageNode(TypedDict):

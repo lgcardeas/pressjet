@@ -319,6 +319,7 @@ function view(array $properties, mixed ...$children): View
  *     wrap?: bool|null,
  *     break?: bool|null,
  *     pageNumberText?: string|null,
+ *     href?: string|null,
  *     keepWithNext?: bool|null,
  *     keepTogether?: bool|null,
  *     role?: 'heading'|'paragraph'|'list'|'listItem'|'label'|'listBody'|'table'|'tableHead'|'tableBody'|'row'|'headerCell'|'cell'|'figure'|'caption'|'section'|'quote'|'artifact'|null,
@@ -430,6 +431,7 @@ function image(
     ?string $role = null,
     ?string $alt = null,
     ?string $id = null,
+    ?bool $inlineBaseline = null,
 ): Image {
     return new Image(
         src: $src,
@@ -442,6 +444,7 @@ function image(
         role: $role,
         alt: $alt,
         id: $id,
+        inlineBaseline: $inlineBaseline,
     );
 }
 

@@ -227,6 +227,9 @@ Apache-2.0. See [LICENSE](LICENSE).
 
 ## HTML invoices
 
+Use `client.HTMLMultipart(ctx, html, images, opts)` to attach raw JPEG or PNG bytes
+keyed by the image's `src`. See [binary HTML images](../../docs/html.md#binary-images).
+
 `client.HTML(ctx, "<p>Invoice 42</p>", nil)` returns PDF bytes. `HTMLOptions` carries print
 `Stylesheets`, `Images` (raw PNG or JPEG bytes; no URL is fetched), `OmitImages`, `FontFamily`,
 `Fonts`, `Lang`, `Created`, `Conformance`, `Verification` (native engine only), `Profile`

@@ -156,6 +156,7 @@ def text(
     level: int | None = None,
     alt: str | None = None,
     id: str | None = None,
+    href: str | None = None,
 ) -> TextNode:
     """A paragraph. Strings are its text; nested text nodes are spans with their own style.
 
@@ -163,6 +164,8 @@ def text(
     ``view``.
     """
     properties: TextProperties = {}
+    if href is not None:
+        properties["href"] = href
     if keep_together is not None:
         properties["keepTogether"] = keep_together
     if level is not None:
@@ -182,6 +185,7 @@ def image(
     role: Role | None = None,
     alt: str | None = None,
     id: str | None = None,
+    inline_baseline: bool | None = None,
 ) -> ImageNode:
     """A PNG or JPEG image, never split across pages.
 
@@ -190,6 +194,8 @@ def image(
     ``alt`` is its alternative text; the other properties are as for ``view``.
     """
     properties: ImageProperties = {"src": encode_binary(src)}
+    if inline_baseline is not None:
+        properties["inlineBaseline"] = inline_baseline
     _set_block_properties(properties, style, fixed, wrap, break_, keep_with_next, role, alt, id)
     return {"type": "image", "properties": properties, "children": []}
 

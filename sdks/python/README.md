@@ -286,6 +286,9 @@ Apache-2.0.
 
 ## HTML invoices
 
+Use `client.html_multipart(html, images, settings=None)` to attach raw JPEG or PNG
+bytes keyed by the image's `src`. See [binary HTML images](../../docs/html.md#binary-images).
+
 `client.html("<p>Invoice 42</p>")` returns PDF bytes. `settings` is an `HtmlOptions` dict:
 `stylesheets`, `images` (names mapped to bytes or base64), `omitImages`, `profile`
 (`"standard"`, `"pdf-ua-1"` or `"pdf-a-2b"`), `conformance`, `created`, `lang` (when the HTML has

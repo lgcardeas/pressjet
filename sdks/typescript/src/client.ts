@@ -208,6 +208,22 @@ export class Pressjet {
     return this.#bytes("/v1/html", htmlBody(html, settings), options);
   }
 
+  /** Prints HTML with binary JPEG or PNG attachments named by their image src. */
+  async htmlMultipart(
+    html: string,
+    images: Readonly<Record<string, Uint8Array>>,
+    settings: Omit<HtmlOptions, "engine"> = {},
+    options?: RequestOptions,
+  ): Promise<Uint8Array> {
+    const form = new FormData();
+    form.append("request", JSON.stringify(htmlBody(html, settings)));
+    for (const [name, bytes] of Object.entries(images)) {
+      form.append(name, new Blob([Uint8Array.from(bytes)]), "image");
+    }
+    const answer = await send(this.#config, { method: "POST", path: "/v1/html", accept: PDF, form }, options);
+    return answer.body;
+  }
+
   /** Renders a document and returns the PDF with one PNG per page (`POST /v1/preview`). */
   async preview(
     document: DocumentInput,

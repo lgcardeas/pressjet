@@ -65,6 +65,19 @@ final class ClientTest extends TestCase
         self::assertEquals(['version' => 1, 'html' => '<p>Hi</p>', 'images' => ['logo' => 'YWJj']], $body);
     }
 
+    public function testHtmlMultipartSendsRawImages(): void
+    {
+        $transport = new FakeTransport(self::pdf());
+        $pdf = self::client($transport)->htmlMultipart('<img src="photos/logo.jpg">', ['photos/logo.jpg' => "\x00\xff"]);
+        self::assertSame(self::PDF, $pdf);
+        $request = $transport->requests[0];
+        self::assertSame('http://pressjet.test/v1/html', $request->url);
+        self::assertStringStartsWith('multipart/form-data; boundary=', $request->headers['Content-Type']);
+        self::assertStringContainsString('"version":1', (string) $request->body);
+        self::assertStringContainsString('name="photos/logo.jpg"; filename="image"', (string) $request->body);
+        self::assertStringContainsString("\r\n\x00\xff\r\n", (string) $request->body);
+    }
+
     public function testHtmlSendsPrintSettingsWithFontsAndDate(): void
     {
         $transport = new FakeTransport(self::pdf());

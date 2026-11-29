@@ -79,6 +79,12 @@ passed through unchanged (it is already base64 or a `data:` URL). `signingTime` 
 language's date-time type and is sent as RFC 3339 in UTC. The answer's page images are decoded from
 their `data:image/png;base64,` URLs into bytes.
 
+Each SDK also offers a multipart HTML call for raw JPEG and PNG attachments. Use
+`htmlMultipart` in TypeScript and PHP, `HTMLMultipart` in Go and `html_multipart`
+in Python. Pass the HTML, a mapping from image `src` to bytes, and optional print
+settings. The request uses the native engine and the same retry policy as JSON.
+See [binary HTML images](html.md#binary-images) for the naming and size limits.
+
 ## Errors
 
 - `PressjetError` (or the idiomatic equivalent) for every problem answer, with `status`, `code`,

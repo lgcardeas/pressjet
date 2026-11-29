@@ -71,6 +71,21 @@ def test_html_encodes_image_attachments(server: FakeServer) -> None:
     assert request.json() == {"version": 1, "html": "<p>Hi</p>", "images": {"logo": "YWJj"}}
 
 
+def test_html_multipart_sends_raw_images(server: FakeServer) -> None:
+    server.reply(Reply(200, PDF))
+    with client_for(server) as client:
+        assert (
+            client.html_multipart("<img src='photos/logo.jpg'>", {"photos/logo.jpg": b"\x00\xff"})
+            == PDF
+        )
+    [request] = server.received
+    assert request.path == "/v1/html"
+    assert request.headers["content-type"].startswith("multipart/form-data; boundary=")
+    assert b'"version":1' in request.body
+    assert b'name="photos/logo.jpg"; filename="image"' in request.body
+    assert b"\r\n\x00\xff\r\n" in request.body
+
+
 def test_environment_fallbacks(server: FakeServer, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PRESSJET_API_KEY", "pj_sk_env")
     monkeypatch.setenv("PRESSJET_URL", server.url)

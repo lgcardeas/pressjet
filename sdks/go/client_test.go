@@ -552,6 +552,42 @@ func TestHTMLSendsPrintSettings(t *testing.T) {
 	}
 }
 
+func TestHTMLMultipartSendsRawImages(t *testing.T) {
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/html" {
+			t.Error(r.URL.Path)
+		}
+		form, err := r.MultipartReader()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		manifest, err := form.NextPart()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		body, err := io.ReadAll(manifest)
+		if err != nil || manifest.FormName() != "request" || !strings.Contains(string(body), `"version":1`) {
+			t.Errorf("unexpected manifest: %s, %v", body, err)
+		}
+		part, err := form.NextPart()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		body, err = io.ReadAll(part)
+		if err != nil || part.FormName() != "photos/logo.jpg" || !slices.Equal(body, []byte{0, 255}) {
+			t.Errorf("unexpected attachment: %v, %v", body, err)
+		}
+		io.WriteString(w, "%PDF")
+	})
+	pdf, err := client.HTMLMultipart(context.Background(), "<img src='photos/logo.jpg'>", map[string][]byte{"photos/logo.jpg": {0, 255}}, nil)
+	if err != nil || string(pdf) != "%PDF" {
+		t.Fatalf("HTMLMultipart returned %s, %v", pdf, err)
+	}
+}
+
 func TestCheckHTMLReadsAReportWithAnchors(t *testing.T) {
 	client, bodies := recordBodies(t, `{"ok":false,"pageCount":1,
 		"pages":[{"number":1,"width":612,"height":792,"filled":0.5}],

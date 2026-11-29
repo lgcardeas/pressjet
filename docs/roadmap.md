@@ -29,7 +29,7 @@ The full plan, with the decisions behind it, is [agents/plan.md](agents/plan.md)
 
 ## Next
 
-- **Links.** `link` nodes to URLs and to named nodes (`id`).
+- **Links on images and in PDF/UA.** Extend the existing text links to those outputs.
 - **Floats and inline boxes.** CSS `float` in the HTML compiler, and images drawn inside a line of
   native text.
 - **SVG and vector graphics.** An `svg` node for logos, charts and barcodes without rasterizing.
@@ -46,6 +46,11 @@ The full plan, with the decisions behind it, is [agents/plan.md](agents/plan.md)
 
 ## Later
 
+- **Dompdf benchmark.** Compare Pressjet with Dompdf on the BookStack manual and the CiviCRM
+  letter batch using the same HTML, assets, fonts, and resource limits. Run sequential and
+  concurrent workloads, measure median and p95 latency, valid PDFs per second, CPU, and peak
+  memory. Verify content, pagination, recipient separation, and links in the output. Record any
+  template adaptations alongside the results.
 - **Native JSON tables** as a first-class node with header rows that repeat on every page.
 - **Right-to-left text and complex scripts** (Arabic, Hebrew, Indic) with bidi and shaping.
 - **Emoji and color fonts.**

@@ -1759,13 +1759,20 @@ impl Context<'_> {
         first_column: bool,
         last_row: bool,
     ) -> Option<Value> {
-        let header = self.elements[cell].name == "th";
+        let element = &self.elements[cell];
+        let header = element.name == "th";
         let mut value = match self.plain_block(cell, "block") {
             Some((value, _)) => value,
-            None => node("view", Map::new(), Vec::new()),
+            None => {
+                let parent = self.elements[cell].parent.map(|parent| &self.computed[parent]);
+                let style = box_style(&self.computed[cell], self.root_size, parent);
+                node("view", with_style(style), Vec::new())
+            }
         };
 
-        if collapse && let Some(style) = value["properties"]["style"].as_object_mut() {
+        if collapse
+            && let Some(style) = value["properties"].get_mut("style").and_then(Value::as_object_mut)
+        {
             // Neighbouring cells share an edge: a cell draws its left and top edges only where
             // no other cell draws them.
             if !first_row {
@@ -1889,7 +1896,7 @@ fn middle(cell: Value, align: &str) -> Value {
         return node("view", with_style(view), vec![text]);
     }
 
-    if let Some(style) = cell["properties"]["style"].as_object_mut() {
+    if let Some(style) = cell["properties"].get_mut("style").and_then(Value::as_object_mut) {
         style.remove("display");
         style.insert("justifyContent".into(), json!(align));
     }

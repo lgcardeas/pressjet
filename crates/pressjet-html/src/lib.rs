@@ -926,6 +926,29 @@ mod tests {
     }
 
     #[test]
+    fn empty_table_cells_keep_their_box_without_an_invalid_style() {
+        for collapse in ["collapse", "separate"] {
+            let (body, _) = compiled(&format!(
+                "<table style='border-collapse:{collapse}'>
+                 <tr><td rowspan='5' style='width:40%;text-align:left'></td></tr>
+                 <tr><td style='padding:3pt'></td><td>Amount Due: $152.50</td></tr>
+                 <tr><td></td><td>Bank transfer</td></tr></table>",
+            ));
+            let cells = all(&body, &|node| node["properties"]["role"] == "cell");
+            assert_eq!(cells.len(), 5);
+            for index in [0, 1, 3] {
+                assert!(
+                    cells[index]["properties"]["style"].is_object(),
+                    "{collapse}: {}",
+                    cells[index]
+                );
+                assert_eq!(cells[index]["children"], json!([]));
+            }
+            assert_eq!(cells[1]["properties"]["style"]["paddingTop"], 3.0);
+        }
+    }
+
+    #[test]
     fn table_columns_include_inline_image_width_in_their_shared_weights() {
         let (body, _) = compiled(
             "<style>img { max-width: 24pt }</style>

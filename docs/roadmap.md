@@ -4,7 +4,7 @@ Pressjet keeps deterministic output, closed validation and no network access whi
 
 ## Available
 
-- **Print HTML.** In `main`, the native engine compiles print HTML and CSS to PDF, including PDF/A-2b
+- **Print HTML.** Beta 2 compiles print HTML and CSS to PDF natively, including PDF/A-2b
   and PDF/UA-1. The optional WeasyPrint service remains a reference renderer.
   [Deployment and validation](self-hosting.md#print-existing-html)
 - **Native JSON tables.** The `table` node supports repeating header rows and keeps each row
@@ -18,11 +18,10 @@ Pressjet keeps deterministic output, closed validation and no network access whi
   all four SDKs. The browser playground renders with WebAssembly, and the invoice benchmark
   includes Dompdf and jsPDF. [Install the beta](beta.md) · [Invoice benchmark](../bench/competitors/README.md)
 
-## Next release
+## Next for distribution
 
-- **Ship the native HTML engine in the public beta.** Verify local CLI rendering and the HTTP API
-  with the same invoice.
-- **Publish to npm and PyPI.** Verify a clean registry install and local HTML rendering on Linux
+- **Publish to npm and PyPI.** The Beta 2 release workflow tests both installers from release
+  assets. Complete registry publishing and verify fresh installs from npm and PyPI on Linux
   x86-64 and ARM64.
 
 ## Next for AI agents

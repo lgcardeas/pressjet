@@ -1,6 +1,7 @@
 //! Style sheets: the at-rules print templates use (`@page` with margin boxes, `@media`,
 //! `@font-face`), the cascade, shorthand expansion and CSS values in points.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 
 use simplecss::{Element, StyleSheet};
@@ -556,6 +557,22 @@ pub fn length(value: &str, font_size: f32, root_font_size: f32) -> Option<Length
     })
 }
 
+/// A legacy table-cell width is a non-negative pixel count or percentage.
+pub fn cell_width_hint(value: &str) -> Option<Length> {
+    let value = value.trim();
+    let percent = value.strip_suffix('%');
+    let amount = percent.unwrap_or(value);
+    let amount = amount.trim();
+    if !amount.bytes().all(|byte| byte.is_ascii_digit() || byte == b'.') {
+        return None;
+    }
+    let amount = amount.parse::<f32>().ok()?;
+    if !amount.is_finite() {
+        return None;
+    }
+    Some(if percent.is_some() { Length::Percent(amount) } else { Length::Points(amount * 0.75) })
+}
+
 /// The element interface simplecss matches selectors against.
 #[derive(Clone)]
 pub struct Matched<'a> {
@@ -591,23 +608,109 @@ impl Element for Matched<'_> {
     }
 }
 
-/// Applies a style sheet to every element: `declared[index]` gets each longhand it sets.
+/// The element candidates for the rightmost part of a selector.
+pub struct ElementIndex<'a> {
+    elements: &'a [crate::dom::Element],
+    all: Vec<usize>,
+    tags: HashMap<&'a str, Vec<usize>>,
+    ids: HashMap<&'a str, Vec<usize>>,
+    classes: HashMap<&'a str, Vec<usize>>,
+}
+
+impl<'a> ElementIndex<'a> {
+    pub fn new(elements: &'a [crate::dom::Element]) -> Self {
+        let mut index = Self {
+            elements,
+            all: Vec::new(),
+            tags: HashMap::new(),
+            ids: HashMap::new(),
+            classes: HashMap::new(),
+        };
+
+        for (i, element) in elements.iter().enumerate().filter(|(_, e)| !e.name.is_empty()) {
+            index.all.push(i);
+            index.tags.entry(element.name.as_str()).or_default().push(i);
+            if let Some(id) = element.attribute("id") {
+                index.ids.entry(id).or_default().push(i);
+            }
+            if let Some(classes) = element.attribute("class") {
+                // Use the same separator as simplecss's Contains operator.
+                for class in classes.split(' ') {
+                    let matches = index.classes.entry(class).or_default();
+                    if matches.last() != Some(&i) {
+                        matches.push(i);
+                    }
+                }
+            }
+        }
+
+        index
+    }
+
+    fn candidates(&self, selector: &simplecss::Selector<'_>) -> &[usize] {
+        let probe = CandidateProbe { index: self, matches: Cell::new(self.all.as_slice()) };
+        let _ = selector.matches(&probe);
+        probe.matches.get()
+    }
+}
+
+/// Collects a necessary tag, id or class using the same matcher as the full cascade.
+/// Returning no relative elements stops the probe after the rightmost compound.
+struct CandidateProbe<'a, 'dom> {
+    index: &'a ElementIndex<'dom>,
+    matches: Cell<&'a [usize]>,
+}
+
+impl<'a> CandidateProbe<'a, '_> {
+    fn narrow(&self, entries: Option<&'a Vec<usize>>) -> bool {
+        let matches = entries.map_or(&[][..], Vec::as_slice);
+        if matches.len() < self.matches.get().len() {
+            self.matches.set(matches);
+        }
+        !matches.is_empty()
+    }
+}
+
+impl Element for CandidateProbe<'_, '_> {
+    fn parent_element(&self) -> Option<Self> {
+        None
+    }
+
+    fn prev_sibling_element(&self) -> Option<Self> {
+        None
+    }
+
+    fn has_local_name(&self, name: &str) -> bool {
+        self.narrow(self.index.tags.get(name.to_ascii_lowercase().as_str()))
+    }
+
+    fn attribute_matches(&self, name: &str, operator: simplecss::AttributeOperator<'_>) -> bool {
+        use simplecss::AttributeOperator::{Contains, Matches};
+        match (name, operator) {
+            ("id", Matches(id)) => self.narrow(self.index.ids.get(id)),
+            ("class", Contains(class)) => self.narrow(self.index.classes.get(class)),
+            _ => true,
+        }
+    }
+
+    fn pseudo_class_matches(&self, _: simplecss::PseudoClass<'_>) -> bool {
+        true
+    }
+}
+
+/// Applies a style sheet: `declared[index]` gets each longhand set on that element.
 pub fn cascade(
     sheet: &StyleSheet<'_>,
     origin: u8,
-    elements: &[crate::dom::Element],
+    index: &ElementIndex<'_>,
     declared: &mut [HashMap<String, Declared>],
     order: &mut usize,
 ) {
     for rule in &sheet.rules {
         let specificity = rule.selector.specificity();
 
-        for index in 0..elements.len() {
-            if elements[index].name.is_empty() {
-                continue;
-            }
-
-            if !rule.selector.matches(&Matched { index, elements }) {
+        for &i in index.candidates(&rule.selector) {
+            if !rule.selector.matches(&Matched { index: i, elements: index.elements }) {
                 continue;
             }
 
@@ -619,8 +722,8 @@ pub fn cascade(
                 {
                     let rank = (declaration.important, origin, specificity, *order);
 
-                    if declared[index].get(&name).is_none_or(|existing| existing.rank <= rank) {
-                        declared[index].insert(name, Declared { value, rank });
+                    if declared[i].get(&name).is_none_or(|existing| existing.rank <= rank) {
+                        declared[i].insert(name, Declared { value, rank });
                     }
                 }
             }
@@ -644,6 +747,46 @@ pub fn inline(text: &str, declared: &mut HashMap<String, Declared>, order: &mut 
             if declared.get(&name).is_none_or(|existing| existing.rank <= rank) {
                 declared.insert(name, Declared { value, rank });
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ElementIndex, Matched};
+
+    #[test]
+    fn indexed_selectors_match_the_same_elements_as_a_full_scan() {
+        let (elements, _) = crate::dom::parse(
+            "<main id='doc'><p class='note note active'>A</p><p id='same' class='note' lang='en'>B</p>
+             <section id='same'><p data-pj-n0='' class='summary'>C</p></section></main>",
+        );
+        let index = ElementIndex::new(&elements);
+
+        for source in [
+            "*",
+            "MAIN",
+            "#same",
+            ".note",
+            ".note.active",
+            ".absent",
+            ".note > p",
+            "#doc p",
+            "main > .note",
+            ".note + p",
+            ".note + section p",
+            "[lang|=en]",
+            "P:first-child",
+            "p[data-pj-n0]",
+            "[class~=note]",
+            "[id=same]",
+        ] {
+            let selector = simplecss::Selector::parse(source).expect("valid selector");
+            let matches = |index| selector.matches(&Matched { index, elements: &elements });
+            let from_index: Vec<_> =
+                index.candidates(&selector).iter().copied().filter(|&i| matches(i)).collect();
+            let full_scan: Vec<_> = (1..elements.len()).filter(|&i| matches(i)).collect();
+            assert_eq!(from_index, full_scan, "{source}");
         }
     }
 }

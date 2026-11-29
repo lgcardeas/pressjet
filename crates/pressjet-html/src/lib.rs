@@ -164,8 +164,9 @@ pub fn compile_with_images(
     let mut after: Vec<HashMap<String, Declared>> = vec![HashMap::new(); elements.len()];
     let mut order = 0;
     let user_agent = StyleSheet::parse(css::USER_AGENT);
+    let element_index = css::ElementIndex::new(&elements);
 
-    css::cascade(&user_agent, 0, &elements, &mut declared, &mut order);
+    css::cascade(&user_agent, 0, &element_index, &mut declared, &mut order);
 
     if let Some(root) = elements.iter().position(|element| element.name == "html") {
         let family = request.get("fontFamily").and_then(Value::as_str).unwrap_or("serif");
@@ -176,9 +177,15 @@ pub fn compile_with_images(
     }
 
     for sheet in &rewritten {
-        css::cascade(&StyleSheet::parse(&sheet.element), 1, &elements, &mut declared, &mut order);
-        css::cascade(&StyleSheet::parse(&sheet.before), 1, &elements, &mut before, &mut order);
-        css::cascade(&StyleSheet::parse(&sheet.after), 1, &elements, &mut after, &mut order);
+        css::cascade(
+            &StyleSheet::parse(&sheet.element),
+            1,
+            &element_index,
+            &mut declared,
+            &mut order,
+        );
+        css::cascade(&StyleSheet::parse(&sheet.before), 1, &element_index, &mut before, &mut order);
+        css::cascade(&StyleSheet::parse(&sheet.after), 1, &element_index, &mut after, &mut order);
     }
 
     let generated = |declared: &[HashMap<String, Declared>]| -> Vec<Option<String>> {
@@ -230,6 +237,15 @@ pub fn compile_with_images(
     let pages: Vec<&css::PageRule> = splits.iter().flat_map(|split| &split.pages).collect();
     let page = page_box(&pages, root_size, &mut diagnostics);
     let body = elements.iter().position(|element| element.name == "body");
+    if let Some(body) = body {
+        build::fit_print_body(
+            &mut computed[body],
+            &declared[body],
+            root_size,
+            page.width - page.margins[1] - page.margins[3],
+            page.height - page.margins[0] - page.margins[2],
+        );
+    }
     if quirks && let Some(body) = body {
         build::discard_quirky_top_margins(body, &elements, &declared, &before, &mut computed);
     }
@@ -945,6 +961,45 @@ mod tests {
                 assert_eq!(cells[index]["children"], json!([]));
             }
             assert_eq!(cells[1]["properties"]["style"]["paddingTop"], 3.0);
+        }
+    }
+
+    #[test]
+    fn table_cell_width_attributes_supply_hints_below_css() {
+        let (body, _) = compiled(
+            "<style>th.numeric { width: 40%; }</style>
+             <table><thead><tr><th width='48'>Code</th><th class='numeric' width='25%'>Amount</th>
+             <th width='-12'>Note</th></tr></thead>
+             <tbody><tr><td>A</td><td width='25%'>10.00</td><td>Details</td></tr></tbody></table>",
+        );
+        let rows = all(&body, &|node| node["properties"]["role"] == "row");
+        assert_eq!(rows.len(), 2);
+        for row in rows {
+            assert_eq!(row["children"][0]["properties"]["style"]["width"], 36.0);
+            assert_eq!(row["children"][1]["properties"]["style"]["width"], "40%");
+            assert!(row["children"][2]["properties"]["style"].get("width").is_none());
+        }
+    }
+
+    #[test]
+    fn page_sized_visible_bodies_fragment_while_nested_and_clipped_sizes_stay() {
+        let html = |overflow| {
+            format!(
+                "<style>@page {{ size: 200pt 300pt; margin: 20pt; }}
+                 body {{ width: 200pt; height: 300pt; margin: 0; {overflow} }}
+                 section {{ width: 100pt; height: 60pt; }}</style>
+                 <section><p>Item</p><p>A second block</p></section>"
+            )
+        };
+        for (overflow, has_body_size) in [("", false), ("overflow: hidden", true)] {
+            let (body, _) = compiled(&html(overflow));
+            let print_body = &body["layout"]["children"][0]["children"][0];
+            let style = &print_body["properties"]["style"];
+            assert_eq!(style.get("width").is_some(), has_body_size);
+            assert_eq!(style.get("height").is_some(), has_body_size);
+            let section = &print_body["children"][0];
+            assert_eq!(section["properties"]["style"]["width"], 100.0);
+            assert_eq!(section["properties"]["style"]["height"], 60.0);
         }
     }
 

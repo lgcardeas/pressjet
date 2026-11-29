@@ -631,6 +631,88 @@ fn is_block(display: &str) -> bool {
     !matches!(display, "inline" | "contents" | "none")
 }
 
+/// Keeps a normal-flow print body within the page's inline area and lets its visible
+/// content fragment. A sheet-sized body is common in templates; carrying that fixed height
+/// into the native tree would exhaust the body before all its children had flowed.
+pub fn fit_print_body(
+    style: &mut Computed,
+    declared: &HashMap<String, Declared>,
+    root_size: f32,
+    page_width: f32,
+    page_height: f32,
+) {
+    if style.display() != "block"
+        || !matches!(style.get("position"), None | Some("static" | "relative"))
+    {
+        return;
+    }
+
+    let length = |name: &str, basis| match style
+        .get(name)
+        .and_then(|value| css::length(value, style.font_size, root_size))
+    {
+        Some(Length::Points(points)) => Some(points),
+        Some(Length::Percent(percent)) => Some(basis * (percent / 100.0)),
+        _ => None,
+    };
+    let overflow_visible = |axis: &str| {
+        [
+            declared.get("overflow").and_then(|value| {
+                value
+                    .value
+                    .split_whitespace()
+                    .nth(if axis == "overflow-x" { 0 } else { 1 })
+                    .or_else(|| value.value.split_whitespace().next())
+                    .map(|word| (value.rank, word))
+            }),
+            declared.get(axis).map(|value| (value.rank, value.value.as_str())),
+        ]
+        .into_iter()
+        .flatten()
+        .max_by_key(|(rank, _)| *rank)
+        .is_none_or(|(_, value)| matches!(value, "visible" | "initial" | "unset" | "revert"))
+    };
+    let clamp_width = overflow_visible("overflow-x")
+        && length("width", page_width).is_some_and(|width| {
+            let outer_width = ["left", "right"].iter().fold(width, |width, side| {
+                let margin = length(&format!("margin-{side}"), page_width).unwrap_or_default();
+                if style.get("box-sizing") == Some("border-box") {
+                    return width + margin;
+                }
+                let padding = length(&format!("padding-{side}"), page_width).unwrap_or_default();
+                let border = match style.get(&format!("border-{side}-style")) {
+                    None | Some("none" | "hidden") => 0.0,
+                    _ => border_width(
+                        style.get(&format!("border-{side}-width")).unwrap_or("medium"),
+                        style,
+                        root_size,
+                    ),
+                };
+                width + margin + padding + border
+            });
+            let max_width = length("max-width", page_width).unwrap_or(width);
+            let min_width = length("min-width", page_width).unwrap_or_default();
+            outer_width - width + width.min(max_width).max(min_width) > page_width + 0.01
+        });
+
+    let flow_height = overflow_visible("overflow-y")
+        && style.get("height").is_some_and(|value| {
+            matches!(css::length(value, style.font_size, root_size), Some(Length::Points(_)))
+        });
+    let height = length("height", page_height).unwrap_or_default();
+    let minimum = length("min-height", page_height).unwrap_or_default();
+
+    if clamp_width {
+        style.values.remove("width");
+    }
+    if flow_height {
+        style.values.remove("height");
+        if height < page_height && height > minimum {
+            style.values.insert("min-height".into(), format!("{height}pt"));
+        }
+    }
+}
+
 /// In quirks mode, browsers discard adjoining default content margins at the
 /// start of the body. A border, padding or non-block content ends the chain.
 pub fn discard_quirky_top_margins(
@@ -1629,7 +1711,8 @@ impl Context<'_> {
         // Each column's share: a stated width, or the largest content size
         // estimate among the cells that span only this column.
         let mut weights = vec![1.0_f32; columns];
-        let mut fixed: Vec<Option<Value>> = vec![None; columns];
+        let mut fixed = vec![None; columns];
+        let mut width_hints = vec![None; columns];
 
         for row in &cells {
             let mut column = 0;
@@ -1642,14 +1725,16 @@ impl Context<'_> {
 
                     weights[column] = weights[column].max(length);
 
-                    if let Some(width) = self.computed[*cell].get("width").and_then(|value| {
-                        css::length(value, self.computed[*cell].font_size, self.root_size)
-                    }) {
-                        fixed[column] = match width {
-                            Length::Points(points) => Some(json!(round(points))),
-                            Length::Percent(percent) => Some(json!(format!("{percent}%"))),
-                            Length::Auto => None,
-                        };
+                    let width =
+                        |value| css::length(value, self.computed[*cell].font_size, self.root_size);
+                    let element = &self.elements[*cell];
+                    if let Some(value) = self.computed[*cell].get("width").and_then(width) {
+                        fixed[column] = Some(value);
+                    } else if matches!(element.name.as_str(), "td" | "th")
+                        && let Some(value) =
+                            element.attribute("width").and_then(css::cell_width_hint)
+                    {
+                        width_hints[column] = Some(value);
                     }
                 }
 
@@ -1657,6 +1742,15 @@ impl Context<'_> {
             }
         }
 
+        let widths: Vec<Option<Value>> = fixed
+            .into_iter()
+            .zip(width_hints)
+            .map(|(css, hint)| match css.or(hint) {
+                Some(Length::Points(points)) => Some(json!(round(points))),
+                Some(Length::Percent(percent)) => Some(json!(format!("{percent}%"))),
+                Some(Length::Auto) | None => None,
+            })
+            .collect();
         let row_count = rows.len();
         let mut native_rows = Vec::new();
         // In the separated border model, cells are spaced apart by border-spacing (2px by default).
@@ -1708,7 +1802,7 @@ impl Context<'_> {
                 let mut size = Map::new();
 
                 if spans == 1
-                    && let Some(width) = &fixed[column.min(columns - 1)]
+                    && let Some(width) = &widths[column.min(columns - 1)]
                 {
                     size.insert("width".into(), width.clone());
                 } else {

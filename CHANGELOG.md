@@ -39,6 +39,10 @@ original HTML. Measured on PitaRent's synthetic lease set in [bench/leases](benc
 - The reference HTML service lists every refusal at once, takes `pdf-a-2b`, refuses fonts it does
   not have, and reads `PRESSJET_HTML_CONCURRENCY`; its source limit goes up to 4 MiB.
 
+- `THIRD-PARTY-LICENSES.txt` with the license of every Rust crate compiled in, shipped with the
+  release archives, the npm renderer and both Docker images (under `/usr/share/licenses/`), which
+  now also carry `LICENSE.md`, `NOTICE` and the font licenses. CI checks it is current.
+
 ### Changed
 
 - A margin that meets an unforced page break is dropped, and a node whose bottom margin alone

@@ -1,5 +1,8 @@
 # Invoice rendering comparison
 
+Gotenberg, Browserless, WeasyPrint and react-pdf are named here only to measure them; the names
+belong to their owners, and Pressjet is not affiliated with or endorsed by them.
+
 ## Measure the Rust HTML row engine
 
 Run both HTML configurations side by side from the same image. Each has its own private socket, API process and isolated worker. The compatibility deployment sets `PRESSJET_HTML_NATIVE_ROWS=0`. Both receive exactly the same input bytes, including the title, on each round. The driver checks every item, amount and total with Poppler, records page numbers and compares the two Pressjet HTML PDFs byte for byte. It also measures native JSON, Gotenberg, Browserless, WeasyPrint and react-pdf.

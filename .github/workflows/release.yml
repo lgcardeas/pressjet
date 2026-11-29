@@ -38,7 +38,7 @@ jobs:
         run: |
           name=pressjet-${GITHUB_REF_NAME}-${{ matrix.target }}
           mkdir "$name"
-          cp target/${{ matrix.target }}/release/pressjet LICENSE.md NOTICE README.md "$name"/
+          cp target/${{ matrix.target }}/release/pressjet LICENSE.md NOTICE THIRD-PARTY-LICENSES.txt README.md "$name"/
           cp -r crates/pressjet-engine/fonts "$name/fonts"
           find "$name/fonts" -type f ! -name '*.txt' -delete
           test "$("$name/pressjet" --version)" = "pressjet ${GITHUB_REF_NAME#v}"

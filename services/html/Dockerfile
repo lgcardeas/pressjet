@@ -12,6 +12,9 @@ RUN pip install --only-binary=:all: --require-hashes --no-cache-dir -r /opt/html
 COPY experiments/html-invoices/import_invoice.py experiments/html-invoices/invoice_css.py experiments/html-invoices/print_input.py experiments/html-invoices/print_html.py services/html/worker.py services/html/accessible.py /opt/html/
 COPY --from=native /native/target/release/libpressjet_html_layout.so /opt/html/pressjet_html_layout.so
 COPY services/html/native_rows.py /opt/html/
+# Pressjet's licenses and those of the crates in the native module; the Python packages and
+# Debian libraries carry theirs in site-packages/*.dist-info and /usr/share/doc.
+COPY LICENSE.md NOTICE services/html/THIRD-PARTY-LICENSES.txt /usr/share/licenses/pressjet-html/
 ENV XDG_CACHE_HOME=/tmp/cache
 USER 65532:65532
 ENTRYPOINT ["python","-B","/opt/html/worker.py"]

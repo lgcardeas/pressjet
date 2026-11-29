@@ -48,7 +48,8 @@ into fully open source software on a fixed schedule, whatever happens to the pro
 
 ## Fonts
 
-The fonts compiled into the engine are under the SIL Open Font License 1.1: Archivo
+The fonts compiled into the engine are the unmodified releases (Archivo 2.001, Liberation
+2.1.5, DejaVu Sans 2.37). They are under the SIL Open Font License 1.1: Archivo
 (`crates/pressjet-engine/fonts/OFL.txt`) and the Liberation fonts
 (`crates/pressjet-engine/fonts/LIBERATION-COPYRIGHT.txt`). The OFL allows embedding them in
 software and in the PDFs it produces. DejaVu Sans, the fallback for symbols, is under the
@@ -57,7 +58,33 @@ the same and asks that the font not be sold by itself.
 
 ## Third-party code
 
-Rust dependencies are under MIT, Apache 2.0 or similarly permissive licenses; `cargo deny check
-licenses` (run in CI) fails the build if one is not. The SDKs have no runtime dependencies.
+- **Rust crates** are under MIT, Apache 2.0 or similarly permissive licenses; `cargo deny check
+  licenses` fails the build otherwise. Those licenses ask that their text travel with the
+  binaries, so `THIRD-PARTY-LICENSES.txt` (written by `scripts/third-party-licenses.sh` with
+  cargo-about, and checked in CI) is shipped in every release archive, in the Docker image under
+  `/usr/share/licenses/pressjet/`, in the npm renderer package and with the browser build the
+  website serves.
+- **Code taken from another project:** only the PDF417 codeword table, from the MIT-licensed
+  pdf417 crate; its notice is in the file and in `NOTICE`.
+- **The HTML reference service** image adds WeasyPrint and its Python dependencies (BSD, MIT,
+  Apache; Pyphen under MPL 1.1 or LGPL) and Debian's Pango (LGPL 2.1 or later, as an unmodified
+  shared library) and HarfBuzz. Each carries its license inside the image.
+- **The SDKs** have no runtime dependencies. Their development tools (test runners, linters) are
+  not distributed.
+- **CI tools** such as veraPDF, poppler and zxing-cpp run in CI only and are not distributed.
+
+## Barcodes
+
+QR Code, PDF417, Data Matrix and Code 128 are published ISO/IEC standards. DENSO WAVE does not
+exercise its QR Code patent rights, and the patents on PDF417 and Data Matrix have expired, so
+generating these symbols needs no license. "QR Code" is a registered trademark of DENSO WAVE
+INCORPORATED.
+
+## Names of other products
+
+The benchmarks and guides name other products (Gotenberg, Browserless, react-pdf, WeasyPrint,
+Chromium) only to describe and measure them. Those names belong to their owners, and Pressjet is
+not affiliated with or endorsed by them. Every comparison states the versions, the method and the
+data it used, and can be rerun from `bench/`.
 
 This page explains the licenses; the license texts are what bind.

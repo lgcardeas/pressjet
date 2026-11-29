@@ -1226,11 +1226,11 @@
             },
             "headerStyle": {
               "$ref": "#/$defs/style",
-              "description": "Styles of the header row, over the defaults flexDirection row, gap 8, paddingVertical 4, fontWeight bold, borderBottomWidth 1 and borderBottomColor #999999."
+              "description": "Styles of the header row, over the defaults flexDirection row, gap 8, paddingVertical 3, fontWeight bold, borderBottomWidth 1 and borderBottomColor #999999."
             },
             "rowStyle": {
               "$ref": "#/$defs/style",
-              "description": "Styles of each body row, over the defaults flexDirection row, gap 8, paddingVertical 3, borderBottomWidth 0.5 and borderBottomColor #dddddd."
+              "description": "Styles of each body row, over the defaults flexDirection row, gap 8, paddingVertical 2, borderBottomWidth 0.5 and borderBottomColor #dddddd."
             },
             "repeatHeader": {
               "type": "boolean",

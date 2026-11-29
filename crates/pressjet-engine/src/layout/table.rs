@@ -291,13 +291,13 @@ pub(crate) fn table(node: &Value, pointer: &str) -> Result<Value, String> {
         Some(_) => return Err(refusal("expected a boolean", pointer, "/properties/repeatHeader")),
     };
     let row_style = merged(
-        defaults(json!({ "flexDirection": "row", "gap": 8, "paddingVertical": 3,
+        defaults(json!({ "flexDirection": "row", "gap": 8, "paddingVertical": 2,
                          "borderBottomWidth": 0.5, "borderBottomColor": "#dddddd" })),
         style_at(properties, "rowStyle", pointer)?,
     );
     let header_style = merged(
         defaults(
-            json!({ "flexDirection": "row", "gap": 8, "paddingVertical": 4, "fontWeight": "bold",
+            json!({ "flexDirection": "row", "gap": 8, "paddingVertical": 3, "fontWeight": "bold",
                          "borderBottomWidth": 1, "borderBottomColor": "#999999" }),
         ),
         style_at(properties, "headerStyle", pointer)?,

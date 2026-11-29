@@ -24,8 +24,9 @@ page 2 (47 lines): SKU | Description | Qty | Amount … Page 2 of 3
 
 Add `--text` to also print every line of every page (`| grep` it for a value). This is the PDF's
 text, so you need no pdftotext, pdfinfo or page images. **When the report says no layout problems
-and the lines show what the task asks for, you are done.** Otherwise each problem names a JSON
-Pointer and its fix; fix it and render again.
+and the lines show what the task asks for, you are done.** Otherwise fix every error and warning
+(each names a JSON Pointer and its fix) and render again. A `sparse_last_page` warning means a
+nearly empty last page: tighten spacing or font size a little so it ends a page earlier.
 
 ## The script
 

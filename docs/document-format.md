@@ -55,7 +55,7 @@ names it and its place (`invalid_document`, see [errors](errors.md)). Nothing is
   view with role `table`: a header row with `fixed: true` that repeats on every page the table
   reaches (`repeatHeader: false` prints it once), and a row view with `wrap: false` per row, so
   no row is split. `headerStyle` and `rowStyle` are written over the defaults (bold header with a
-  1 pt rule; rows with 3 pt vertical padding and a 0.5 pt `#dddddd` rule).
+  1 pt rule; rows with 2 pt vertical padding and a 0.5 pt `#dddddd` rule).
 - **`hideOnFirstPage`** on a node with `fixed: true` leaves it off the first page it would repeat
   on: a running header that starts on page 2.
 

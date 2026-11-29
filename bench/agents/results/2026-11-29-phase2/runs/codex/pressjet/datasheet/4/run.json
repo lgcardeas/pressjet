@@ -1,0 +1,65 @@
+{
+ "agent": "codex",
+ "arm": "pressjet",
+ "task": "datasheet",
+ "repetition": 4,
+ "seconds": 26.1,
+ "timedOut": false,
+ "model": "gpt-6.1-terra",
+ "agentVersion": null,
+ "skills": [],
+ "failed": false,
+ "inputTokens": 83925,
+ "cachedInputTokens": 80000,
+ "outputTokens": 943,
+ "costUsd": null,
+ "turns": null,
+ "toolCalls": 4,
+ "usedPressjet": true,
+ "usedSkill": true,
+ "verify": {
+  "ok": true,
+  "passed": 6,
+  "total": 6,
+  "pages": 1,
+  "checks": [
+   {
+    "check": "readable",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "pages",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "required_text",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "same_line",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "inside_page",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "no_overlap",
+    "pass": true,
+    "detail": ""
+   }
+  ]
+ },
+ "exitCode": 0,
+ "cleanHome": true,
+ "rendererOperations": {
+  "pressjet guide (0)": 1,
+  "pressjet render (0)": 1
+ },
+ "usageReported": true
+}

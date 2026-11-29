@@ -1,0 +1,62 @@
+{
+ "agent": "claude",
+ "arm": "baseline",
+ "task": "datasheet",
+ "repetition": 2,
+ "seconds": 15.1,
+ "timedOut": false,
+ "model": "claude-sonnet-5-5",
+ "agentVersion": "2.1.310",
+ "skills": [],
+ "failed": false,
+ "inputTokens": 99806,
+ "cachedInputTokens": 88611,
+ "outputTokens": 1658,
+ "costUsd": 0.0702011,
+ "turns": 5,
+ "toolCalls": 4,
+ "usedPressjet": false,
+ "usedSkill": false,
+ "verify": {
+  "ok": true,
+  "passed": 6,
+  "total": 6,
+  "pages": 1,
+  "checks": [
+   {
+    "check": "readable",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "pages",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "required_text",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "same_line",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "inside_page",
+    "pass": true,
+    "detail": ""
+   },
+   {
+    "check": "no_overlap",
+    "pass": true,
+    "detail": ""
+   }
+  ]
+ },
+ "exitCode": 0,
+ "cleanHome": true,
+ "rendererOperations": {},
+ "usageReported": true
+}

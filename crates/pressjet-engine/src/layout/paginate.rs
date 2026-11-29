@@ -361,8 +361,12 @@ fn plan_fits(
             }
             let cut = plan_split(child, height, content_area, can_move);
 
-            let emptied = !child.children.is_empty()
-                && matches!(&cut, Cut::View { plan, .. } if plan.keeps_nothing());
+            // A cut that keeps nothing here moves the node whole: a text cut above its first
+            // line, or a view whose children all move on. Cutting it would leave an empty
+            // piece on this page and drop its top padding and border on the next.
+            let emptied = (can_move && matches!(&cut, Cut::Text { kept: 0 }))
+                || (!child.children.is_empty()
+                    && matches!(&cut, Cut::View { plan, .. } if plan.keeps_nothing()));
 
             let fits_next_page = node_height <= content_area;
             let torn = tears_row(child, &cut) && fits_next_page && page_has_flow;
@@ -627,6 +631,7 @@ mod tests {
 
     use super::{LaidPage, number_pages, paginate, paginate_with};
     use crate::layout::engine::Reach;
+    use crate::layout::style::{Length, TOP};
     use crate::layout::tree::{Kind, Node, build};
     use crate::limits::Limits;
 
@@ -1149,8 +1154,26 @@ mod tests {
         )]);
 
         assert_eq!(default[0].node.children[1].lines.len(), 2);
-        assert!(strict[0].node.children[0].children[1].lines.is_empty());
+        // Three lines cannot stay, so the paragraph moves whole and leaves no empty piece.
+        assert_eq!(strict[0].node.children[0].children.len(), 1);
         assert!(strict[1].node.children[0].children[0].lines.len() >= 3);
+    }
+
+    #[test]
+    fn a_row_cut_in_its_top_padding_moves_whole_with_its_padding() {
+        let row = node(
+            "view",
+            json!({ "style": { "flexDirection": "row", "paddingVertical": 12, "borderTopWidth": 1 } }),
+            vec![text("Stop 9"), text("$316.00")],
+        );
+        // 8 points remain under the filler: the cut would fall inside the row's padding.
+        let pages = pages(vec![filler(720.0), row]);
+        let moved = &pages[1].node.children[0];
+
+        assert_eq!(pages[0].node.children.len(), 1);
+        assert_eq!(moved.style.padding[TOP], Length::Points(12.0));
+        assert_eq!(moved.style.border_width[TOP], 1.0);
+        assert_eq!(moved.children.len(), 2);
     }
 
     #[test]

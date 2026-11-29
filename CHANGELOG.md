@@ -50,6 +50,9 @@ original HTML. Measured on PitaRent's synthetic lease set in [bench/leases](benc
 
 ### Fixed
 
+- A node whose page break falls above its first line of text, such as a table row cut in its
+  top padding, moves to the next page whole instead of leaving an empty piece and losing its top
+  padding and border.
 - A `break` inside a container that fits on the page now starts a new page.
 - The licenses of `services/`, `experiments/` and every other folder are stated in one table.
 

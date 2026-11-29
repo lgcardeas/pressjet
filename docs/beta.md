@@ -39,7 +39,7 @@ requests that set `"engine": "reference"`. [Self-hosting guide](self-hosting.md#
 
 ## Choose an SDK
 
-**Node.js 22+ / TypeScript.** When the beta is on npm, run `npm install pressjet@0.1.0-beta.2` in
+**Node.js 22+ / TypeScript.** Run `npm install pressjet@0.1.0-beta.2` in
 your app. npm selects the matching renderer on Linux x64 and ARM64. The GitHub release also
 provides both archives for an offline installation.
 
@@ -52,7 +52,7 @@ printf '%s\n' '{"pages":[{"label":"First dispatch"}]}' > data.json
 ./node_modules/.bin/pressjet-template render dispatch-slips data.json dispatch.pdf
 ```
 
-**Python 3.11+.** When the beta is on PyPI, run `python -m pip install pressjet==0.1.0b2` in
+**Python 3.11+.** Run `python -m pip install pressjet==0.1.0b2` in
 your virtual environment. On Linux x86-64 and ARM64, the platform wheel installs the SDK and
 the `pressjet` command. The universal wheel contains the HTTP SDK. Both are on GitHub Releases.
 

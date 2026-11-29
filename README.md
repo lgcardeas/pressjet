@@ -372,6 +372,13 @@ deploy/                  Compose and Kubernetes examples
 bench/                   benchmark scripts
 ```
 
+## Sponsors
+
+Sponsorship helps maintain the Pressjet engine and SDKs, run compatibility tests, and keep the
+documentation and examples up to date.
+
+[Sponsor Pressjet on GitHub](https://github.com/sponsors/tonysantana1492)
+
 ## License
 
 Pressjet is [fair source](https://fair.io): the engine and server are under the
